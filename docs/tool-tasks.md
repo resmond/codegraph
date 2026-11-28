@@ -1,0 +1,136 @@
+# Tool tasks: getting to know the codegraph tools
+
+Written 2026-11-28. A working checklist for learning the installed graph tools, and for using
+what you learn to refine the schema toward directed, AI-assisted code development: Claude
+plans and checks FreeCAD changes from the graph while you decide each step. Background:
+[explore-and-refactor.md](explore-and-refactor.md) (plan and to-do),
+[status.md](status.md) (counts), [decisions.md](decisions.md) (why things are the way they are).
+
+## 1. What is installed
+
+### Building the graph (NUC, `~/codegraph`, run with `uv run`)
+
+| Tool | Purpose |
+|---|---|
+| `cg-extract-cpp` | Parses FreeCAD's C++ with libclang 21 from `build/release/compile_commands.json`: symbols keyed by USR, calls with call-site positions, overrides, inheritance, type use, includes, lines and complexity. Parallel and resumable; `--match` re-parses a subset. |
+| `scripts/overnight-parse.sh` | Runs the full C++ extraction (~1.1 h, 2,167 TUs) as the `codegraph-parse` user service, which blocks sleep and survives closing VS Code. |
+| `cg-extract-py` | FreeCAD's Python: modules, classes, functions, imports (`python.jsonl`). |
+| `cg-extract-git` | Git history: churn and authors per file, files that change together (`git.jsonl`). |
+| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It wipes facts but keeps `:Annotation` nodes. Use `--dry-run` for counts only. |
+
+### Storing and querying it
+
+| Tool | Purpose |
+|---|---|
+| Neo4j 5.26.34 Community + APOC on amd-speech (`/opt/codegraph`) | The graph database. Loaded: run `2026-11-27-freecad-226841e6cd`, schema 0.2: 135,200 symbols, 434,072 CALLS (718,468 call sites), 24,816 OVERRIDES. |
+| Neo4j Browser (port 7474) | Ad-hoc Cypher and visual expansion of nodes; the place to learn the schema by hand. |
+| Starter queries, `queries/starter/01–20` | 20 read-only questions with one editable input each: schema, find symbol, callers/callees, hierarchy, members, coupling, hotspots, untested code, tests for a function, impact, include fan-in, co-change, Python importers, overriders, call sites, virtual callers, override chains. |
+| `cg-check-queries` | Runs every query in `queries/` and fails if one errors or returns nothing. Keeps the pack honest after a reload or FreeCAD update. |
+| MCP server `codegraph-neo4j` (official neo4j/mcp 2.1.2, read-only) | Lets Claude query the graph during a session: `get-schema` and `read-cypher`, with no write tool. Started from `.mcp.json` via `scripts/neo4j-mcp.sh` (`--check` tests the connection). |
+
+### Planned, not installed
+
+Sourcetrail fork (interactive C++ navigation), NeoDash Labs (saved dashboards), and the edit
+tools (Serena, clang-tidy, clangd rename, ast-grep, LibCST) are listed in
+explore-and-refactor.md §2–3 but are not on this machine yet. qt-graphkit is the long-term UI.
+
+## 2. Access this weekend (away from home)
+
+The speech server's firewall lets only the NUC's home address (192.168.1.18) reach 7474/7687,
+and the NUC is on 192.168.1.206 at the moment. Use an SSH tunnel instead of changing the
+firewall (checked 2026-11-28: Browser and Bolt both answer through it):
+
+```
+ssh -f -N -L 17474:localhost:7474 -L 17687:localhost:7687 amd-speech
+```
+
+Then use these in place of the usual addresses:
+- Browser: http://localhost:17474, connect URL `bolt://localhost:17687`
+- Query check: `uv run cg-check-queries --uri bolt://localhost:17687`
+- Claude with MCP: start it in `~/codegraph` as `NEO4J_MCP_URI=bolt://localhost:17687 claude`
+
+Close the tunnel with `pkill -f 17474:localhost:7474`. At home, none of this is needed.
+
+## 3. Checklist
+
+Keep one running file of findings, `docs/graph-gaps.md` (format in §4). Most of the value
+comes from writing down where the graph failed to answer a question. Those notes, not the
+to-do list, should decide what the schema does next.
+
+### A. Connect and orient
+- [ ] A1. Open the Browser (tunnel or home address) and log in as `neo4j`. The password is
+      in the server's `/opt/codegraph/.env`; read it on the server, don't copy it around.
+- [ ] A2. Import `queries/starter/*.cypher` as Browser favourites (drag onto the star icon).
+- [ ] A3. Run 01 (schema drawing). Match every label and relationship to the model in
+      explore-and-refactor.md §1. Note anything whose meaning isn't obvious from its name.
+- [ ] A4. Run `cg-check-queries`. Expect 20/20 passing.
+
+### B. Learn the queries on one area you know
+Pick a single area and stay with it for this whole section, e.g. `App::Document::recompute`
+or the Sketcher solver. Change each query's first-line input to a symbol in that area.
+- [ ] B1. Find and navigate: 02 find symbol, 03 callers, 04 callees, 05 call neighbourhood.
+      Check a few results against the source in the editor. Are the callers really callers?
+- [ ] B2. Classes: 06 ancestors, 07 descendants, 08 members, 17 overriders, 20 override chain.
+- [ ] B3. Change planning: 18 call sites, 19 virtual callers, 13 impact. Compare 18 with a
+      `grep` for the name: which call sites does each find that the other misses (macros,
+      templates, calls from Python)?
+- [ ] B4. Tests: 12 tests for a function, 11 untested complex code. Note that only direct
+      C++ calls from `tests/` count, and Python tests not at all.
+- [ ] B5. Whole-codebase views: 09 workbench coupling, 10 hotspots, 14 include fan-in,
+      15 co-change, 16 Python importers. Note which views you would act on.
+- [ ] B6. Write one query of your own for a question the pack doesn't answer; add it to
+      `queries/` and rerun `cg-check-queries`.
+
+### C. Put Claude on the graph (MCP)
+- [ ] C1. Start Claude Code in `~/codegraph` and approve the `codegraph-neo4j` server (the
+      open item in explore-and-refactor.md §5).
+- [ ] C2. Ask Claude the questions from section B in plain English, without naming queries.
+      Compare its Cypher and answers with yours. Log where it guessed a wrong label,
+      property or direction: those usually point at names to fix or document.
+- [ ] C3. Ask questions that need several hops: "what breaks if `X` takes an extra
+      parameter?", "which tests should run after changing `Y`?". Log the round trips and
+      what it had to fall back to grep for.
+- [ ] C4. Write the schema notes Claude kept missing into the graph's documentation, or
+      into a short guide it is told to read, and repeat C2. Check that its mistakes dropped.
+
+### D. Rehearse a directed change, without editing
+- [ ] D1. Choose a small real change in your area (rename, signature change, include cleanup).
+- [ ] D2. Have Claude produce the plan from the graph: edit list (call sites, overrides,
+      includes), tests to run, modules affected.
+- [ ] D3. Check the plan by hand: grep, read the code, build the affected target. Log every
+      missed or wrong item and which missing fact caused it.
+- [ ] D4. Repeat D1–D3 for a different kind of change, so the gaps aren't specific to one.
+
+### E. Refine the schema from the gap log
+Rank the open schema items in explore-and-refactor.md §5 by how often each would have
+prevented a logged gap, then work through them in that order. Expected candidates:
+- Python-to-C++ binding links (`*Py.xml` → `*PyImp.cpp` → C++ method). Expect this to matter
+  if B3/D3 found Python callers missing.
+- Macro usage edges (`PROPERTY_HEADER`, `TYPESYSTEM_*`), if B3 found macro-hidden sites.
+- Transitive test reach, plus linking FreeCAD's Python tests, if B4/D2 test lists were thin.
+- Runs side by side plus a graph diff, and an incremental re-parse of affected TUs. These are
+  needed before step F can check an edit.
+- Annotations package (decision §2), to record intents and review outcomes.
+- Naming aligned with Kythe or SCIP, if C2 showed names confusing Claude.
+
+For each item: change the extractor or loader, reload, add or extend a query that proves it,
+keep `cg-check-queries` passing, record the result in status.md, and commit.
+
+### F. First supervised edit
+- [ ] F1. Pick the edit tool for the change type (explore-and-refactor.md §3: Serena,
+      clang-tidy, ast-grep, LibCST) and install it.
+- [ ] F2. Run the loop in explore-and-refactor.md §4 once, end to end, on a low-risk change
+      (e.g. an include cleanup in one module): plan from the graph, record intent, apply with
+      the tool, build and test, re-parse the affected TUs, compare the graph delta with the
+      intent, then review and commit.
+- [ ] F3. Log what slowed the loop down; feed it back into section E.
+
+## 4. Gap log format (`docs/graph-gaps.md`)
+
+```
+## <date> <short question>
+- Asked: <the question, in your words or as given to Claude>
+- Graph answer: <right / partial / wrong / none>
+- Missing or misleading fact: <what the graph lacked, or the name that misled>
+- Would be fixed by: <schema item from section E, or "new: ...">
+```
