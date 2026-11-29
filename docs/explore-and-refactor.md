@@ -37,7 +37,7 @@ edits to FreeCAD, one at a time, with the human deciding at each step.
 - Edit tools: **Serena** (MCP, symbol-level edits through clangd), **clang-tidy** fix-its and
   custom checks, **clangd** rename, **clang-include-cleaner / IWYU**, **ast-grep** (C++ and
   Python structural rewrites), **LibCST** (Python codemods). Installed 2026-11-29: ast-grep 0.51.3,
-  LibCST 1.9.0, Serena 2.1.0 (not registered yet); clangd, clang-tidy and clang-include-cleaner
+  LibCST 1.9.0, Serena 2.1.0 (registered for sessions in `~/src/FreeCAD`); clangd, clang-tidy and clang-include-cleaner
   21.1.8, run via `scripts/fc-clangd.sh` / `scripts/fc-clang-tool.sh`. IWYU not installed. Details: tool-tasks.md §1.
 
 ## 4. The supervised edit loop (target)
