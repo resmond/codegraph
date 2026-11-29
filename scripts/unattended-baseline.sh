@@ -54,7 +54,7 @@ import json, sys, collections
 rows = [json.loads(l) for l in open(sys.argv[1])]
 mod = collections.defaultdict(lambda: [0, 0, 0, 0])
 for r in rows:
-    parts = r["file"].split("/src/", 1)[1].split("/")
+    parts = r["file"].split("/FreeCAD/src/", 1)[1].split("/")
     key = "/".join(parts[:2]) if parts[0] == "Mod" else parts[0]
     m = mod[key]; m[0] += 1; m[1] += len(r["remove"]); m[2] += len(r["add"]); m[3] += r["errors"] > 0
 print(f"  {len(rows)} TUs; per module: TUs, unused includes, missing includes, TUs with errors")
