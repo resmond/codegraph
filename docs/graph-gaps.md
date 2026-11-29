@@ -1,0 +1,22 @@
+# Graph gaps
+
+Running log of questions the graph failed to answer, or answered wrongly (tool-tasks.md §3, §4).
+These entries, not the to-do list, decide what the schema does next (section E).
+
+## 2026-11-29 Which tests reach MeasureRadius? (first query attempt)
+- Asked: Claude, while planning F2, filtering on `s.qualified_name`
+- Graph answer: none (empty result, no error)
+- Missing or misleading fact: the property is `qname`. Neo4j silently returns nothing for an unknown property.
+- Would be fixed by: naming aligned with Kythe or SCIP, or a short schema guide Claude is told to read (C4)
+
+## 2026-11-29 What does re-parsing two TUs change? (F2 step 6)
+- Asked: compare the facts before and after removing includes from two TUs
+- Graph answer: partial. Each TU's fact file changed far more than the edit did.
+- Missing or misleading fact: per-TU files hold header facts only when their worker walked the header first (`done_headers` / `seen_syms` in extract.py), so they are not self-contained
+- Would be fixed by: incremental re-parse of affected TUs, plus a graph diff (section E)
+
+## 2026-11-29 Which files include App/GeoFeature.h? (F2 step 6)
+- Asked: the INCLUDES delta after the F2 edit (expected −14, got −12)
+- Graph answer: wrong. `MeasureRadius.h → GeoFeature.h` and `MeasureDiameter.h → GeoFeature.h` were missing before the edit.
+- Missing or misleading fact: INCLUDES comes from `tu.get_includes()`, which lists only headers actually entered, so a guarded header that is already included gets no edge
+- Would be fixed by: new: record `INCLUSION_DIRECTIVE` cursors (detailed preprocessing record) for every `#include` line

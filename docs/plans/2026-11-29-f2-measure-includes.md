@@ -1,6 +1,6 @@
 # F2 plan: remove unused includes from MeasureRadius.cpp and MeasureDiameter.cpp
 
-Status: **draft, not started**. Drafted 2026-11-29 from the graph and the include-cleaner baseline
+Status: **steps 1–6 done 2026-11-29, waiting for review (step 7)**. Drafted 2026-11-29 from the graph and the include-cleaner baseline
 (`~/.cache/codegraph/baseline-2026-11-29/`). First run of the supervised edit loop
 (explore-and-refactor.md §4, tool-tasks.md §3 F2). This file is the intent record until the
 annotations package exists.
@@ -96,8 +96,37 @@ Estimated time: about 15 minutes of machine time, mostly the dry-run loads and t
 
 ## 6. Log
 
-Fill in while running: each step's result, anything that surprised us, and gaps for
-`docs/graph-gaps.md`.
+Each step's result, anything that surprised us, and gaps (copied to `docs/graph-gaps.md`).
 
 - Gap found while drafting: a first query used `qualified_name`; the property is `qname`
   (checklist step C2).
+
+### Run of 2026-11-29
+
+| Step | Result |
+|---|---|
+| 1 Branch | `codegraph/f2-measure-includes` from `226841e6cd`, clean tree. Pass. |
+| 2 Apply | include-cleaner removed exactly the 7 includes per file; blank lines 23 and 27 (formerly 29 and 33) deleted by hand after checking they were blank. 2 files, 18 deletions. Pass. |
+| 3 Build | rc 0, 0 warnings. Exactly 2 objects compiled (`MeasureRadius.cpp.o`, `MeasureDiameter.cpp.o`). The other 86 steps were relinks caused by FreeCAD's `version_file`, which embeds git state, because the branch changed. Pass. |
+| 4 Test | Measure 39/39. Full ctest 2,224/2,226 in 105 s, the same 2 known failures as the baseline. Pass. |
+| 5 Re-parse | Run copy `runs/2026-11-29-f2-measure`; both TUs 0 errors, 24 s each. Pass. |
+| 6 Compare | Every count the same except `INCLUDES` 33,319 → 33,307 (−12, not −14). The edge sets show the 14 planned edges gone and 2 new ones: `MeasureRadius.h → App/GeoFeature.h` and `MeasureDiameter.h → App/GeoFeature.h`. Both are real `#include` lines that the graph was missing (gap 3 below). **Pass, with the difference explained.** |
+
+Deviations from the plan:
+- Step 4: the first full ctest ran without a throwaway `FREECAD_USER_HOME` and was about 60 times slower, because every test process loaded the real profile and its addons. I stopped it after 10 minutes and confirmed that no file in the real profile had changed. The rerun used a throwaway profile, as the baseline did.
+- Step 5: `cp -al` was applied to `tus/` only. The run's log and metadata files were copied for real, because the extractor appends to them and appending through a hard link would change the original run too.
+
+Gaps:
+1. `qualified_name` vs `qname` (above).
+2. **Per-TU fact files are not self-contained.** A worker emits each header's facts only the
+   first time it walks that header (`extract.py`, `done_headers` / `seen_syms`), and the loader
+   merges across workers. Re-parsing one TU in a fresh worker gave 7–16 times more records, and
+   dropped 66 header-to-header include edges from that file that it had emitted first in the
+   old run. Swapping TU files is only a valid delta when checked at whole-graph level, as step 6
+   did. An incremental re-parse (schema item E) needs to handle this.
+3. **INCLUDES misses includes of headers that are already included.** `tu.get_includes()`
+   (libclang `clang_getInclusions`) lists headers actually entered, so a guarded header that is
+   already included gets no edge, and which file "owns" an edge depends on include order.
+   Fix: record `INCLUSION_DIRECTIVE` cursors (parse with the detailed preprocessing record),
+   which capture every `#include` line. This affects include fan-in (query 14) and any include
+   cleanup planned from the graph.
