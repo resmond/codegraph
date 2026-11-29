@@ -23,8 +23,8 @@ edits to FreeCAD, one at a time, with the human deciding at each step.
 |---|---|---|
 | Neo4j Browser, http://192.168.1.16:7474 | Ad-hoc Cypher, expanding nodes; starter queries in `queries/starter/` | In use |
 | Official Neo4j MCP server (github.com/neo4j/mcp, GPL-3.0), read-only | Claude queries the graph during sessions (impact, callers, hierarchy) | Working: `.mcp.json` + `scripts/neo4j-mcp.sh` (APOC deployed 2026-11-27) |
-| Sourcetrail community fork (github.com/petermost/Sourcetrail, GPL-3.0) | Interactive C++ navigation of FreeCAD from `compile_commands.json`, next to the source | To try |
-| NeoDash Labs (Apache-2.0, best-effort maintenance) | Saved dashboards: hotspots, coupling, test reach | To try |
+| Sourcetrail community fork (github.com/petermost/Sourcetrail, GPL-3.0) | Interactive C++ navigation of FreeCAD from `compile_commands.json`, next to the source | Not installed: binaries sponsor-only since 2026.10; source build needs LLVM 22, Qt6, Boost |
+| NeoDash Labs (Apache-2.0, best-effort maintenance) | Saved dashboards: hotspots, coupling, test reach | 2.4.11 on amd-speech port 5005 (2026-11-29); exports in `dashboards/` |
 | Bloom / Explore | Point-and-click exploration | Skipped: not free on Community Edition locally |
 | qt-graphkit (github.com/resmond/qt-graphkit) | The long-term custom UI | Phase 1b |
 
@@ -36,8 +36,9 @@ edits to FreeCAD, one at a time, with the human deciding at each step.
   flow); Joern has an LLM MCP server (codebadger, 2026). Reference only for now.
 - Edit tools: **Serena** (MCP, symbol-level edits through clangd), **clang-tidy** fix-its and
   custom checks, **clangd** rename, **clang-include-cleaner / IWYU**, **ast-grep** (C++ and
-  Python structural rewrites), **LibCST** (Python codemods). Status not re-checked (2026-11-27)
-  except Serena.
+  Python structural rewrites), **LibCST** (Python codemods). Installed 2026-11-29: ast-grep 0.51.3,
+  LibCST 1.9.0, Serena 2.1.0 (not registered yet); clangd, clang-tidy and clang-include-cleaner
+  21.1.8 wait on a sudo apt install. IWYU not installed. Details: tool-tasks.md §1.
 
 ## 4. The supervised edit loop (target)
 

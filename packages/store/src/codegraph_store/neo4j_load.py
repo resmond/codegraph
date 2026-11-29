@@ -1,7 +1,8 @@
 """Write a ``model.Graph`` into Neo4j: wipe facts, create constraints, bulk-create in batches.
 
-Everything except ``:Annotation`` nodes is fact data and is deleted first (decision §2: facts
-are regenerable). Constraints come before the data so relationship MATCHes use the indexes.
+Everything except ``KEEP_LABELS`` (annotations, NeoDash dashboards) is fact data and is
+deleted first (decision §2: facts are regenerable). Constraints come before the data so
+relationship MATCHes use the indexes.
 """
 
 from __future__ import annotations
@@ -73,11 +74,17 @@ def _write(driver: Driver, db: str, query: str, rows: list, size: int) -> int:
     return n
 
 
+# Labels a reload never deletes: human annotations (decision §2) and NeoDash's saved
+# dashboards (the JSON exports in dashboards/ are the copy of record).
+KEEP_LABELS = ("Annotation", "_Neodash_Dashboard")
+
+
 def wipe_facts(driver: Driver, db: str, log: Log) -> None:
     t = time.time()
+    keep = " OR ".join(f"n:{label}" for label in KEEP_LABELS)
     with driver.session(database=db) as s:
         s.run(
-            "MATCH (n) WHERE NOT n:Annotation "
+            f"MATCH (n) WHERE NOT ({keep}) "
             "CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"
         ).consume()
     log(f"wiped fact nodes ({time.time() - t:.0f} s)")

@@ -28,11 +28,20 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 | `cg-check-queries` | Runs every query in `queries/` and fails if one errors or returns nothing. Keeps the pack honest after a reload or FreeCAD update. |
 | MCP server `codegraph-neo4j` (official neo4j/mcp 2.1.2, read-only) | Lets Claude query the graph during a session: `get-schema` and `read-cypher`, with no write tool. Started from `.mcp.json` via `scripts/neo4j-mcp.sh` (`--check` tests the connection). |
 
-### Planned, not installed
+### Editing and dashboards (installed 2026-11-29)
 
-Sourcetrail fork (interactive C++ navigation), NeoDash Labs (saved dashboards), and the edit
-tools (Serena, clang-tidy, clangd rename, ast-grep, LibCST) are listed in
-explore-and-refactor.md §2–3 but are not on this machine yet. qt-graphkit is the long-term UI.
+| Tool | Purpose |
+|---|---|
+| NeoDash Labs 2.4.11, http://192.168.1.16:5005 (container `codegraph-neodash` next to Neo4j) | Saved dashboards (hotspots, coupling, test reach). Connect it to `bolt://192.168.1.16:7687` as `neo4j`. Dashboards saved in Neo4j survive `cg-load`; export each one as JSON into `dashboards/` to keep it. |
+| `ast-grep` 0.51.3 (`uv tool`, `~/.local/bin`) | Structural search and rewrite for C++ and Python: `ast-grep run -p '<pattern>' -l cpp`. Its `sg` alias was removed because it shadowed `/usr/bin/sg`. |
+| LibCST 1.9.0 (workspace dev dependency) | Python codemods: `uv run python -m libcst.tool codemod ...`, codemods written in this repo. |
+| Serena 2.1.0 (`uv tool`, `serena`) | MCP server for symbol-level edits through a language server (clangd for C++). Installed but not registered: it needs clangd, and belongs in a session started in `~/src/FreeCAD`, not in `.mcp.json` here (that server is read-only on purpose). |
+| clangd, clang-tidy, clang-include-cleaner 21.1.8 | **Pending a sudo install:** `sudo apt install clangd-21 clang-tidy-21 clang-tools-21`. Same version as libclang and the pixi `clang++`. |
+
+### Not installed
+
+Sourcetrail fork (interactive C++ navigation): binaries for 2026.10 are for sponsors only,
+and building it needs LLVM 22, Qt6 and Boost dev packages. qt-graphkit is the long-term UI.
 
 ## 2. Access this weekend (away from home)
 
@@ -41,11 +50,12 @@ and the NUC is on 192.168.1.206 at the moment. Use an SSH tunnel instead of chan
 firewall (checked 2026-11-28: Browser and Bolt both answer through it):
 
 ```
-ssh -f -N -L 17474:localhost:7474 -L 17687:localhost:7687 amd-speech
+ssh -f -N -L 17474:localhost:7474 -L 17687:localhost:7687 -L 15005:localhost:5005 amd-speech
 ```
 
 Then use these in place of the usual addresses:
 - Browser: http://localhost:17474, connect URL `bolt://localhost:17687`
+- NeoDash: http://localhost:15005, connect URL `bolt://localhost:17687`
 - Query check: `uv run cg-check-queries --uri bolt://localhost:17687`
 - Claude with MCP: start it in `~/codegraph` as `NEO4J_MCP_URI=bolt://localhost:17687 claude`
 
