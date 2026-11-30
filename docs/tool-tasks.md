@@ -8,7 +8,7 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 
 ## 1. What is installed
 
-### Building the graph (NUC, `~/codegraph`, run with `uv run`)
+### Building the graph (NUC, `~/projects/codegraph`, run with `uv run`)
 
 | Tool | Purpose |
 |---|---|
@@ -57,7 +57,7 @@ Then use these in place of the usual addresses:
 - Browser: http://localhost:17474, connect URL `bolt://localhost:17687`
 - NeoDash: http://localhost:15005, connect URL `bolt://localhost:17687`
 - Query check: `uv run cg-check-queries --uri bolt://localhost:17687`
-- Claude with MCP: start it in `~/codegraph` (or `~/src/FreeCAD`) as `NEO4J_MCP_URI=bolt://localhost:17687 claude`
+- Claude with MCP: start it in `~/projects/codegraph` (or `~/src/FreeCAD`) as `NEO4J_MCP_URI=bolt://localhost:17687 claude`
 
 Close the tunnel with `pkill -f 17474:localhost:7474`. At home, none of this is needed.
 
@@ -92,7 +92,7 @@ or the Sketcher solver. Change each query's first-line input to a symbol in that
       `queries/` and rerun `cg-check-queries`.
 
 ### C. Put Claude on the graph (MCP)
-- [ ] C1. Start Claude Code in `~/codegraph` and approve the `codegraph-neo4j` server (the
+- [ ] C1. Start Claude Code in `~/projects/codegraph` and approve the `codegraph-neo4j` server (the
       open item in explore-and-refactor.md §5).
 - [ ] C2. Ask Claude the questions from section B in plain English, without naming queries.
       Compare its Cypher and answers with yours. Log where it guessed a wrong label,

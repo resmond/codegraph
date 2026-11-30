@@ -59,7 +59,7 @@ Exploring (now):
 - [x] Enable APOC Core on the server (homelab d215072, deployed 2026-11-27): `--check` gives
       `neo4j-mcp 2.1.2`, tools `get-schema`, `read-cypher` (no write tool). A logged
       `gds.version` error is the optional GDS probe: harmless.
-- [ ] Approve the `codegraph-neo4j` MCP server in a Claude Code session started in ~/codegraph
+- [ ] Approve the `codegraph-neo4j` MCP server in a Claude Code session started in ~/projects/codegraph
 - [ ] Try the Sourcetrail fork on FreeCAD's `compile_commands.json`
 - [ ] Try NeoDash Labs with a hotspot / coupling / test-reach dashboard (read-only DB user;
       Community Edition has no roles, so keep it on the NUC only)
