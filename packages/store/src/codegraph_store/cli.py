@@ -53,8 +53,17 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="after loading, run the FreeCAD type lift (cg-lift-types) on the same database",
     )
+    ap.add_argument(
+        "--scan-types",
+        action="store_true",
+        help="then add view providers, property docs, workbenches and Python types from the "
+        "FreeCAD source (cg-scan-types; checkout must match the run, $FREECAD_SRC)",
+    )
     a = ap.parse_args(argv)
-    steps = [_post_load_step("lift-types")] if a.lift_types else []
+    if a.scan_types and not a.lift_types:
+        ap.error("--scan-types builds on the lift: use it with --lift-types")
+    names = [n for n, on in (("lift-types", a.lift_types), ("scan-types", a.scan_types)) if on]
+    steps = [_post_load_step(n) for n in names]
 
     t = time.time()
     g = build_graph(Path(a.run))

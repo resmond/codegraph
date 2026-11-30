@@ -36,7 +36,7 @@ Read it before changing structure, dependencies or deployment.
 | `packages/extract-py` | `cg-extract-py`: Python ast -> `python.jsonl` | schema |
 | `packages/extract-git` | `cg-extract-git`: churn, authors, co-change -> `git.jsonl` | schema |
 | `packages/store` | `cg-load`: run -> Neo4j (wipes facts, keeps `:Annotation`, NeoDash dashboards and cadcam-kg's `:KgDoc` nodes); graph model in `store/model.py` | schema, neo4j |
-| `packages/freecad-types` | `cg-lift-types`: FreeCAD object / extension / view-provider / property types from the loaded facts (after every load; `cg-load --lift-types` does both, via the `codegraph.post_load` entry point); rules in `lift.py` | schema, store, neo4j |
+| `packages/freecad-types` | `cg-lift-types`: FreeCAD object / extension / view-provider / property types from the loaded facts (after every load); `cg-scan-types`: view providers, property group/doc, `*Python` bases, Python feature types and workbenches from FreeCAD source text (checkout must match the run). `cg-load --lift-types --scan-types` does all three via the `codegraph.post_load` entry points; rules in `lift.py`, `scan*.py` | schema, store, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for
