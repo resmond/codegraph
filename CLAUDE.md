@@ -36,6 +36,8 @@ Read it before changing structure, dependencies or deployment.
 | `packages/extract-py` | `cg-extract-py`: Python ast -> `python.jsonl` | schema |
 | `packages/extract-git` | `cg-extract-git`: churn, authors, co-change -> `git.jsonl` | schema |
 | `packages/store` | `cg-load`: run -> Neo4j (wipes facts, keeps `:Annotation`, NeoDash dashboards and cadcam-kg's `:KgDoc` nodes); graph model in `store/model.py` | schema, neo4j |
+| `packages/annotations` | `cg-annotations load / report`: annotation files in `annotations/` (refactor proposals) overlaid on the facts as `:Annotation:RefactorProposal` -[:PROPOSAL_TARGETS]-> `:Symbol`; orphans flagged; `cg-load --annotations` | schema, store, pyyaml |
+| `packages/proposer` | `cg-propose missing-override --module Mod/X`: writes proposal files from graph evidence + source text; never edits FreeCAD, never overwrites reviewed proposals | annotations, store, freecad-types |
 | `packages/freecad-types` | `cg-lift-types`: FreeCAD object / extension / view-provider / property types from the loaded facts (after every load); `cg-scan-types`: view providers, property group/doc, `*Python` bases, Python feature types and workbenches from FreeCAD source text (checkout must match the run). `cg-load --lift-types --scan-types` does all three via the `codegraph.post_load` entry points; rules in `lift.py`, `scan*.py` | schema, store, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`); MCP server `codegraph-neo4j`

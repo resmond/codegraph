@@ -74,11 +74,18 @@ Schema for editing (next, in order of value):
 - [ ] Keep runs side by side instead of wiping (run id on facts), and a graph diff between runs
 - [ ] Incremental re-parse of the TUs affected by an edit (from compile_commands + INCLUDES)
 - [ ] Align node/edge names with Kythe or SCIP (decide which)
-- [ ] `packages/annotations`: annotation files, overlay load, orphan report (decision §2), used
-      as the record of refactor intents and review outcomes
+- [x] `packages/annotations`: annotation files (`annotations/proposals/*.yaml`), overlay load
+      (`cg-annotations load`, `cg-load --annotations`), orphans flagged; record of refactor
+      intents and review outcomes (2026-11-30)
 - [ ] Transitive test reach (test -> function within N hops), and link FreeCAD's Python tests
 
 Editing (after the schema items above):
 - [ ] Pick the edit toolchain per kind of change (Serena vs clang-tidy vs ast-grep vs LibCST)
 - [ ] First supervised refactor end to end, small and low risk (e.g. an include cleanup in one
       module, checked by include fan-in and a rebuild)
+      Pilot 2026-11-30 (`cg-propose missing-override`, Mod/Surface): 0 genuine proposals - the
+      module is clean apart from macro-declared methods. Reviewing the first output found two
+      false-positive classes, now rules with tests (macro-declared commands proposed at their
+      out-of-class definition; `template<>` specialisations). Whole tree: 337 candidates, 223 of
+      them in Robot's vendored KDL / utilities. `DEF_STD_CMD_A` alone declares 2,076 overriding
+      methods without `override`: one change in src/Gui/Command.h.

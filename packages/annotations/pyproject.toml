@@ -1,0 +1,25 @@
+[project]
+name = "codegraph-annotations"
+version = "0.0.1"
+description = "Human annotations (refactor proposals and their reviews) as files, overlaid on codegraph's facts."
+license = "LGPL-2.1-or-later"
+requires-python = ">=3.13"
+dependencies = ["codegraph-schema", "codegraph-store", "neo4j>=6.4,<7", "pyyaml>=6"]
+
+[project.scripts]
+cg-annotations = "codegraph_annotations.cli:main"
+
+# Run by `cg-load --annotations` (store finds it by name; it does not import this package).
+[project.entry-points."codegraph.post_load"]
+annotations = "codegraph_annotations.overlay:load_overlay"
+
+[tool.uv.sources]
+codegraph-schema = { workspace = true }
+codegraph-store = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "codegraph_annotations"

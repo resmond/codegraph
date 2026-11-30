@@ -1,0 +1,24 @@
+[project]
+name = "codegraph-proposer"
+version = "0.0.1"
+description = "Draft refactor proposals from graph evidence, as annotation files. Never edits source."
+license = "LGPL-2.1-or-later"
+requires-python = ">=3.13"
+dependencies = ["codegraph-schema", "codegraph-store", "codegraph-annotations",
+                "codegraph-freecad-types", "neo4j>=6.4,<7"]
+
+[project.scripts]
+cg-propose = "codegraph_proposer.cli:main"
+
+[tool.uv.sources]
+codegraph-schema = { workspace = true }
+codegraph-store = { workspace = true }
+codegraph-annotations = { workspace = true }
+codegraph-freecad-types = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "codegraph_proposer"

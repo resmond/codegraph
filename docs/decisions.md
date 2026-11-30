@@ -15,7 +15,9 @@ packages/
   extract-git/   git history -> churn, authors, co-change records     deps: schema
   store/         load records into Neo4j, query helpers  (next)       deps: schema
   freecad-types/ FreeCAD type system lifted from loaded facts         deps: schema, store
-  annotations/   annotation files, re-attach, orphan report (later)   deps: schema, store
+  annotations/   annotation files, overlay load, orphan report        deps: schema, store
+  proposer/      refactor proposals from graph evidence -> annotations deps: annotations, store,
+                                                                            freecad-types
   cli/           `codegraph ...` entry points (later)                 deps: all
 ```
 Rules: extractors never import `store`; they write files and the loader reads them, so the slow

@@ -59,10 +59,23 @@ def main(argv: list[str] | None = None) -> int:
         help="then add view providers, property docs, workbenches and Python types from the "
         "FreeCAD source (cg-scan-types; checkout must match the run, $FREECAD_SRC)",
     )
+    ap.add_argument(
+        "--annotations",
+        action="store_true",
+        help="finally overlay the annotation files (refactor proposals) and re-link them",
+    )
     a = ap.parse_args(argv)
     if a.scan_types and not a.lift_types:
         ap.error("--scan-types builds on the lift: use it with --lift-types")
-    names = [n for n, on in (("lift-types", a.lift_types), ("scan-types", a.scan_types)) if on]
+    names = [
+        n
+        for n, on in (
+            ("lift-types", a.lift_types),
+            ("scan-types", a.scan_types),
+            ("annotations", a.annotations),
+        )
+        if on
+    ]
     steps = [_post_load_step(n) for n in names]
 
     t = time.time()

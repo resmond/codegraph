@@ -11,6 +11,8 @@ dependencies = [
     "codegraph-extract-git",
     "codegraph-store",
     "codegraph-freecad-types",
+    "codegraph-annotations",
+    "codegraph-proposer",
 ]
 
 [tool.uv]
@@ -26,6 +28,8 @@ codegraph-extract-py = { workspace = true }
 codegraph-extract-git = { workspace = true }
 codegraph-store = { workspace = true }
 codegraph-freecad-types = { workspace = true }
+codegraph-annotations = { workspace = true }
+codegraph-proposer = { workspace = true }
 
 [dependency-groups]
 dev = [
