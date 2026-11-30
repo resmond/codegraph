@@ -1,0 +1,12 @@
+# Installed by scripts/nightly.sh install. Runs every night at 23:30. Not Persistent: a night
+# missed (machine off) is not made up during the day.
+[Unit]
+Description=Start the codegraph night run at 23:30
+
+[Timer]
+OnCalendar=*-*-* 23:30:00
+Persistent=false
+Unit=codegraph-nightly.service
+
+[Install]
+WantedBy=timers.target
