@@ -22,7 +22,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Would be fixed by: new: record `INCLUSION_DIRECTIVE` cursors (detailed preprocessing record) for every `#include` line
 
 ## 2026-11-30 Which FreeCAD revision is loaded? (F2 step 8)
-
-`runs/2026-11-29-f2-measure` copies the 2026-11-27 run's metadata, so
-the `:Run` node says `226841e6cd` while two TUs were parsed at `a90db3d59f`. Fix with schema
-item E: record the revision per TU, or mark a run as mixed.
+- Asked: which revision the loaded run reflects
+- Graph answer: wrong. The `:Run` node says `226841e6cd`, but the two Measure TUs were re-parsed at `a90db3d59f`
+- Missing or misleading fact: a re-parsed run copy reuses the original run's metadata, including `freecad_rev`
+- Would be fixed by: recording the revision per TU, or marking a run as mixed, in the incremental re-parse (section E)
