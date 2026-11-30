@@ -16,7 +16,7 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 | `scripts/overnight-parse.sh` | Runs the full C++ extraction (~1.1 h, 2,167 TUs) as the `codegraph-parse` user service, which blocks sleep and survives closing VS Code. |
 | `cg-extract-py` | FreeCAD's Python: modules, classes, functions, imports (`python.jsonl`). |
 | `cg-extract-git` | Git history: churn and authors per file, files that change together (`git.jsonl`). |
-| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It wipes facts but keeps `:Annotation`, NeoDash dashboard and cadcam-kg `:KgDoc` nodes. Use `--dry-run` for counts only. |
+| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It wipes facts but keeps `:Annotation`, NeoDash dashboard and cadcam-kg `:KgDoc` nodes. Use `--dry-run` for counts only. Add `--lift-types` (the normal case) to rebuild the FreeCAD types in the same command. |
 
 ### Storing and querying it
 
@@ -26,7 +26,7 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 | Neo4j Browser (port 7474) | Ad-hoc Cypher and visual expansion of nodes; the place to learn the schema by hand. |
 | Starter queries, `queries/starter/01–20` | 20 read-only questions with one editable input each: schema, find symbol, callers/callees, hierarchy, members, coupling, hotspots, untested code, tests for a function, impact, include fan-in, co-change, Python importers, overriders, call sites, virtual callers, override chains. |
 | `cg-check-queries` | Runs every query in `queries/` and fails if one errors or returns nothing. Keeps the pack honest after a reload or FreeCAD update. |
-| `cg-lift-types` | Lifts FreeCAD's type system from the loaded facts: `DocumentObjectType`, `ExtensionType`, `ViewProviderType`, `PropertyType` with `DERIVES_FROM`, `HAS_EXTENSION`, `DECLARES_PROPERTY` and `IMPLEMENTED_BY` (to `:Class`). `cg-load` wipes these, so run it after every load. One transaction; `--dry-run` for counts only. Schema: cadcam-kg `targets/freecad/schema/freecad.yaml`. |
+| `cg-lift-types` | Lifts FreeCAD's type system from the loaded facts: `DocumentObjectType`, `ExtensionType`, `ViewProviderType`, `PropertyType` with `DERIVES_FROM`, `HAS_EXTENSION`, `DECLARES_PROPERTY` and `IMPLEMENTED_BY` (to `:Class`). `cg-load` wipes these, so run it after every load, or use `cg-load --lift-types`. One transaction; `--dry-run` for counts only. Schema: cadcam-kg `targets/freecad/schema/freecad.yaml`. |
 | MCP server `codegraph-neo4j` (official neo4j/mcp 2.1.2, read-only) | Lets Claude query the graph during a session: `get-schema` and `read-cypher`, with no write tool. Started from `.mcp.json` via `scripts/neo4j-mcp.sh` (`--check` tests the connection). |
 
 ### Editing and dashboards (installed 2026-11-29)

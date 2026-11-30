@@ -9,6 +9,10 @@ dependencies = ["codegraph-schema", "codegraph-store", "neo4j>=6.4,<7"]
 [project.scripts]
 cg-lift-types = "codegraph_freecad_types.cli:main"
 
+# Run by `cg-load --lift-types` (store finds it by name; it does not import this package).
+[project.entry-points."codegraph.post_load"]
+lift-types = "codegraph_freecad_types.neo4j_io:lift_types"
+
 [tool.uv.sources]
 codegraph-schema = { workspace = true }
 codegraph-store = { workspace = true }

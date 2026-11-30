@@ -145,3 +145,10 @@ def test_every_type_is_bridged_to_its_class():
     lf = lift()
     assert len(lf.usr_of) == sum(len(v) for v in lf.types.values())
     assert lf.usr_of[("DocumentObjectType", "PartDesign::Pad")] == "c:PartDesign::Pad"
+
+
+def test_registered_as_cg_load_post_load_step():
+    from importlib.metadata import entry_points
+
+    (ep,) = entry_points(group="codegraph.post_load", name="lift-types")
+    assert ep.value == "codegraph_freecad_types.neo4j_io:lift_types"

@@ -45,6 +45,17 @@ def ensure_schema(driver: Driver, db: str) -> None:
         )
 
 
+def lift_types(driver: Driver, db: str) -> dict[str, int]:
+    """Read facts, build the lift and write it: the ``lift-types`` post-load step of cg-load."""
+    from .lift import build_lift
+
+    lift = build_lift(*read_facts(driver, db))
+    written = write_lift(driver, db, lift)
+    return {f"types {k}": v for k, v in lift.counts().items() if k in LABELS} | {
+        k: v for k, v in written.items() if k != "replaced"
+    }
+
+
 def write_lift(driver: Driver, db: str, lift: Lift) -> dict[str, int]:
     """Replace all FreeCAD type nodes with ``lift`` in one transaction; return what was written."""
     ensure_schema(driver, db)
