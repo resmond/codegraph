@@ -14,6 +14,7 @@ packages/
   extract-py/    Python ast -> fact records                           deps: schema
   extract-git/   git history -> churn, authors, co-change records     deps: schema
   store/         load records into Neo4j, query helpers  (next)       deps: schema
+  freecad-types/ FreeCAD type system lifted from loaded facts         deps: schema, store
   annotations/   annotation files, re-attach, orphan report (later)   deps: schema, store
   cli/           `codegraph ...` entry points (later)                 deps: all
 ```

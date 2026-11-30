@@ -10,6 +10,7 @@ dependencies = [
     "codegraph-extract-py",
     "codegraph-extract-git",
     "codegraph-store",
+    "codegraph-freecad-types",
 ]
 
 [tool.uv]
@@ -24,6 +25,7 @@ codegraph-extract-cpp = { workspace = true }
 codegraph-extract-py = { workspace = true }
 codegraph-extract-git = { workspace = true }
 codegraph-store = { workspace = true }
+codegraph-freecad-types = { workspace = true }
 
 [dependency-groups]
 dev = [

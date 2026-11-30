@@ -1,0 +1,21 @@
+[project]
+name = "codegraph-freecad-types"
+version = "0.0.1"
+description = "Lift FreeCAD's type system (object, extension, view-provider, property types) from codegraph's facts."
+license = "LGPL-2.1-or-later"
+requires-python = ">=3.13"
+dependencies = ["codegraph-schema", "codegraph-store", "neo4j>=6.4,<7"]
+
+[project.scripts]
+cg-lift-types = "codegraph_freecad_types.cli:main"
+
+[tool.uv.sources]
+codegraph-schema = { workspace = true }
+codegraph-store = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "codegraph_freecad_types"
