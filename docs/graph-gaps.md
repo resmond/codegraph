@@ -20,6 +20,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: wrong. `MeasureRadius.h → GeoFeature.h` and `MeasureDiameter.h → GeoFeature.h` were missing before the edit.
 - Missing or misleading fact: INCLUDES comes from `tu.get_includes()`, which lists only headers actually entered, so a guarded header that is already included gets no edge
 - Would be fixed by: new: record `INCLUSION_DIRECTIVE` cursors (detailed preprocessing record) for every `#include` line
+- **Fixed in the extractor, schema 0.3 (2026-11-30):** edges come from `INCLUSION_DIRECTIVE` cursors, with the line. Checked on the Measure module (37 TUs): every old edge kept, 1,042 distinct edges added, all 1,890 (src, dst, line) records match an `#include` line in the source. The loaded graph keeps the gap until the next full C++ parse.
 
 ## 2026-11-30 Which FreeCAD revision is loaded? (F2 step 8)
 - Asked: which revision the loaded run reflects

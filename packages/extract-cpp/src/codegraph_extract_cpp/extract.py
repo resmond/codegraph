@@ -138,24 +138,17 @@ class TuExtractor:
                 fname = f.name
                 if not self.tc.is_project_file(fname):
                     continue
+                if _kind(top) == K.INCLUSION_DIRECTIVE:
+                    # Every #include line, including ones whose header is already included
+                    # (tu.get_includes() lists only headers actually entered: graph gap 3).
+                    # Emitted for every TU, not only on a header's first walk.
+                    self._include(top, fname)
+                    continue
                 if fname != main:
                     if fname in self.done_headers:
                         continue
                     walked_headers.add(fname)
                 self._walk(top, ctx=None, cls=None)
-            for inc in tu.get_includes():
-                src, dst = inc.source.name, inc.include.name
-                if self.tc.is_project_file(src):
-                    w.write(
-                        {
-                            "t": "edge",
-                            "k": "includes",
-                            "src": self.tc.rel(src),
-                            "dst": self.tc.rel(dst),
-                            "project": self.tc.is_project_file(dst),
-                        }
-                    )
-                    counts["includes"] += 1
             walk_s = time.perf_counter() - t0 - parse_s
             w.write(
                 {
@@ -182,6 +175,23 @@ class TuExtractor:
             "errors": len(diags),
             "records": w.count,
         }
+
+    def _include(self, c: ci.Cursor, src: str) -> None:
+        inc = c.get_included_file()
+        if inc is None:  # header not found; the parse diagnostics report it
+            return
+        dst = inc.name
+        self.w.write(
+            {
+                "t": "edge",
+                "k": "includes",
+                "src": self.tc.rel(src),
+                "dst": self.tc.rel(dst),
+                "line": c.location.line,
+                "project": self.tc.is_project_file(dst),
+            }
+        )
+        self.counts["includes"] += 1
 
     # -- walking ---------------------------------------------------------------------------
 
