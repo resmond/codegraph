@@ -16,7 +16,7 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 | `scripts/overnight-parse.sh` | Runs the full C++ extraction (~1.1 h, 2,167 TUs) as the `codegraph-parse` user service, which blocks sleep and survives closing VS Code. |
 | `cg-extract-py` | FreeCAD's Python: modules, classes, functions, imports (`python.jsonl`). |
 | `cg-extract-git` | Git history: churn and authors per file, files that change together (`git.jsonl`). |
-| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It wipes facts but keeps `:Annotation` nodes. Use `--dry-run` for counts only. |
+| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It wipes facts but keeps `:Annotation`, NeoDash dashboard and cadcam-kg `:KgDoc` nodes. Use `--dry-run` for counts only. |
 
 ### Storing and querying it
 

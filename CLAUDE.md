@@ -35,7 +35,7 @@ Read it before changing structure, dependencies or deployment.
 | `packages/extract-cpp` | `cg-extract-cpp`: libclang -> `tus/*.jsonl`, parallel + resumable | schema |
 | `packages/extract-py` | `cg-extract-py`: Python ast -> `python.jsonl` | schema |
 | `packages/extract-git` | `cg-extract-git`: churn, authors, co-change -> `git.jsonl` | schema |
-| `packages/store` | `cg-load`: run -> Neo4j (wipes facts, keeps `:Annotation` and NeoDash dashboards); graph model in `store/model.py` | schema, neo4j |
+| `packages/store` | `cg-load`: run -> Neo4j (wipes facts, keeps `:Annotation`, NeoDash dashboards and cadcam-kg's `:KgDoc` nodes); graph model in `store/model.py` | schema, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for

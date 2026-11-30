@@ -74,9 +74,10 @@ def _write(driver: Driver, db: str, query: str, rows: list, size: int) -> int:
     return n
 
 
-# Labels a reload never deletes: human annotations (decision §2) and NeoDash's saved
-# dashboards (the JSON exports in dashboards/ are the copy of record).
-KEEP_LABELS = ("Annotation", "_Neodash_Dashboard")
+# Labels a reload never deletes: human annotations (decision §2), NeoDash's saved
+# dashboards (the JSON exports in dashboards/ are the copy of record), and cadcam-kg's
+# documentation layer (every Kg* node also carries :KgDoc; reloaded by `make load` there).
+KEEP_LABELS = ("Annotation", "_Neodash_Dashboard", "KgDoc")
 
 
 def wipe_facts(driver: Driver, db: str, log: Log) -> None:
