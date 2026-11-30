@@ -1,6 +1,6 @@
 # F2 plan: remove unused includes from MeasureRadius.cpp and MeasureDiameter.cpp
 
-Status: **steps 1–6 done 2026-11-29, waiting for review (step 7)**. Drafted 2026-11-29 from the graph and the include-cleaner baseline
+Status: **done 2026-11-30**: reviewed and committed on the FreeCAD branch (`a90db3d59f`); the new run is not loaded. Drafted 2026-11-29 from the graph and the include-cleaner baseline
 (`~/.cache/codegraph/baseline-2026-11-29/`). First run of the supervised edit loop
 (explore-and-refactor.md §4, tool-tasks.md §3 F2). This file is the intent record until the
 annotations package exists.
@@ -111,6 +111,8 @@ Each step's result, anything that surprised us, and gaps (copied to `docs/graph-
 | 4 Test | Measure 39/39. Full ctest 2,224/2,226 in 105 s, the same 2 known failures as the baseline. Pass. |
 | 5 Re-parse | Run copy `runs/2026-11-29-f2-measure`; both TUs 0 errors, 24 s each. Pass. |
 | 6 Compare | Every count the same except `INCLUDES` 33,319 → 33,307 (−12, not −14). The edge sets show the 14 planned edges gone and 2 new ones: `MeasureRadius.h → App/GeoFeature.h` and `MeasureDiameter.h → App/GeoFeature.h`. Both are real `#include` lines that the graph was missing (gap 3 below). **Pass, with the difference explained.** |
+| 7 Review | Approved 2026-11-30. |
+| 8 Commit | `a90db3d59f` on `codegraph/f2-measure-includes` (local, not pushed). The 2026-11-27 run stays loaded; `runs/2026-11-29-f2-measure` is kept for loading later. |
 
 Deviations from the plan:
 - Step 4: the first full ctest ran without a throwaway `FREECAD_USER_HOME` and was about 60 times slower, because every test process loaded the real profile and its addons. I stopped it after 10 minutes and confirmed that no file in the real profile had changed. The rerun used a throwaway profile, as the baseline did.
