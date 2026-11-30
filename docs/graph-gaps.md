@@ -27,3 +27,10 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: wrong. The `:Run` node says `226841e6cd`, but the two Measure TUs were re-parsed at `a90db3d59f`
 - Missing or misleading fact: a re-parsed run copy reuses the original run's metadata, including `freecad_rev`
 - Would be fixed by: recording the revision per TU, or marking a run as mixed, in the incremental re-parse (section E)
+
+## 2026-11-30 How many files include src/Gui/Action.h? (full parse at schema 0.3)
+- Asked: include fan-in after the INCLUDES fix
+- Graph answer: split. Some files appeared twice, once under a path like `build/release/src/Gui/FreeCADGui_autogen/include/../../../../../../src/Gui/Action.h`
+- Missing or misleading fact: paths were not normalised. The moc files that Gui `.cpp` files include reach their header through `../`; 33 symbol files and 39 include targets in the 2026-11-27 run, 429 include targets once every `#include` line was recorded
+- **Fixed in the extractor (2026-11-30):** `Toolchain.rel` and `is_project_file` normalise paths. Side effect: external paths lose `bin/../` (`.pixi/envs/default/include/...`). Needs a full C++ parse to reach the graph
+

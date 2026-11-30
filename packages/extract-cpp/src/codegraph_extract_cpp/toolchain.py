@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 from dataclasses import dataclass
@@ -98,6 +99,7 @@ class Toolchain:
     def is_project_file(self, path: str) -> bool:
         """FreeCAD's own code: src/ (minus vendored 3rdParty), its unit tests in tests/ (the
         loader flags them as test code) and generated files in build/."""
+        path = os.path.normpath(path)
         src = str(self.freecad / "src") + "/"
         if path.startswith(src):
             return not path.startswith(src + "3rdParty/")
@@ -116,7 +118,11 @@ class Toolchain:
         )
 
     def rel(self, path: str) -> str:
-        """Path relative to the FreeCAD checkout (build files keep their build/... prefix)."""
+        """Path relative to the FreeCAD checkout (build files keep their build/... prefix).
+
+        Normalised first: a moc file that a .cpp includes reaches its header as
+        ``build/.../autogen/include/../../../src/Gui/Action.h``, which is ``src/Gui/Action.h``."""
+        path = os.path.normpath(path)
         root = str(self.freecad) + "/"
         return path[len(root) :] if path.startswith(root) else path
 
