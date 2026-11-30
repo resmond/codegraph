@@ -20,3 +20,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: wrong. `MeasureRadius.h → GeoFeature.h` and `MeasureDiameter.h → GeoFeature.h` were missing before the edit.
 - Missing or misleading fact: INCLUDES comes from `tu.get_includes()`, which lists only headers actually entered, so a guarded header that is already included gets no edge
 - Would be fixed by: new: record `INCLUSION_DIRECTIVE` cursors (detailed preprocessing record) for every `#include` line
+
+## 4. Re-parsed run copies keep the original `freecad_rev`
+
+Found in F2 (2026-11-30). `runs/2026-11-29-f2-measure` copies the 2026-11-27 run's metadata, so
+the `:Run` node says `226841e6cd` while two TUs were parsed at `a90db3d59f`. Fix with schema
+item E: record the revision per TU, or mark a run as mixed.
