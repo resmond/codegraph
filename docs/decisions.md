@@ -1,7 +1,7 @@
 # Decisions
 
-Source: planning chat and the plan doc
-https://claude.ai/artifact/8WNm9gmPa3hgiYqSdeHymm (2026-11-26).
+Decided in the planning discussion of 2026-11-26 and since. This file is codegraph's plan of
+record for its structure and dependencies; per-project setup is in [projects.md](projects.md).
 Each entry: the decision, then why.
 
 ## 1. Monorepo package layout and dependency rules (decided 2026-11-26: option B)
