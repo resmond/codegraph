@@ -144,24 +144,32 @@ for P in $PROJECTS; do
     skip "build-$P" "nothing to build"
   fi
 
-  # 3 + 4. extract and load
+  # 3 + 4. extract and load. Two records per project: ST = "<rev> <schema>" loaded into the
+  # database by a run here; EX = the same, extracted here (loaded or not), so a machine that
+  # only extracts (PIPELINE_LOAD=no) does not parse the same revision again on every run.
   RUN="$CACHE/runs/$(date +%F)-$P-$REV"
-  ST=$(state_file "$P")
+  ST=$(state_file "$P"); EX="$ST.extracted"; NOW="$REV $SCHEMA"
+  newest_run() { ls -1d "$CACHE/runs/"*"-$P-$REV" 2>/dev/null | sort | tail -1; }
+  load_run() {  # load_run RUNDIR: load an extracted run (if load is selected), record it
+    if ! want load; then skip "load-$P" "not selected"; return 0; fi
+    if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"; return 0; fi
+    LOADRUN=$1; extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
+    load() { cd "$REPO" && uv run cg-load --run "$LOADRUN" "${extra[@]}"; }
+    step "load-$P" load && ! ((DRY)) && echo "$NOW" > "$ST"
+    return 0
+  }
+  fresh() { [[ "${FORCE_REINDEX:-0}" != 1 && -f "$1" && "$(cat "$1")" == "$NOW" ]]; }
   if [[ ${RC[build-$P]} != 0 && ${RC[build-$P]} != skip ]]; then
     skip "extract-$P" "build failed"; skip "load-$P" "build failed"
   elif ! want extract; then
     skip "extract-$P" "not selected"
-    PREV=$(ls -1d "$CACHE/runs/"*"-$P-$REV" 2>/dev/null | sort | tail -1)
-    if ! want load; then skip "load-$P" "not selected"
-    elif [[ -z "$PREV" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"
-    else
-      extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
-      load() { cd "$REPO" && uv run cg-load --run "$PREV" "${extra[@]}"; }
-      step "load-$P" load && ! ((DRY)) && echo "$REV $SCHEMA" > "$ST"
-    fi
-  elif [[ "${FORCE_REINDEX:-0}" != 1 && -f "$ST" && "$(cat "$ST")" == "$REV $SCHEMA" ]]; then
+    load_run "$(newest_run)"        # an explicit reload, even when this revision is loaded
+  elif fresh "$ST"; then
     skip "extract-$P" "$P $REV is already loaded (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
     skip "load-$P" "nothing new"
+  elif fresh "$EX"; then
+    skip "extract-$P" "$P $REV is already extracted (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
+    load_run "$(newest_run)"
   else
     CPP=$(prof "$P" cpp); PY=$(prof "$P" python)
     extract() {
@@ -171,10 +179,8 @@ for P in $PROJECTS; do
         && uv run cg-extract-git --project "$P" --out "$RUN"
     }
     if step "extract-$P" extract; then
-      if ! want load; then skip "load-$P" "not selected"; continue; fi
-      extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
-      load() { cd "$REPO" && uv run cg-load --run "$RUN" "${extra[@]}"; }
-      step "load-$P" load && ! ((DRY)) && echo "$REV $SCHEMA" > "$ST"
+      ((DRY)) || echo "$NOW" > "$EX"
+      load_run "$RUN"
     else
       skip "load-$P" "extraction failed"
     fi

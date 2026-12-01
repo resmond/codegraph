@@ -13,7 +13,8 @@
 #                                                  sync, build, extract, load and post-run hooks
 #   scripts/pipeline.sh refresh <project...> [--stage sync|build|extract|load|hooks] [--dry-run] [--bg]
 #                                                  from a stage on (default build): build =
-#                                                  build+extract+load, extract = extract+load,
+#                                                  build+extract+load, extract = extract+load
+#                                                  (re-parses even an already loaded revision),
 #                                                  load = reload the newest extracted run,
 #                                                  hooks = post-run hooks only
 # --bg  runs it as a transient user unit (pipeline-<time>) that survives closing the terminal
@@ -36,7 +37,7 @@ WORKERS="${NIGHTLY_WORKERS:-6}"
 LOAD="${PIPELINE_LOAD:-yes}"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 CMD=${1:-}; [[ -n $CMD ]] || usage; shift
 DRY=0; BG=0; STAGE=""; ARGS=()
 while (( $# )); do case "$1" in
@@ -176,7 +177,7 @@ case "$CMD" in
       case "${STAGE:-build}" in
         sync)    steps="sync build extract load" ;;
         build)   steps="build extract load" ;;
-        extract) steps="extract load" ;;
+        extract) steps="extract load"; export FORCE_REINDEX=1 ;;   # asked for: re-parse even if loaded
         load)    steps="load" ;;
         hooks)   steps="hooks" ;;
         *) echo "Unknown stage: $STAGE (sync|build|extract|load|hooks)" >&2; exit 2 ;;

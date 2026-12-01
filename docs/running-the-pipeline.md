@@ -37,7 +37,7 @@ is duplicated. `--dry-run` walks every command without running it.
 | `pipeline.sh setup` | one-time: configures OpenSCAD's build directory (the configure line in [projects.md](projects.md)); FreeCAD's build configures itself |
 | `pipeline.sh sync [project...]` | fast-forwards this repository (clean, on its branch; then `uv sync`), then the project checkouts by their sync policy |
 | `pipeline.sh refresh full` | the same, then build, extract, load and post-run hooks for all projects |
-| `pipeline.sh refresh <project...> --stage S` | from stage S on: `sync`, `build` (default), `extract`, `load` (reloads the newest extracted run of the checked-out revision, no re-parse), `hooks` (post-run hooks only) |
+| `pipeline.sh refresh <project...> --stage S` | from stage S on: `sync`, `build` (default), `extract` (re-parses even a revision that is already loaded), `load` (reloads the newest extracted run of the checked-out revision, no re-parse), `hooks` (post-run hooks only) |
 
 `--bg` runs `sync` or `refresh` as a transient user unit (`pipeline-<time>`) that survives the
 terminal or SSH session and blocks sleep while it runs; without linger (`loginctl enable-linger`)
@@ -46,6 +46,10 @@ it still stops when the user logs out of every session. Results: `~/.cache/codeg
 Per-machine settings, optional: `~/.config/codegraph/pipeline.env` (or `$CODEGRAPH_PIPELINE_ENV`),
 a shell file setting `NIGHTLY_PROJECTS`, `NIGHTLY_WORKERS`, and `PIPELINE_LOAD=no` for a machine
 that must not write the database (see "One writer at a time"): its runs build and extract only.
+A revision it has extracted is not parsed again (`<state>.extracted` beside the loaded-state
+file); a later run with loading on loads that extracted run. `PIPELINE_LOAD=no` covers the load
+step only: post-run hooks still run, so do not install a hook that writes to the database on
+such a machine.
 
 ## Planned
 
