@@ -22,9 +22,11 @@ Config file (TOML, never in a repository)::
     auth_command = "cat ~/.secrets/neo4j"   # prints user/password, NEO4J_AUTH=user/password,
                                             # or the password alone
 
-A password written into the config file is refused: point auth_command at wherever it already
-lives. Credentials are held in memory only and never printed, except by ``cg-config
---mcp-env``, which exists to hand them to the MCP server's environment.
+The same file may hold per-project checkout roots (``[projects.<name>] root``, read by
+codegraph_schema.projects). A password written into the config file is refused: point
+auth_command at wherever it already lives. Credentials are held in memory only and never
+printed, except by ``cg-config --mcp-env``, which exists to hand them to the MCP server's
+environment.
 """
 
 from __future__ import annotations

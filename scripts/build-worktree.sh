@@ -13,7 +13,7 @@
 #                  worktree build AND the main build, so the result is a before/after comparison
 # Results: ~/.cache/codegraph/worktree-builds/<date>-<worktree>/ (summary.txt + one log per step).
 set -uo pipefail
-MAIN="${FREECAD_SRC:-$HOME/src/FreeCAD}"
+MAIN="${FREECAD_SRC:-$(uv run --project "$(dirname "$0")/.." --quiet cg-project freecad root)}"   # main checkout
 WT="" MODULE="" UNTIL=""
 while (($#)); do
   case "$1" in

@@ -87,3 +87,24 @@ def test_run_project_from_records(tmp_path):
     _write(mixed / "git.jsonl", {"t": "run", "project": "freecad"})
     with pytest.raises(ValueError, match="several projects"):
         run_project(mixed)
+
+
+# ---- checkout root: argument > $CODEGRAPH_<NAME>_ROOT > config file > profile ---------------
+def test_checkout_root_resolution(monkeypatch, tmp_path):
+    from codegraph_schema.projects import load_project, root_env
+
+    cfg = tmp_path / "config.toml"
+    monkeypatch.setenv("CODEGRAPH_CONFIG", str(cfg))
+    monkeypatch.delenv("CODEGRAPH_OPENSCAD_ROOT", raising=False)
+    default = load_project("openscad").root
+    assert default.name == "openscad"  # profile default (~/src/openscad)
+
+    cfg.write_text('[projects.openscad]\nroot = "/data/checkouts/openscad"\n')
+    assert str(load_project("openscad").root) == "/data/checkouts/openscad"
+
+    assert root_env("openscad") == "CODEGRAPH_OPENSCAD_ROOT"
+    monkeypatch.setenv("CODEGRAPH_OPENSCAD_ROOT", "/env/openscad")
+    assert str(load_project("openscad").root) == "/env/openscad"
+
+    assert str(load_project("openscad", "/wt/openscad").root) == "/wt/openscad"
+    assert load_project("freecad").root.name == "FreeCAD"  # other projects unaffected

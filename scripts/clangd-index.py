@@ -20,7 +20,9 @@ import sys
 import time
 from pathlib import Path
 
-FREECAD = Path.home() / "src" / "FreeCAD"
+from codegraph_schema.projects import load_project
+
+FREECAD = load_project("freecad").root  # $CODEGRAPH_FREECAD_ROOT / config file / profile
 WRAPPER = Path(__file__).resolve().parent / "fc-clangd.sh"
 OPEN_FILE = FREECAD / "src" / "App" / "Document.cpp"
 

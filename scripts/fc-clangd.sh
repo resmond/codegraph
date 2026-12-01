@@ -4,7 +4,7 @@
 # standalone clangd would otherwise miss). Extra arguments are passed on to clangd.
 # Usage: scripts/fc-clangd.sh [clangd args]          e.g. as an editor's or Serena's clangd path
 #        scripts/fc-clangd.sh --check=src/App/Document.cpp   (run in ~/src/FreeCAD)
-FREECAD="${FREECAD:-$HOME/src/FreeCAD}"
+FREECAD="${FREECAD:-$(uv run --project "$(dirname "$0")/.." --quiet cg-project freecad root)}"
 exec clangd-21 \
   --compile-commands-dir="$FREECAD/build/release" \
   --query-driver="$FREECAD/.pixi/envs/default/bin/clang++" \

@@ -10,6 +10,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from codegraph_schema.projects import load_project
 from neo4j import Driver
 
 from .lift import ROOTS
@@ -17,7 +18,9 @@ from .scan import GraphInputs, ScanResult, Span, build_scan
 
 TYPE_LABELS = tuple(ROOTS)
 ANY_TYPE = " OR ".join(f"t:{label}" for label in TYPE_LABELS)
-DEFAULT_SOURCE = os.environ.get("FREECAD_SRC", str(Path.home() / "src" / "FreeCAD"))
+# The FreeCAD checkout: $FREECAD_SRC, else the freecad profile's resolved root
+# ($CODEGRAPH_FREECAD_ROOT, [projects.freecad] root in the config file, or ~/src/FreeCAD).
+DEFAULT_SOURCE = os.environ.get("FREECAD_SRC") or str(load_project("freecad").root)
 
 
 class RevisionMismatch(RuntimeError):

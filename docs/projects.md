@@ -15,6 +15,18 @@ expect. The night run (`scripts/nightly.sh`) then syncs, builds, extracts and lo
 
 All checkouts need full history: `cg-extract-git` reads churn, authors and co-change from it.
 
+**Checkouts elsewhere.** The profile's `root` is only a default. A machine with another layout
+sets, per project, `CODEGRAPH_<NAME>_ROOT` (e.g. `CODEGRAPH_OPENSCAD_ROOT=/data/openscad`) or,
+in the user config file (`~/.config/codegraph/config.toml`, also used for the Neo4j connection):
+
+```toml
+[projects.freecad]
+root = "/data/checkouts/FreeCAD"
+```
+
+An explicit `--root` (or a worktree path) still wins. `uv run cg-project <name> root` shows the
+resolved path; the night run and the FreeCAD helper scripts use it (`FREECAD_SRC` still works).
+
 ## Why the compiler version matters
 
 The C++ extractor parses with libclang 21 (see CLAUDE.md, Tool versions). A project must be

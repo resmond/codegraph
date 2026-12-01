@@ -13,6 +13,7 @@ and a ``uid`` of ``<project>:<usr | path | id | name>``, unique across projects.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from importlib import resources
@@ -136,13 +137,37 @@ def names() -> list[str]:
     )
 
 
+def config_path() -> Path:
+    """The user config file (shared with codegraph_store.settings): $CODEGRAPH_CONFIG or
+    ~/.config/codegraph/config.toml."""
+    return Path(os.environ.get("CODEGRAPH_CONFIG", "~/.config/codegraph/config.toml")).expanduser()
+
+
+def root_env(name: str) -> str:
+    """Environment variable that overrides a project's checkout: CODEGRAPH_<NAME>_ROOT."""
+    return "CODEGRAPH_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper() + "_ROOT"
+
+
+def configured_root(name: str) -> str | None:
+    """This machine's checkout of ``name``, if set: $CODEGRAPH_<NAME>_ROOT, else
+    ``[projects.<name>] root`` in the user config file. None = the profile's default."""
+    if os.environ.get(root_env(name)):
+        return os.environ[root_env(name)]
+    p = config_path()
+    if p.exists():
+        with p.open("rb") as f:
+            return (tomllib.load(f).get("projects", {}).get(name) or {}).get("root")
+    return None
+
+
 def load_project(name: str, root: str | Path | None = None) -> Project:
-    """A profile by name (``freecad``, ``openscad``, ``nodegraphqt``); ``root`` overrides its
-    checkout path (e.g. a worktree)."""
+    """A profile by name (``freecad``, ``openscad``, ``nodegraphqt``). Checkout: ``root`` if given
+    (e.g. a worktree), else this machine's setting (``configured_root``), else the profile's
+    ``root``."""
     f = resources.files("codegraph_schema").joinpath("projects", f"{name}.toml")
     if not f.is_file():
         raise KeyError(f"no project profile {name!r} (known: {', '.join(names())})")
-    return from_dict(tomllib.loads(f.read_text()), root)
+    return from_dict(tomllib.loads(f.read_text()), root or configured_root(name))
 
 
 FIELDS = {

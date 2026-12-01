@@ -7,7 +7,7 @@
 #   scripts/fc-clang-tool.sh include-cleaner --print=changes src/App/Document.cpp
 # Report-only unless you pass --fix (tidy) or --edit (include-cleaner).
 set -euo pipefail
-FREECAD="${FREECAD:-$HOME/src/FreeCAD}"
+FREECAD="${FREECAD:-$(uv run --project "$(dirname "$0")/.." --quiet cg-project freecad root)}"
 case "${1:-}" in
   tidy) tool=clang-tidy-21 ;;
   include-cleaner) tool=clang-include-cleaner-21 ;;
