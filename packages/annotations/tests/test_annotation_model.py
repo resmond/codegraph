@@ -43,7 +43,7 @@ def test_create_then_refresh_anchor_then_unchanged(tmp_path):
 def test_reviewed_proposals_are_never_touched(tmp_path):
     write_new_or_refresh(tmp_path, proposal())
     path = tmp_path / f"{proposal()['id']}.yaml"
-    reviewed = yaml.safe_load(path.read_text()) | {"status": "accepted", "reviewer": "richard"}
+    reviewed = yaml.safe_load(path.read_text()) | {"status": "accepted", "reviewer": "a reviewer"}
     path.write_text(yaml.safe_dump(reviewed))
     moved = proposal(anchor={"file": "src/Mod/X/A.h", "line": 99, "snippet_sha": "x"})
     assert write_new_or_refresh(tmp_path, moved) == "kept"

@@ -42,7 +42,8 @@ export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the 
 case "${1:-}" in
 install)
   mkdir -p "$UNITS"
-  install -m 644 "$REPO/systemd/codegraph-nightly.service" "$REPO/systemd/codegraph-nightly.timer" "$UNITS/"
+  sed "s|@REPO@|$REPO|g" "$REPO/systemd/codegraph-nightly.service" > "$UNITS/codegraph-nightly.service"
+  install -m 644 "$REPO/systemd/codegraph-nightly.timer" "$UNITS/"
   systemctl --user daemon-reload
   systemctl --user enable --now codegraph-nightly.timer
   systemctl --user list-timers codegraph-nightly.timer --no-pager

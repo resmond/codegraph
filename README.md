@@ -1,24 +1,50 @@
 # codegraph
 
-Turns the [FreeCAD](https://github.com/FreeCAD/FreeCAD) source tree into a queryable graph in Neo4j.
+Turns source trees into a queryable graph in Neo4j, for exploring a large codebase and for
+planning small, reviewed refactorings. Indexed so far: [FreeCAD](https://github.com/FreeCAD/FreeCAD)
+(C++ and Python), [OpenSCAD](https://github.com/openscad/openscad) (C++) and
+[NodeGraphQt](https://github.com/jchanvfx/NodeGraphQt) (Python), side by side in one database.
 
-- **Extractors** (uv workspace under `packages/`) write regenerable JSON Lines fact records:
-  - `cg-extract-cpp`: C++ via libclang 21, using the FreeCAD build's `compile_commands.json` and its
-    own toolchain — symbols (stable USRs), calls, inheritance, type use, includes, per-function
-    lines and complexity. Parallel and resumable.
-  - `cg-extract-py`: Python modules, classes, functions, imports.
-  - `cg-extract-git`: per-file churn and authors, co-change pairs.
-- **Loader** (next): records into Neo4j. **Annotations**: files in `annotations/`, keyed by
-  symbol ID, overlaid on the facts.
-- The graph UI is a separate project: [qt-graphkit](https://github.com/resmond/qt-graphkit).
+What the graph holds: symbols keyed by stable USRs, calls with call-site positions, overrides,
+inheritance, type use, includes, per-function lines and complexity; Python modules, classes,
+functions and imports; per-file git churn, authors and co-change. For FreeCAD it also lifts the
+application's own type system (document-object, extension, view-provider and property types,
+workbenches) from the facts and the source.
 
-Design: [docs/decisions.md](docs/decisions.md). Projects: [docs/projects.md](docs/projects.md).
-First runs: [docs/build-log-2026-11.md](docs/build-log-2026-11.md).
+## Pieces
+| Part | Does |
+|---|---|
+| `cg-extract-cpp`, `cg-extract-py`, `cg-extract-git` | Parse a project into JSON Lines fact records (libclang 21 via the build's `compile_commands.json`; Python `ast`; git history). Parallel and resumable |
+| `cg-load` | Loads one project's facts into Neo4j, replacing only that project's nodes |
+| `cg-lift-types`, `cg-scan-types` | FreeCAD's type system on top of the facts |
+| `cg-propose`, `cg-annotations` | Draft refactor proposals from graph evidence; human review lives in `annotations/` (files in git, overlaid on the graph) |
+| `queries/`, `cg-check-queries` | Starter Cypher for exploring, kept working by a check |
+| `scripts/nightly.sh` | Sync, build, extract and load every project unattended, then your own post-run hooks |
+| `scripts/neo4j-mcp.sh` | Read-only Neo4j MCP server so an AI assistant can query the graph |
 
+The graph UI is a separate project: [qt-graphkit](https://github.com/resmond/qt-graphkit).
+
+## Quick start
+```bash
+uv sync --all-packages
+uv run cg-project list                     # projects: packages/schema/.../projects/*.toml
+# say where Neo4j is: NEO4J_URI + NEO4J_PASSWORD, or ~/.config/codegraph/config.toml
+uv run cg-config                           # shows what is resolved (never the password)
+uv run cg-extract-cpp --project freecad --out ~/.cache/codegraph/runs/test --limit 20
+uv run cg-load --run ~/.cache/codegraph/runs/test --dry-run
 ```
-uv sync
-uv run cg-extract-cpp --out ~/.cache/codegraph/runs/test --limit 20   # quick test
-scripts/overnight-parse.sh                                             # full run (~2-3 h)
-```
+
+Before a full run, build the project for analytics as described in
+[docs/projects.md](docs/projects.md) (the compiler must match libclang 21).
+
+## Documentation
+- [docs/decisions.md](docs/decisions.md) - structure, dependencies and why (plan of record)
+- [docs/projects.md](docs/projects.md) - checkouts, builds, what is parsed
+- [docs/running-the-pipeline.md](docs/running-the-pipeline.md) - what a machine needs, one writer at a time
+- [docs/explore-and-refactor.md](docs/explore-and-refactor.md), [docs/tool-tasks.md](docs/tool-tasks.md) - using the graph
+- [docs/freecad-type-system.md](docs/freecad-type-system.md) - FreeCAD's types in the graph
+- [docs/dossier-template.md](docs/dossier-template.md) - making the case for an upstream PR
+- Schemas (LinkML, checked against the code): `packages/schema/linkml/`, `packages/freecad-types/linkml/`
+- History: [docs/build-log-2026-11.md](docs/build-log-2026-11.md), [docs/refactor-pilot-surface.md](docs/refactor-pilot-surface.md)
 
 License: LGPL-2.1-or-later. See [LICENSE](LICENSE).

@@ -1,13 +1,14 @@
-# Installed by scripts/nightly.sh install (copied to ~/.config/systemd/user/).
+# Installed by scripts/nightly.sh install (copied to ~/.config/systemd/user/, with @REPO@
+# replaced by this checkout's path).
 [Unit]
-Description=codegraph nightly: FreeCAD sync, build, parse, load, docs, queued tasks, baselines
+Description=codegraph nightly: per-project sync, build, parse, load; post-run hooks, queued tasks, baselines
 After=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/projects/codegraph
+WorkingDirectory=@REPO@
 Environment=PATH=%h/.pixi/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --who=codegraph --why="codegraph nightly" %h/projects/codegraph/scripts/nightly.sh run
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle --who=codegraph --why="codegraph nightly" @REPO@/scripts/nightly.sh run
 Nice=10
 MemoryHigh=16G
 TimeoutStartSec=14h
