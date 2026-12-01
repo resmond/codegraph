@@ -48,12 +48,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", default=DEFAULT_SOURCE)
     ap.add_argument("--out", default=str(DEFAULT_ROOT / "proposals"))
     ap.add_argument("--dry-run", action="store_true", help="judge and count; write no files")
+    ap.add_argument("--uri", default=DEFAULT_URI, help="Neo4j bolt URI (default: amd-speech)")
     a = ap.parse_args(argv)
 
     source = Path(a.source).expanduser()
     prefix = f"src/{a.module}/"
     user, pw = _password(DEFAULT_ENV)
-    with GraphDatabase.driver(DEFAULT_URI, auth=(user, pw)) as driver:
+    with GraphDatabase.driver(a.uri, auth=(user, pw)) as driver:
         try:
             run = check_revision(driver, "neo4j", source)
         except RevisionMismatch as e:
