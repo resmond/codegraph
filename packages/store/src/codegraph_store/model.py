@@ -23,9 +23,9 @@ within one project):
 
 Dedup: a C++ symbol repeats once per worker that walked its header; one node per USR. Its
 location is the definition if there is one (else the first declaration, by path), and
-``locs`` lists every distinct file:line. Edges dedupe on (kind, src, dst); ``calls.n`` is
-the maximum over TUs (the same body walked twice reports the same count) and ``calls.sites``
-the union of positions (capped at MAX_SITES).
+``locs`` lists every distinct file:line, set only when there is more than one. Edges dedupe
+on (kind, src, dst); ``calls.n`` is the maximum over TUs (the same body walked twice reports
+the same count) and ``calls.sites`` the union of positions (capped at MAX_SITES).
 """
 
 from __future__ import annotations

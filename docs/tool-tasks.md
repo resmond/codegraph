@@ -107,7 +107,11 @@ or the Sketcher solver. Change each query's first-line input to a symbol in that
 - [x] C4. Write the schema notes Claude kept missing into the graph's documentation, or
       into a short guide it is told to read, and repeat C2. Check that its mistakes dropped.
       Done 2026-12-01: `docs/schema-guide.md` (checked against the schemas by a test) and the
-      project skill `query-codegraph`; compared with and without the guide on four questions.
+      project skill `query-codegraph`. Compared on four questions (fresh agents, same answers
+      checked against hand-written queries): both got 4/4 right; with the guide 14 queries and
+      1 dead end, without it 21 queries and 3 dead ends (unknown property, missed `test` on
+      functions, `qname` on an External). The with-guide run found two guide errors (External
+      `name` is qualified; `locs` only when there are several locations), fixed.
 
 ### D. Rehearse a directed change, without editing
 - [ ] D1. Choose a small real change in your area (rename, signature change, include cleanup).

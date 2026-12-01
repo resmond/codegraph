@@ -8,7 +8,8 @@ names in line with them.
 
 ## Five rules
 1. **Filter the anchor node by project.** Several projects share the database (`freecad`,
-   `openscad`, `nodegraphqt`); `c:@S@Polygon` or `src/main.cpp` can exist in two of them. Start
+   `openscad`, `nodegraphqt`); `c:@S@Polygon` or `src/main.cpp` can exist in two of them, and so
+   can an external stub (`QWidget::setVisible` exists once per project that calls it). Start
    from `{project: 'freecad'}` (or the one you mean); nodes reached over relationships are then
    the same project's.
 2. **An unknown property returns nothing, not an error.** `s.qualified_name` silently matches
@@ -29,7 +30,7 @@ names in line with them.
 | `project` | every fact node | `freecad`, `openscad`, `nodegraphqt` |
 | `usr` | `:Symbol` | libclang USR, stable across runs; unique within a project |
 | `qname` | `:Symbol` except `:External` | qualified name, e.g. `App::Document::recompute` (not unique: overloads share it) |
-| `name` | `:Symbol`, `:PyClass`, `:PyFunc`, `:Module` | short name |
+| `name` | `:Symbol`, `:PyClass`, `:PyFunc`, `:Module` | short name - except on `:External`, where it is usually the qualified name (`QWidget::setVisible`); match an external by `usr` (e.g. `usr STARTS WITH 'c:@S@QWidget@F@setVisible'`) |
 | `path` | `:File` | path relative to the checkout, e.g. `src/App/Document.cpp`; absolute only for files outside it (`external: true`) |
 | `id` | `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal`, `:Run` | dotted Python name from the file path (e.g. module `App.FreeCADInit`, class `App.FreeCADInit.PathPriority`); run id |
 | `type_name` | `:DocumentObjectType`, `:ExtensionType`, `:ViewProviderType`, `:PropertyType` | FreeCAD type name, e.g. `PartDesign::Pad`; these nodes have **no** `project` (FreeCAD only) |
@@ -37,8 +38,8 @@ names in line with them.
 ## Nodes
 | Label | Useful properties |
 |---|---|
-| `:Symbol` + one of `:Function` `:Class` `:Field` `:Variable` `:Type` `:Enum` `:Namespace` | `kind` (libclang cursor kind, e.g. `CXX_METHOD`, `CONSTRUCTOR`, `CLASS_DECL`), `file`/`line`/`end` (the preferred location: a definition if there is one), `locs` (every `file:line` seen: declaration and definition), `def` (true when `file:line` is a definition), `access`, `test` (in test code), `sig` and `cc` (complexity) and `lines` on `:Function`, `type` on `:Field`/`:Variable` |
-| `:Symbol:External` | a call, type or base target outside the project (Qt, OpenCASCADE, std, Boost): only `usr`, `name`, `external` - **no `qname`, no `kind`, no `file`** |
+| `:Symbol` + one of `:Function` `:Class` `:Field` `:Variable` `:Type` `:Enum` `:Namespace` | `kind` (libclang cursor kind, e.g. `CXX_METHOD`, `CONSTRUCTOR`, `CLASS_DECL`), `file`/`line`/`end` (the preferred location: a definition if there is one; always set), `locs` (only when the symbol was seen in more than one place: every `file:line`, e.g. declaration and definition; **null** otherwise - about 40% of functions), `def` (true when `file:line` is a definition), `access`, `test` (in test code), `sig` and `cc` (complexity) and `lines` on `:Function`, `type` on `:Field`/`:Variable` |
+| `:Symbol:External` | a call, type or base target outside the project (Qt, OpenCASCADE, std, Boost): only `usr`, `name` (usually qualified), `external` - **no `qname`, no `kind`, no `file`** |
 | `:File` | `path`, `module`, `lang`, `test`, `generated`, `external`, `tu` (is a translation unit), git: `commits`, `authors`, `top_authors`, `added`, `deleted`, `first`, `last` |
 | `:Module` | `name` - a workbench or area (FreeCAD: `Mod/PartDesign`, `App`, `Gui`, ...) |
 | `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc` |
@@ -86,12 +87,28 @@ MATCH (o:Function)-[:OVERRIDES*1..6]->(m:Function {project: 'freecad', qname: $q
 // members of a class
 MATCH (c:Class {project: 'freecad', qname: $q})-[:CONTAINS]->(m:Symbol) RETURN labels(m), m.name
 
-// symbols of one module (by file)
-MATCH (s:Symbol {project: 'freecad'}) WHERE s.file STARTS WITH 'src/Mod/Material/' RETURN s.qname LIMIT 50
+// symbols of one module: by file, or by any other location (locs may be null)
+MATCH (s:Symbol {project: 'freecad'})
+WHERE s.file STARTS WITH 'src/Mod/Material/'
+   OR any(l IN coalesce(s.locs, []) WHERE l STARTS WITH 'src/Mod/Material/')
+RETURN s.qname LIMIT 50
+
+// an outside (library) function and its callers in one project
+MATCH (f:Function {project: 'freecad'})-[:CALLS]->(x:External {project: 'freecad'})
+WHERE x.usr STARTS WITH 'c:@S@QWidget@F@setVisible'
+RETURN count(DISTINCT f) AS callers
 
 // which revision is loaded
 MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 ```
+
+## Counting
+- Overloads (and the constructors of a class) share a `qname`: count distinct `usr` for "methods",
+  distinct `qname` for "method names", and say which one you report.
+- `CALLS` is one edge per caller and callee; `n` counts the calls within that caller.
+- `test: true` (on `:Function` and `:File`) means "in test code": test cases, but also fixtures
+  and helpers (`SetUp`, test-helper classes). FreeCAD's gtest cases are `*_Test::TestBody`;
+  filter on that when the question is about test cases only.
 
 ## Known limits
 - Methods declared by a macro (`PROPERTY_HEADER_WITH_OVERRIDE`, Qt's `Q_OBJECT`, ...) are
