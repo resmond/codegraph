@@ -12,7 +12,8 @@ Turns the [FreeCAD](https://github.com/FreeCAD/FreeCAD) source tree into a query
   symbol ID, overlaid on the facts.
 - The graph UI is a separate project: [qt-graphkit](https://github.com/resmond/qt-graphkit).
 
-Design: [docs/decisions.md](docs/decisions.md). Status: [docs/status.md](docs/status.md).
+Design: [docs/decisions.md](docs/decisions.md). Projects: [docs/projects.md](docs/projects.md).
+First runs: [docs/build-log-2026-11.md](docs/build-log-2026-11.md).
 
 ```
 uv sync

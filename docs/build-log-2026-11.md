@@ -1,14 +1,19 @@
-# Status — 2026-11-26
+# Build log: first runs, 2026-11-26 to 2026-11-27
+
+Kept as a dated record of how the first FreeCAD index was built and what it found (it was the
+status page until 2026-12-01). Current state: CLAUDE.md, the night run's summary and `cg-load`'s
+verify output. Machine-specific details were removed when codegraph stopped describing its
+deployment.
 
 ## Done
-- Neo4j `neo4j:5.26.34-community` running on amd-speech (`/opt/codegraph`), heap 8g, page cache 16g,
-  6 CPUs, 28g; Bolt `bolt://192.168.1.16:7687`, browser `:7474`; firewalled to the NUC only.
-  Deployed from `~/configs/homelab` (`scripts/deploy-codegraph.sh`). Password: server `.env` only.
+- Neo4j `neo4j:5.26.34-community` running in Docker on a separate server (heap 8g, page cache
+  16g, 6 CPUs, 28g; Bolt and Browser reachable from the indexing machine only), deployed from a
+  deployment repository. Password: the server's `.env` only.
 - Decisions §3–§6 approved (`docs/decisions.md`): libclang 21, uv Python, Neo4j sizing, machine roles.
 - UI moved out of codegraph: the graph UI is qt-graphkit (github.com/resmond/qt-graphkit), so
   codegraph is backend only (schema, indexer, annotation store).
 
-## Open decisions
+## Open decisions (both decided later that day: option B, see decisions.md)
 - §1 package layout: option B recommended (uv workspace, one package per stage), minus `apps/ui`.
 - §2 facts vs annotations: option B recommended (annotations as files in git, overlay in Neo4j).
 

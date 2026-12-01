@@ -4,7 +4,7 @@ Written 2026-11-28. A working checklist for learning the installed graph tools, 
 what you learn to refine the schema toward directed, AI-assisted code development: Claude
 plans and checks FreeCAD changes from the graph while you decide each step. Background:
 [explore-and-refactor.md](explore-and-refactor.md) (plan and to-do),
-[status.md](status.md) (counts), [decisions.md](decisions.md) (why things are the way they are).
+[build-log-2026-11.md](build-log-2026-11.md) (first runs), [decisions.md](decisions.md) (why things are the way they are).
 
 ## 1. What is installed
 
@@ -16,18 +16,18 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 | `scripts/overnight-parse.sh` | Runs the full C++ extraction (~1.1 h, 2,167 TUs) as the `codegraph-parse` user service, which blocks sleep and survives closing VS Code. |
 | `cg-extract-py` | FreeCAD's Python: modules, classes, functions, imports (`python.jsonl`). |
 | `cg-extract-git` | Git history: churn and authors per file, files that change together (`git.jsonl`). |
-| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It wipes facts but keeps `:Annotation`, NeoDash dashboard and cadcam-kg `:KgDoc` nodes. Use `--dry-run` for counts only. Add `--lift-types --scan-types` (the normal case) to rebuild the FreeCAD types in the same command. |
+| `cg-load` | Loads a run from `~/.cache/codegraph/runs/<run>/` into Neo4j. It replaces that project's facts only; annotations and anything without a codegraph project are never touched. Use `--dry-run` for counts only. Add `--lift-types --scan-types` (the normal case) to rebuild the FreeCAD types in the same command. |
 
 ### Storing and querying it
 
 | Tool | Purpose |
 |---|---|
-| Neo4j 5.26.34 Community + APOC on amd-speech (`/opt/codegraph`) | The graph database. Loaded: run `2026-11-27-freecad-226841e6cd`, schema 0.2: 135,200 symbols, 434,072 CALLS (718,468 call sites), 24,816 OVERRIDES. |
+| Neo4j 5.26.34 Community + APOC (Docker, on the database server) | The graph database. Loaded: run `2026-11-27-freecad-226841e6cd`, schema 0.2: 135,200 symbols, 434,072 CALLS (718,468 call sites), 24,816 OVERRIDES. |
 | Neo4j Browser (port 7474) | Ad-hoc Cypher and visual expansion of nodes; the place to learn the schema by hand. |
 | Starter queries, `queries/starter/01–20` | 20 read-only questions with one editable input each: schema, find symbol, callers/callees, hierarchy, members, coupling, hotspots, untested code, tests for a function, impact, include fan-in, co-change, Python importers, overriders, call sites, virtual callers, override chains. |
 | `cg-check-queries` | Runs every query in `queries/` and fails if one errors or returns nothing. Keeps the pack honest after a reload or FreeCAD update. |
-| `cg-lift-types` | Lifts FreeCAD's type system from the loaded facts: `DocumentObjectType`, `ExtensionType`, `ViewProviderType`, `PropertyType` with `DERIVES_FROM`, `HAS_EXTENSION`, `DECLARES_PROPERTY` and `IMPLEMENTED_BY` (to `:Class`). `cg-load` wipes these, so run it after every load, or use `cg-load --lift-types`. One transaction; `--dry-run` for counts only. Schema: cadcam-kg `targets/freecad/schema/freecad.yaml`. |
-| `scripts/nightly.sh` | The night run (user timer `codegraph-nightly`, 23:30): fast-forward FreeCAD if clean on main, build, extract (skipped if the revision is already loaded; `FORCE_REINDEX=1`), `cg-load --lift-types --scan-types --annotations`, cadcam-kg `make load` + `make snapshot`, the day's queued tasks, then the baselines. `install`, `start`, `queue "<cmd>"`, `status`, `run --dry-run`. Morning summary: `~/.cache/codegraph/nightly-latest/summary.txt`. Needs `sudo loginctl enable-linger $USER` to run while logged out. |
+| `cg-lift-types` | Lifts FreeCAD's type system from the loaded facts: `DocumentObjectType`, `ExtensionType`, `ViewProviderType`, `PropertyType` with `DERIVES_FROM`, `HAS_EXTENSION`, `DECLARES_PROPERTY` and `IMPLEMENTED_BY` (to `:Class`). `cg-load` wipes these, so run it after every load, or use `cg-load --lift-types`. One transaction; `--dry-run` for counts only. Schema: see the FreeCAD type system doc. |
+| `scripts/nightly.sh` | The night run (user timer `codegraph-nightly`, 23:30): fast-forward FreeCAD if clean on main, build, extract (skipped if the revision is already loaded; `FORCE_REINDEX=1`), `cg-load --lift-types --scan-types --annotations`, your post-run hooks (`~/.config/codegraph/nightly.d`), the day's queued tasks, then the baselines. `install`, `start`, `queue "<cmd>"`, `status`, `run --dry-run`. Morning summary: `~/.cache/codegraph/nightly-latest/summary.txt`. Needs `sudo loginctl enable-linger $USER` to run while logged out. |
 | `cg-propose` | Drafts refactor proposals for one module as `annotations/proposals/*.yaml` (kind `missing-override`: methods overriding a base method whose in-class declaration lacks `override`/`final`; macro-declared and out-of-class definitions are skipped). Never edits source; reads it at the run's revision. `--dry-run` for counts. |
 | `cg-annotations` | `load` overlays the annotation files on the graph (also `cg-load --annotations`); `report` lists proposals for review. Review = edit `status` / `reviewer` / `review_note` in the YAML and commit. |
 | `cg-scan-types` | After the lift: reads FreeCAD source text at the line ranges the facts give and adds what clang does not record - `HAS_VIEW_PROVIDER` (from `getViewProviderName()`, inherited where not overridden), property `group`/`doc` (`ADD_PROPERTY_TYPE`; a constructor registering an inherited field gets its own declaration with `field_in`), `*Python` base types and `abstract`, Python feature types with their properties and `BASED_ON`, and `Workbench` nodes from `InitGui.py`. Refuses unless `$FREECAD_SRC` (default `~/src/FreeCAD`) is clean and at the loaded run's revision. `--dry-run` for counts. |
@@ -37,10 +37,10 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 
 | Tool | Purpose |
 |---|---|
-| NeoDash Labs 2.4.11, http://192.168.1.16:5005 (container `codegraph-neodash` next to Neo4j) | Saved dashboards (hotspots, coupling, test reach). Connect it to `bolt://192.168.1.16:7687` as `neo4j`. Dashboards saved in Neo4j survive `cg-load`; export each one as JSON into `dashboards/` to keep it. |
+| NeoDash Labs 2.4.11 (container next to Neo4j, port 5005) | Saved dashboards (hotspots, coupling, test reach). Connect it to your Neo4j's Bolt address as `neo4j`. Dashboards saved in Neo4j survive `cg-load`; export each one as JSON into `dashboards/` to keep it. |
 | `ast-grep` 0.51.3 (`uv tool`, `~/.local/bin`) | Structural search and rewrite for C++ and Python: `ast-grep run -p '<pattern>' -l cpp`. Its `sg` alias was removed because it shadowed `/usr/bin/sg`. |
 | LibCST 1.9.0 (workspace dev dependency) | Python codemods: `uv run python -m libcst.tool codemod ...`, codemods written in this repo. |
-| Serena 2.1.0 (`uv tool`, `serena`) | MCP server for symbol-level C++ edits through clangd (find symbol, references, rename, replace body). Registered 2026-11-29 for **sessions started in `~/src/FreeCAD` only** (Claude Code local scope, together with `codegraph-neo4j` so a FreeCAD session can plan from the graph and edit with Serena; not in `.mcp.json` here, which stays read-only). Setup, outside this repo: `~/.serena/serena_config.yml` trusts `/home/richard/src/FreeCAD` and sets `web_dashboard_open_on_launch: false` (dashboard on http://127.0.0.1:24282); `~/src/FreeCAD/.serena/project.yml` (gitignored by FreeCAD) has `language_servers: [cpp]` and `ls_specific_settings.cpp.ls_path: …/codegraph/scripts/fc-clangd.sh`; `~/src/FreeCAD/compile_commands.json` symlinks to `build/release/`. clangd's background index is in `build/release/.cache/clangd`. Build or refresh it for the whole tree with `scripts/clangd-index.sh` (user service `codegraph-clangd-index`, log `~/.cache/codegraph/clangd-index.log`, about 1 h for 3,661 files at `-j=8`; unchanged files are skipped). Without it, cross-file references are incomplete. A clean build directory deletes it.Measured 2026-11-29 after the full index (35 min): clangd answers `textDocument/references` for `App::Document::recompute` with 180 references in 78 files in about 5 s. Two catches in Serena: (1) clangd loads the index only when the first file is opened, so the **first** references query in a session can come back empty; repeat it after about 20 s. (2) `find_referencing_symbols` opens every referencing file to name the enclosing symbol (5–10 s each), so a widely used symbol takes minutes. For wide fan-in, use the graph (starter queries 03 callers, 18 call sites) and keep Serena for narrow symbols and the edits themselves. |
+| Serena 2.1.0 (`uv tool`, `serena`) | MCP server for symbol-level C++ edits through clangd (find symbol, references, rename, replace body). Registered 2026-11-29 for **sessions started in `~/src/FreeCAD` only** (Claude Code local scope, together with `codegraph-neo4j` so a FreeCAD session can plan from the graph and edit with Serena; not in `.mcp.json` here, which stays read-only). Setup, outside this repo: `~/.serena/serena_config.yml` trusts your FreeCAD checkout and sets `web_dashboard_open_on_launch: false` (dashboard on http://127.0.0.1:24282); `~/src/FreeCAD/.serena/project.yml` (gitignored by FreeCAD) has `language_servers: [cpp]` and `ls_specific_settings.cpp.ls_path: …/codegraph/scripts/fc-clangd.sh`; `~/src/FreeCAD/compile_commands.json` symlinks to `build/release/`. clangd's background index is in `build/release/.cache/clangd`. Build or refresh it for the whole tree with `scripts/clangd-index.sh` (user service `codegraph-clangd-index`, log `~/.cache/codegraph/clangd-index.log`, about 1 h for 3,661 files at `-j=8`; unchanged files are skipped). Without it, cross-file references are incomplete. A clean build directory deletes it.Measured 2026-11-29 after the full index (35 min): clangd answers `textDocument/references` for `App::Document::recompute` with 180 references in 78 files in about 5 s. Two catches in Serena: (1) clangd loads the index only when the first file is opened, so the **first** references query in a session can come back empty; repeat it after about 20 s. (2) `find_referencing_symbols` opens every referencing file to name the enclosing symbol (5–10 s each), so a widely used symbol takes minutes. For wide fan-in, use the graph (starter queries 03 callers, 18 call sites) and keep Serena for narrow symbols and the edits themselves. |
 | clangd, clang-tidy, clang-include-cleaner 21.1.8 (Ubuntu `*-21`, same version as libclang) | Rename and navigation (clangd), fix-its and checks (clang-tidy), unused and missing includes (include-cleaner). Run them through `scripts/fc-clangd.sh` and `scripts/fc-clang-tool.sh tidy|include-cleaner`, which add the pixi compiler's include setup; without it Boost headers are not found. Checked 2026-11-29 on `App/Document.cpp`, `Gui/Application.cpp`, `Part/App/TopoShape.cpp`, `planegcs/GCS.cpp`, `Sketcher/App/SketchObject.cpp`: 0 compile errors (clang-tidy 9–17 s per TU). include-cleaner's suggestions are IWYU-style (46 adds for SketchObject.cpp): review them, do not apply them in bulk. |
 
 ### Not installed
@@ -48,14 +48,13 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 Sourcetrail fork (interactive C++ navigation): binaries for 2026.10 are for sponsors only,
 and building it needs LLVM 22, Qt6 and Boost dev packages. qt-graphkit is the long-term UI.
 
-## 2. Access this weekend (away from home)
+## 2. Access from another network
 
-The speech server's firewall lets only the NUC's home address (192.168.1.18) reach 7474/7687,
-and the NUC is on 192.168.1.206 at the moment. Use an SSH tunnel instead of changing the
-firewall (checked 2026-11-28: Browser and Bolt both answer through it):
+If the database server's firewall admits only your usual address, use an SSH tunnel instead of
+changing the firewall, and point codegraph at it (`NEO4J_URI=bolt://localhost:17687`):
 
 ```
-ssh -f -N -L 17474:localhost:7474 -L 17687:localhost:7687 -L 15005:localhost:5005 amd-speech
+ssh -f -N -L 17474:localhost:7474 -L 17687:localhost:7687 -L 15005:localhost:5005 <db-server>
 ```
 
 Then use these in place of the usual addresses:
@@ -129,7 +128,7 @@ prevented a logged gap, then work through them in that order. Expected candidate
 - Naming aligned with Kythe or SCIP, if C2 showed names confusing Claude.
 
 For each item: change the extractor or loader, reload, add or extend a query that proves it,
-keep `cg-check-queries` passing, record the result in status.md, and commit.
+keep `cg-check-queries` passing, record the result in the commit message, and commit.
 
 ### F. First supervised edit
 - [ ] F1. Pick the edit tool for the change type (explore-and-refactor.md §3: Serena,

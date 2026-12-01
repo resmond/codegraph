@@ -9,7 +9,7 @@ Each file starts with a `// title` comment; queries that need an input take it f
 `WITH '...' AS name` line, so edit that value and run.
 
 ## Use in the Neo4j Browser
-Open http://192.168.1.16:7474, then the star icon (Favorites) in the left bar, and drag all
+Open your Neo4j Browser (port 7474), then the star icon (Favorites) in the left bar, and drag all
 `starter/*.cypher` files onto it (or use its import button). Each becomes a saved query named by
 its first comment line. Graph-shaped results (01, 05, 06) show as graphs; the rest as tables.
 

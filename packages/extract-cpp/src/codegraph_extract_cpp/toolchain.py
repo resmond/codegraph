@@ -1,4 +1,5 @@
-"""libclang setup that exactly matches the compiler a project was built with (docs/status.md).
+"""libclang setup that exactly matches the compiler a project was built with (docs/projects.md,
+"Why the compiler version matters"; the FreeCAD lessons are in docs/build-log-2026-11.md).
 
 Per project (schema 0.4): the compiler and the project/skip rules come from its profile
 (codegraph_schema/projects/<name>.toml). FreeCAD:
