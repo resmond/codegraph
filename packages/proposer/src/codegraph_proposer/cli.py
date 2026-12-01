@@ -27,7 +27,7 @@ from codegraph_freecad_types.scan_io import (
 from codegraph_store import settings
 from neo4j import READ_ACCESS, GraphDatabase
 
-from .missing_override import KIND, Candidate, judge
+from .missing_override import KIND, Candidate, apply_class_rule, judge
 
 QUERY = """
 MATCH (f:Function {project: 'freecad'})-[:OVERRIDES]->(b:Symbol)
@@ -64,6 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     read = source_reader(source)
     verdicts: Counter[str] = Counter()
     actions: Counter[str] = Counter()
+    judged = []
     for r in rows:
         c = Candidate(
             r["usr"],
@@ -75,7 +76,8 @@ def main(argv: list[str] | None = None) -> int:
             r["base"],
             r["base_file"],
         )
-        verdict, data = judge(c, read, prefix)
+        judged.append((c, *judge(c, read, prefix)))
+    for _c, verdict, data in apply_class_rule(judged, read, prefix):
         verdicts[verdict] += 1
         if data and not a.dry_run:
             data["created"] = {"freecad_rev": run, "on": date.today().isoformat()}

@@ -138,3 +138,92 @@ def test_explicit_specialisation_split_over_lines_is_a_definition():
     stmt = " ".join(lines)
     assert classify(lines[0], "getViewProviderName", stmt) == "definition"
     assert classify("template<> PyObject* X::getPyObject()", "getPyObject") == "definition"
+
+
+# ---- class rule: once one member is marked override, clang wants all of them -----------------
+from codegraph_proposer.missing_override import apply_class_rule  # noqa: E402
+
+
+def class_header(macro: str) -> str:
+    return "\n".join(
+        [
+            "class MaterialsExport Value: public Base::BaseClass",  # 1
+            "{",  # 2
+            f"    {macro};",  # 3  declares getTypeId (and more)
+            "public:",  # 4
+            "    virtual ~Value() = default;",  # 5  missing override
+            "};",
+        ]
+    )
+
+
+def mcand(name, line, file="src/Mod/Material/App/Value.h", locs=None):
+    return Candidate(
+        f"c:@N@Materials@S@Value@F@{name}#",
+        f"Materials::Value::{name}",
+        "CXX_METHOD",
+        file,
+        line,
+        tuple(locs if locs is not None else (f"{file}:{line}",)),
+        f"Base::BaseClass::{name}",
+        "src/Base/BaseClass.h",
+    )
+
+
+def run_class_rule(macro, extra=()):
+    files = {"src/Mod/Material/App/Value.h": class_header(macro)}
+    cands = [mcand("~Value", 5), mcand("getTypeId", 3), *extra]
+    judged = [(c, *judge(c, files.get, "src/Mod/Material/")) for c in cands]
+    assert [v for _c, v, _d in judged][:2] == ["propose", "macro-generated"]
+    return apply_class_rule(judged, files.get, "src/Mod/Material/")
+
+
+def test_plain_typesystem_macro_gets_a_companion_proposal():
+    out = run_class_rule("TYPESYSTEM_HEADER()")
+    assert [v for _c, v, _d in out] == ["propose", "propose-macro"]
+    macro = out[1][2]
+    assert (
+        macro["change"]["edit"]
+        == "replace `TYPESYSTEM_HEADER(` with `TYPESYSTEM_HEADER_WITH_OVERRIDE(`"
+    )
+    assert macro["change"]["applies_with"] == [out[0][2]["id"]]
+    assert macro["anchor"]["line"] == 3 and "Winconsistent-missing-override" in macro["rationale"]
+
+
+def test_macro_already_with_override_needs_nothing():
+    out = run_class_rule("TYPESYSTEM_HEADER_WITH_OVERRIDE()")
+    assert [v for _c, v, _d in out] == ["propose", "macro-generated"]
+
+
+def test_property_header_blocks_the_class():
+    # PROPERTY_HEADER_WITH_OVERRIDE adds more than `override`: not switched automatically
+    out = run_class_rule("PROPERTY_HEADER(Materials::Value)")
+    assert [v for _c, v, _d in out] == ["class-inconsistent", "macro-generated"]
+    assert out[0][2] is None
+
+
+def test_unknown_macro_blocks_the_class():
+    out = run_class_rule("SOME_PROJECT_HEADER()")
+    assert out[0][1] == "class-inconsistent"
+
+
+def test_one_macro_declaring_two_overrides_gives_one_proposal():
+    out = run_class_rule("TYPESYSTEM_HEADER()", extra=[mcand("getClassName", 3)])
+    assert [v for _c, v, _d in out] == ["propose", "propose-macro", "propose-macro"]
+    assert sum(1 for _c, _v, d in out if d and d["change"]["tool"] == "manual") == 1
+
+
+def test_class_without_proposals_is_left_alone():
+    files = {"src/Mod/Material/App/Value.h": class_header("PROPERTY_HEADER(Materials::Value)")}
+    c = mcand("getTypeId", 3)
+    judged = [(c, *judge(c, files.get, "src/Mod/Material/"))]
+    assert apply_class_rule(judged, files.get, "src/Mod/Material/") == judged
+
+
+def test_q_object_does_not_block_the_class():
+    # Q_OBJECT disables -Winconsistent-missing-override for its own declarations
+    files = {"src/Mod/Material/App/Value.h": class_header("Q_OBJECT")}
+    cands = [mcand("~Value", 5), mcand("metaObject", 3)]
+    judged = [(c, *judge(c, files.get, "src/Mod/Material/")) for c in cands]
+    out = apply_class_rule(judged, files.get, "src/Mod/Material/")
+    assert [v for _c, v, _d in out] == ["propose", "macro-generated"]

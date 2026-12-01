@@ -1,0 +1,30 @@
+id: rp-missing-override-ce546003
+kind: refactor-proposal
+proposal: missing-override
+key: c:@N@Materials@S@MaterialValue@F@getTypeId#1
+symbol: Materials::MaterialValue::getTypeId
+anchor:
+  file: src/Mod/Material/App/MaterialValue.h
+  line: 39
+  snippet_sha: 2ecdff17
+declaration: TYPESYSTEM_HEADER();
+rationale: '`Materials::MaterialValue` declares `getTypeId` (overrides `Base::BaseClass::getTypeId`) through
+  `TYPESYSTEM_HEADER()`, which does not mark it `override`. Other overriding methods of `Materials::MaterialValue`
+  are proposed for `override`; clang then requires every overriding method of the class to be marked (-Winconsistent-missing-override,
+  an error with -Werror), so the macro must change with them: `TYPESYSTEM_HEADER_WITH_OVERRIDE()` declares
+  the same members with `override`.'
+change:
+  tool: manual
+  file: src/Mod/Material/App/MaterialValue.h
+  line: 39
+  edit: replace `TYPESYSTEM_HEADER(` with `TYPESYSTEM_HEADER_WITH_OVERRIDE(`
+  applies_with:
+  - rp-missing-override-90ef2361
+evidence_query: 'MATCH (f:Function {project: ''freecad'', usr: $key})-[:OVERRIDES]->(b) RETURN f.qname
+  AS method, f.locs AS declared_at, b.qname AS overrides, b.file AS base_file'
+status: proposed
+reviewer: null
+review_note: null
+created:
+  freecad_rev: weekly-2026.11.26-40-gb2f7b0e94b
+  'on': '2026-12-01'
