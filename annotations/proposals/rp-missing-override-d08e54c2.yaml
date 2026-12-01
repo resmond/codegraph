@@ -1,0 +1,27 @@
+id: rp-missing-override-d08e54c2
+kind: refactor-proposal
+proposal: missing-override
+key: c:@N@MatGui@S@ArrayDelegate@F@~ArrayDelegate#
+symbol: MatGui::ArrayDelegate::~ArrayDelegate
+anchor:
+  file: src/Mod/Material/Gui/ArrayDelegate.h
+  line: 44
+  snippet_sha: b725c42b
+declaration: virtual ~ArrayDelegate() = default
+rationale: '`MatGui::ArrayDelegate::~ArrayDelegate` overrides `QStyledItemDelegate::~QStyledItemDelegate`
+  but its declaration has no `override`/`final`. Marking it lets the compiler reject `~ArrayDelegate`
+  if the base signature changes, instead of silently adding a new virtual that is never called.'
+change:
+  tool: clang-tidy
+  check: modernize-use-override
+  file: src/Mod/Material/Gui/ArrayDelegate.h
+  line: 44
+  edit: add `override` before the ';' or '{' of the declaration
+evidence_query: 'MATCH (f:Function {usr: $key})-[:OVERRIDES]->(b) RETURN f.qname AS method, f.locs AS
+  declared_at, b.qname AS overrides, b.file AS base_file'
+status: proposed
+reviewer: null
+review_note: null
+created:
+  freecad_rev: weekly-2026.11.26-38-g15d345d6f9
+  'on': '2026-12-01'

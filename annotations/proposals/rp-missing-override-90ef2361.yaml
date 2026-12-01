@@ -1,0 +1,27 @@
+id: rp-missing-override-90ef2361
+kind: refactor-proposal
+proposal: missing-override
+key: c:@N@Materials@S@MaterialValue@F@~MaterialValue#
+symbol: Materials::MaterialValue::~MaterialValue
+anchor:
+  file: src/Mod/Material/App/MaterialValue.h
+  line: 66
+  snippet_sha: e5348a1f
+declaration: virtual ~MaterialValue() = default
+rationale: '`Materials::MaterialValue::~MaterialValue` overrides `Base::BaseClass::~BaseClass` (src/Base/BaseClass.cpp)
+  but its declaration has no `override`/`final`. Marking it lets the compiler reject `~MaterialValue`
+  if the base signature changes, instead of silently adding a new virtual that is never called.'
+change:
+  tool: clang-tidy
+  check: modernize-use-override
+  file: src/Mod/Material/App/MaterialValue.h
+  line: 66
+  edit: add `override` before the ';' or '{' of the declaration
+evidence_query: 'MATCH (f:Function {usr: $key})-[:OVERRIDES]->(b) RETURN f.qname AS method, f.locs AS
+  declared_at, b.qname AS overrides, b.file AS base_file'
+status: proposed
+reviewer: null
+review_note: null
+created:
+  freecad_rev: weekly-2026.11.26-38-g15d345d6f9
+  'on': '2026-12-01'
