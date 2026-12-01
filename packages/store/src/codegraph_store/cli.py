@@ -1,5 +1,5 @@
 """Load a fact run into codegraph's Neo4j (replaces that project's facts; other projects,
-annotations and cadcam-kg's documentation are kept).
+annotations and any data that does not carry codegraph's labels are kept).
 
     uv run cg-load --run ~/.cache/codegraph/runs/<run> --dry-run   build + counts, no database
     uv run cg-load --run ~/.cache/codegraph/runs/<run>             replace the project's facts
@@ -7,49 +7,27 @@ annotations and cadcam-kg's documentation are kept).
 The project comes from the run's records (runs before schema 0.4 are FreeCAD's); --project
 overrides it. --lift-types, --scan-types and --annotations are FreeCAD's.
 
-Password: $NEO4J_PASSWORD if set, else read over SSH from the server's compose .env
-(NEO4J_AUTH=neo4j/<password>, created by ~/configs/homelab/scripts/deploy-codegraph.sh).
-It is held in memory only and never printed or written.
+Connection: --uri, else $NEO4J_URI, else ~/.config/codegraph/config.toml; credentials from
+$NEO4J_PASSWORD or an auth command (codegraph_store.settings; `uv run cg-config` shows what is
+resolved). They are held in memory only and never printed or written.
 """
 
 from __future__ import annotations
 
 import argparse
-import os
-import subprocess
 import sys
 import time
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
 
+from . import settings
 from .model import build_graph
-
-DEFAULT_URI = "bolt://192.168.1.16:7687"  # amd-speech
-DEFAULT_ENV = "amd-speech:/opt/codegraph/.env"
-
-
-def _password(env_spec: str) -> tuple[str, str]:
-    if os.environ.get("NEO4J_PASSWORD"):
-        return os.environ.get("NEO4J_USER", "neo4j"), os.environ["NEO4J_PASSWORD"]
-    host, path = env_spec.split(":", 1)
-    out = subprocess.run(
-        ["ssh", "-n", host, f"grep -m1 '^NEO4J_AUTH=' {path}"],
-        capture_output=True,
-        text=True,
-    )
-    line = out.stdout.strip()
-    if out.returncode or "/" not in line:
-        sys.exit(f"could not read NEO4J_AUTH from {env_spec} (ssh exit {out.returncode})")
-    user, pw = line.split("=", 1)[1].split("/", 1)
-    return user, pw
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--run", required=True, help="run directory with tus/, python.jsonl, git.jsonl")
-    ap.add_argument("--uri", default=DEFAULT_URI)
-    ap.add_argument("--db", default="neo4j")
-    ap.add_argument("--auth-env", default=DEFAULT_ENV, help="host:path of the NEO4J_AUTH .env")
+    settings.add_arguments(ap, "--db")
     ap.add_argument("--batch", type=int, default=5000)
     ap.add_argument("--dry-run", action="store_true", help="build the graph, print counts only")
     ap.add_argument("--project", default=None, help="override the run's project")
@@ -104,18 +82,18 @@ def main(argv: list[str] | None = None) -> int:
 
     from .neo4j_load import load, verify
 
-    user, pw = _password(a.auth_env)
-    with GraphDatabase.driver(a.uri, auth=(user, pw)) as driver:
+    conn = settings.resolve(a.uri, a.database)
+    with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
         driver.verify_connectivity()
-        print(f"connected to {a.uri}; replacing {project}'s facts (other projects kept)")
-        load(driver, g, db=a.db, batch=a.batch)
-        got = verify(driver, a.db, project)
+        print(f"connected to {conn.uri}; replacing {project}'s facts (other projects kept)")
+        load(driver, g, db=conn.database, batch=a.batch)
+        got = verify(driver, conn.database, project)
         print(f"verify (database, {project}):")
         for k, v in got.items():
             print(f"  {k:<22} {v:>9,}")
         for step in steps:
             print(f"post-load step {step.name}:")
-            for k, v in step.load()(driver, a.db).items():
+            for k, v in step.load()(driver, conn.database).items():
                 print(f"  {k:<22} {v:>9,}")
     return 0
 

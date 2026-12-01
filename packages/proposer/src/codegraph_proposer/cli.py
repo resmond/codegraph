@@ -24,7 +24,7 @@ from codegraph_freecad_types.scan_io import (
     check_revision,
     source_reader,
 )
-from codegraph_store.cli import DEFAULT_ENV, DEFAULT_URI, _password
+from codegraph_store import settings
 from neo4j import READ_ACCESS, GraphDatabase
 
 from .missing_override import KIND, Candidate, judge
@@ -48,18 +48,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", default=DEFAULT_SOURCE)
     ap.add_argument("--out", default=str(DEFAULT_ROOT / "proposals"))
     ap.add_argument("--dry-run", action="store_true", help="judge and count; write no files")
-    ap.add_argument("--uri", default=DEFAULT_URI, help="Neo4j bolt URI (default: amd-speech)")
+    settings.add_arguments(ap)
     a = ap.parse_args(argv)
 
     source = Path(a.source).expanduser()
     prefix = f"src/{a.module}/"
-    user, pw = _password(DEFAULT_ENV)
-    with GraphDatabase.driver(a.uri, auth=(user, pw)) as driver:
+    conn = settings.resolve(a.uri, a.database)
+    with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
         try:
-            run = check_revision(driver, "neo4j", source)
+            run = check_revision(driver, conn.database, source)
         except RevisionMismatch as e:
             sys.exit(f"cg-propose: {e}")
-        with driver.session(database="neo4j", default_access_mode=READ_ACCESS) as s:
+        with driver.session(database=conn.database, default_access_mode=READ_ACCESS) as s:
             rows = s.run(QUERY, prefix=prefix).data()
     read = source_reader(source)
     verdicts: Counter[str] = Counter()

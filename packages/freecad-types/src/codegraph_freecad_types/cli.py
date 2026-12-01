@@ -2,7 +2,7 @@
 
 Run after every cg-load. Same connection defaults and password handling as cg-load.
 
-  uv run cg-lift-types [--dry-run] [--uri bolt://...] [--auth-env host:/path/.env]
+  uv run cg-lift-types [--dry-run] [--uri bolt://...] [--database NAME]
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import argparse
 import sys
 import time
 
-from codegraph_store.cli import DEFAULT_ENV, DEFAULT_URI, _password
+from codegraph_store import settings
 from neo4j import GraphDatabase
 
 from .lift import build_lift
@@ -24,15 +24,14 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--uri", default=DEFAULT_URI)
-    ap.add_argument("--auth-env", default=DEFAULT_ENV, help="host:path of the NEO4J_AUTH .env")
-    ap.add_argument("--database", default="neo4j")
+    settings.add_arguments(ap)
     ap.add_argument("--dry-run", action="store_true", help="read and compute only; write nothing")
     a = ap.parse_args(argv)
 
-    user, pw = _password(a.auth_env)
+    conn = settings.resolve(a.uri, a.database)
+    a.database = conn.database
     t = time.time()
-    with GraphDatabase.driver(a.uri, auth=(user, pw)) as driver:
+    with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
         classes, inherits, fields = read_facts(driver, a.database)
         lift = build_lift(classes, inherits, fields)
         print(

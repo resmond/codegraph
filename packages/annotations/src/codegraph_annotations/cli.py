@@ -32,12 +32,12 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(a.root)
 
     if a.command == "load":
-        from codegraph_store.cli import DEFAULT_ENV, DEFAULT_URI, _password
+        from codegraph_store import settings
         from neo4j import GraphDatabase
 
-        user, pw = _password(DEFAULT_ENV)
-        with GraphDatabase.driver(DEFAULT_URI, auth=(user, pw)) as driver:
-            print(load_overlay(driver, "neo4j", root))
+        conn = settings.resolve()
+        with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
+            print(load_overlay(driver, conn.database, root))
         return 0
 
     items = [

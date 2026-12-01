@@ -16,15 +16,13 @@ from pathlib import Path
 
 from neo4j import READ_ACCESS, GraphDatabase, Query
 
-from .cli import DEFAULT_ENV, DEFAULT_URI, _password
+from . import settings
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--dir", default=str(Path(__file__).resolve().parents[4] / "queries"))
-    ap.add_argument("--uri", default=DEFAULT_URI)
-    ap.add_argument("--db", default="neo4j")
-    ap.add_argument("--auth-env", default=DEFAULT_ENV)
+    settings.add_arguments(ap, "--db")
     ap.add_argument("--timeout", type=float, default=120, help="seconds per query")
     a = ap.parse_args(argv)
 
@@ -32,8 +30,9 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         sys.exit(f"no .cypher files under {a.dir}")
     failed = 0
-    with GraphDatabase.driver(a.uri, auth=_password(a.auth_env)) as driver:
-        with driver.session(database=a.db, default_access_mode=READ_ACCESS) as s:
+    conn = settings.resolve(a.uri, a.database)
+    with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
+        with driver.session(database=conn.database, default_access_mode=READ_ACCESS) as s:
             for f in files:
                 text = f.read_text()
                 title = text.splitlines()[0].lstrip("/ ").strip()

@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from codegraph_store.cli import DEFAULT_ENV, DEFAULT_URI, _password
+from codegraph_store import settings
 from neo4j import GraphDatabase
 
 from .scan import build_scan
@@ -35,17 +35,16 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     ap.add_argument("--source", default=DEFAULT_SOURCE, help="FreeCAD checkout ($FREECAD_SRC)")
-    ap.add_argument("--uri", default=DEFAULT_URI)
-    ap.add_argument("--auth-env", default=DEFAULT_ENV, help="host:path of the NEO4J_AUTH .env")
-    ap.add_argument("--database", default="neo4j")
+    settings.add_arguments(ap)
     ap.add_argument("--dry-run", action="store_true", help="scan and print counts; write nothing")
     ap.add_argument("--force", action="store_true", help="skip the checkout revision check")
     a = ap.parse_args(argv)
 
     source = Path(a.source).expanduser()
-    user, pw = _password(a.auth_env)
+    conn = settings.resolve(a.uri, a.database)
+    a.database = conn.database
     t = time.time()
-    with GraphDatabase.driver(a.uri, auth=(user, pw)) as driver:
+    with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
         try:
             rev = check_revision(driver, a.database, source, a.force)
         except RevisionMismatch as e:
