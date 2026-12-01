@@ -1,9 +1,12 @@
-"""Report-only clang-include-cleaner run over FreeCAD's own TUs -> JSONL, one record per TU.
+"""Report-only clang-include-cleaner run over a project's own TUs -> JSONL, one record per TU.
 
-Skips src/3rdParty and generated files under build/. Never edits anything. Uses the same include
-setup as cg-extract-cpp (Toolchain.base_args), so headers resolve as in the real build.
+Which TUs: the project profile's own code (``is_project_file``: its source dirs minus vendored
+code), without generated files in the build dir and the TUs the profile skips. Never edits
+anything. Uses the same include setup as cg-extract-cpp (``Toolchain.base_args``), so headers
+resolve as in the real build.
 Record: {"file", "remove": [[header, line], ...], "add": [header, ...], "errors", "rc", "secs"}
-Usage: uv run python scripts/include-report.py OUT.jsonl [--jobs 6] [--match SUBSTR] [--limit N]
+Usage: uv run python scripts/include-report.py OUT.jsonl [--project freecad] [--root PATH]
+           [--jobs 6] [--match SUBSTR] [--limit N]
 """
 
 from __future__ import annotations
@@ -18,8 +21,6 @@ from pathlib import Path
 
 from codegraph_extract_cpp.toolchain import Toolchain
 
-FREECAD = Path.home() / "src" / "FreeCAD"
-BUILD = FREECAD / "build" / "release"
 REMOVE = re.compile(r"^- (\S+) @Line:(\d+)")
 ADD = re.compile(r"^\+ (\S+)")
 
@@ -27,16 +28,21 @@ ADD = re.compile(r"^\+ (\S+)")
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", type=Path)
+    ap.add_argument("--project", default="freecad", help="project profile (default freecad)")
+    ap.add_argument("--root", default=None, help="checkout (default: the profile's)")
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--match", default="")
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args()
 
-    extra = [f"--extra-arg={x}" for x in Toolchain(FREECAD, BUILD).base_args()]
-    src = str(FREECAD / "src") + "/"
+    tc = Toolchain.for_project(a.project, a.root)
+    project, root, build = tc.project, tc.root, tc.build
+    extra = [f"--extra-arg={x}" for x in tc.base_args()]
+    generated = str(build) + "/"
     files = sorted({
-        e["file"] for e in json.loads((BUILD / "compile_commands.json").read_text())
-        if e["file"].startswith(src) and "/3rdParty/" not in e["file"] and a.match in e["file"]
+        e["file"] for e in json.loads((build / "compile_commands.json").read_text())
+        if project.is_project_file(e["file"]) and not e["file"].startswith(generated)
+        and not project.skip_tu(e["file"]) and a.match in e["file"]
     })
     if a.limit:
         files = files[: a.limit]
@@ -49,8 +55,8 @@ def main() -> None:
     def run(f: str) -> dict:
         t = time.time()
         p = subprocess.run(
-            ["clang-include-cleaner-21", "-p", str(BUILD), "--print=changes", *extra, f],
-            capture_output=True, text=True, cwd=FREECAD,
+            ["clang-include-cleaner-21", "-p", str(build), "--print=changes", *extra, f],
+            capture_output=True, text=True, cwd=root,
         )
         out = p.stdout + p.stderr
         return {

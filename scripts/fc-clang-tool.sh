@@ -15,10 +15,8 @@ case "${1:-}" in
 esac
 shift
 mapfile -t extra < <(uv run --project "$(dirname "$0")/.." --quiet python -c "
-from pathlib import Path
 from codegraph_extract_cpp.toolchain import Toolchain
-fc = Path('$FREECAD')
-for a in Toolchain(fc, fc / 'build/release').base_args():
+for a in Toolchain.for_project('freecad', '$FREECAD').base_args():
     print('--extra-arg=' + a)")
 cd "$FREECAD"
 exec "$tool" -p build/release "${extra[@]}" "$@"
