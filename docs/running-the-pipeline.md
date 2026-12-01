@@ -26,14 +26,28 @@ database at once can interleave a delete with another load. A run on one machine
 single scheduler (one machine's timer calls the others) or a shared lock before running loads
 from more than one machine.
 
-## Planned: one entry point for full and partial runs
+## One entry point: `scripts/pipeline.sh`
 
-Not built yet; the stages already exist inside `nightly.sh` and would be wrapped, not duplicated:
+A thin wrapper around `nightly.sh` (which runs only the steps named in `NIGHTLY_STEPS`); nothing
+is duplicated. `--dry-run` walks every command without running it.
 
-- `pipeline status` - revision of every project checkout, last run per project and stage, disk use.
-- `pipeline sync [project...]` - fast-forward checkouts (clean and on their branch only).
-- `pipeline refresh full` - sync, build, extract, load and post-run steps for all projects.
-- `pipeline refresh <project> [--stage build|extract|load]` - one project from a given stage,
-  e.g. reload without re-parsing.
-- `pipeline --on <host> ...` - run on another machine over SSH as a transient systemd unit that
-  survives the SSH session and blocks sleep, with logs fetched back.
+| Command | Does |
+|---|---|
+| `pipeline.sh status` | every project checkout (branch, head, clean, ahead/behind), revisions loaded from this machine, last runs, Neo4j connection (`cg-config`), running units, disk |
+| `pipeline.sh setup` | one-time: configures OpenSCAD's build directory (the configure line in [projects.md](projects.md)); FreeCAD's build configures itself |
+| `pipeline.sh sync [project...]` | fast-forwards this repository (clean, on its branch; then `uv sync`), then the project checkouts by their sync policy |
+| `pipeline.sh refresh full` | the same, then build, extract, load and post-run hooks for all projects |
+| `pipeline.sh refresh <project...> --stage S` | from stage S on: `sync`, `build` (default), `extract`, `load` (reloads the newest extracted run of the checked-out revision, no re-parse), `hooks` (post-run hooks only) |
+
+`--bg` runs `sync` or `refresh` as a transient user unit (`pipeline-<time>`) that survives the
+terminal or SSH session and blocks sleep while it runs; without linger (`loginctl enable-linger`)
+it still stops when the user logs out of every session. Results: `~/.cache/codegraph/pipeline-<time>/`.
+
+Per-machine settings, optional: `~/.config/codegraph/pipeline.env` (or `$CODEGRAPH_PIPELINE_ENV`),
+a shell file setting `NIGHTLY_PROJECTS`, `NIGHTLY_WORKERS`, and `PIPELINE_LOAD=no` for a machine
+that must not write the database (see "One writer at a time"): its runs build and extract only.
+
+## Planned
+
+- `pipeline.sh --on <host> ...` - run on another machine over SSH as a transient unit, with logs
+  fetched back.

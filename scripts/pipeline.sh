@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# One entry point for full and partial pipeline runs (docs/running-the-pipeline.md). A thin
+# wrapper around scripts/nightly.sh, which does the work: NIGHTLY_STEPS selects its steps.
+#
+#   scripts/pipeline.sh status                     project checkouts (branch, head, clean,
+#                                                  ahead/behind), loaded revisions, last runs,
+#                                                  Neo4j connection, running units, disk
+#   scripts/pipeline.sh setup [--dry-run]          one-time: configure OpenSCAD's build dir
+#   scripts/pipeline.sh sync [project...] [--dry-run]
+#                                                  fast-forward this repository (clean, on its
+#                                                  branch), then sync the project checkouts
+#   scripts/pipeline.sh refresh full [--dry-run] [--bg]
+#                                                  sync, build, extract, load and post-run hooks
+#   scripts/pipeline.sh refresh <project...> [--stage sync|build|extract|load|hooks] [--dry-run] [--bg]
+#                                                  from a stage on (default build): build =
+#                                                  build+extract+load, extract = extract+load,
+#                                                  load = reload the newest extracted run,
+#                                                  hooks = post-run hooks only
+# --bg  runs it as a transient user unit (pipeline-<time>) that survives closing the terminal
+#       or SSH session and blocks sleep while it runs; follow: journalctl --user -fu pipeline-<time>
+#
+# Settings (optional): ~/.config/codegraph/pipeline.env, a shell file of variables:
+#   NIGHTLY_PROJECTS  projects (default: freecad openscad nodegraphqt)
+#   NIGHTLY_WORKERS   cg-extract-cpp workers (default 6)
+#   PIPELINE_LOAD     no = never run load on this machine (default yes); see "One writer at a time"
+# Results: ~/.cache/codegraph/pipeline-<time>/ (summary.txt, one log per step); a --bg run's
+# own output is in its unit's journal.
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+CACHE="$HOME/.cache/codegraph"
+CONF="${CODEGRAPH_PIPELINE_ENV:-$HOME/.config/codegraph/pipeline.env}"
+# shellcheck source=/dev/null
+[[ -f $CONF ]] && source "$CONF"
+PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
+WORKERS="${NIGHTLY_WORKERS:-6}"
+LOAD="${PIPELINE_LOAD:-yes}"
+export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
+
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+CMD=${1:-}; [[ -n $CMD ]] || usage; shift
+DRY=0; BG=0; STAGE=""; ARGS=()
+while (( $# )); do case "$1" in
+  --dry-run) DRY=1 ;;
+  --bg) BG=1 ;;
+  --stage) STAGE=${2:-}; shift ;;
+  -h|--help) usage ;;
+  -*) echo "Unknown option: $1" >&2; exit 2 ;;
+  *) ARGS+=("$1") ;;
+esac; shift; done
+
+prof() { (cd "$REPO" && uv run --quiet cg-project "$@"); }
+running() { systemctl --user list-units --type=service --state=active --no-legend 'pipeline-*' 'codegraph-nightly*' 2>/dev/null | awk '{print $1}'; }
+state_file() { [[ $1 == freecad ]] && echo "$CACHE/nightly.state" || echo "$CACHE/nightly-$1.state"; }
+
+repo_line() {  # repo_line LABEL DIR
+  local dir=$2 br dirty ab
+  [[ -d $dir/.git || -f $dir/.git ]] || { printf '  %-12s %s: no checkout\n' "$1" "$dir"; return 0; }
+  br=$(git -C "$dir" symbolic-ref -q --short HEAD || echo "($(git -C "$dir" describe --tags --always))")
+  dirty=$([[ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]] && echo " DIRTY" || true)
+  ab=$(git -C "$dir" rev-list --left-right --count '@{u}...HEAD' 2>/dev/null | awk '{ if ($1||$2) printf " behind %d ahead %d", $1, $2 }' || true)
+  printf '  %-12s %-20s %s%s%s  %s\n' "$1" "$br" "$(git -C "$dir" log -1 --format='%h %cs')" "$dirty" "$ab" "$dir"
+}
+
+# ------------------------------------------------------------------------------------- status
+status() {
+  echo "== pipeline status ($(date '+%F %T'))"
+  echo "-- checkouts (no fetch: ahead/behind against the last fetched upstream)"
+  repo_line codegraph "$REPO"
+  local p
+  for p in $PROJECTS; do repo_line "$p" "$(prof "$p" root)"; done
+  echo "-- loaded by a run on this machine (revision schema)"
+  for p in $PROJECTS; do printf '  %-12s %s\n' "$p" "$(cat "$(state_file "$p")" 2>/dev/null || echo never)"; done
+  echo "-- last runs"
+  local d n=0
+  for d in $(ls -1dt "$CACHE"/pipeline-* "$CACHE"/nightly-20* 2>/dev/null); do
+    [[ -f $d/summary.txt ]] || continue
+    printf '  %-32s %s\n' "$(basename "$d")" "$(tail -1 "$d/summary.txt" | cut -c21-120)"
+    (( ++n < 5 )) || break
+  done
+  (( n )) || echo "  none"
+  echo "-- extracted runs: $(ls -1d "$CACHE"/runs/* 2>/dev/null | wc -l) ($(du -sh "$CACHE/runs" 2>/dev/null | cut -f1 || echo 0))"
+  echo "-- load: $( [[ $LOAD == yes ]] && echo on || echo "off (PIPELINE_LOAD=$LOAD in $CONF)")"
+  echo "-- Neo4j: $(cd "$REPO" && timeout 20 uv run --quiet cg-config 2>&1 | head -1)"
+  echo "-- running: $(running | tr '\n' ' ')$( [[ -z "$(running)" ]] && echo none)"
+  echo "-- linger: $(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo '?') (no = a --bg run stops when you log out of every session)"
+  echo "-- disk free in ~: $(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
+}
+
+# --------------------------------------------------------------------------------------- setup
+setup() {  # the configure line from docs/projects.md (OpenSCAD); FreeCAD's build configures itself
+  local dir; dir=$(prof openscad root)
+  local bld="$dir/build/release"
+  [[ -d $dir/.git ]] || { echo "OpenSCAD: no checkout at $dir"; return 1; }
+  if [[ -f $bld/build.ninja ]]; then echo "OpenSCAD: $bld is configured"; return 0; fi
+  local cfg=(cmake -S "$dir" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_C_COMPILER=clang-21 -DCMAKE_CXX_COMPILER=clang++-21
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DEXPERIMENTAL=ON -DENABLE_TESTS=OFF)
+  echo "OpenSCAD: ${cfg[*]}"
+  (( DRY )) && { echo "dry run: not configured"; return 0; }
+  "${cfg[@]}" && echo "OpenSCAD configured; the next build step builds it."
+}
+
+# ---------------------------------------------------------------------------------------- sync
+sync_self() {  # fast-forward this repository, so a run uses the current pipeline code
+  local br
+  br=$(git -C "$REPO" symbolic-ref -q --short HEAD) || { echo "  codegraph: detached - left as is"; return 0; }
+  [[ -z "$(git -C "$REPO" status --porcelain --untracked-files=no)" ]] || { echo "  codegraph: local changes - left as is"; return 0; }
+  if (( DRY )); then echo "  codegraph: clean on $br - would fast-forward and uv sync"; return 0; fi
+  if git -C "$REPO" pull --ff-only --quiet; then
+    echo "  codegraph: at $(git -C "$REPO" log -1 --format='%h %s' | cut -c1-70)"
+    (cd "$REPO" && uv sync --quiet) || echo "  codegraph: uv sync FAILED"
+  else
+    echo "  codegraph: fast-forward FAILED (diverged?) - left as is"
+  fi
+}
+
+# --------------------------------------------------------------------------------- run nightly
+run_steps() {  # run_steps "<steps>" "<projects>"
+  local steps="" s dropped=""
+  for s in $1; do
+    if [[ $s == load && $LOAD != yes ]]; then dropped=load; else steps+="${steps:+ }$s"; fi
+  done
+  [[ -n $dropped ]] && echo "note: load dropped - PIPELINE_LOAD=$LOAD in $CONF"
+  [[ -n $steps ]] || { echo "Nothing left to run."; return 1; }
+  local base out n=1; base="$CACHE/pipeline-$(date +%Y%m%d-%H%M%S)"; out=$base
+  while [[ -e $out || -e $out-dry ]]; do out="$base-$((++n))"; done   # two runs in one second
+  (( DRY )) && out+=-dry   # nightly.sh appends -dry itself; this is where it will be
+  echo "== steps: $steps | projects: $2 | workers: $WORKERS | results: $out"
+  local a=(run) rc=0; (( DRY )) && a+=(--dry-run)
+  NIGHTLY_STEPS="$steps" NIGHTLY_PROJECTS="$2" NIGHTLY_WORKERS="$WORKERS" \
+    NIGHTLY_OUT="${out%-dry}" "$REPO/scripts/nightly.sh" "${a[@]}" || rc=$?
+  echo "== summary ($out/summary.txt)"; cut -c12- "$out/summary.txt" 2>/dev/null | grep -v ': start$' || true
+  return $rc
+}
+
+# ------------------------------------------------------------------------------------------ bg
+in_background() {  # re-run this command as a transient user unit
+  [[ -z "$(running)" ]] || { echo "Already running: $(running | tr '\n' ' ') - wait, or stop it." >&2; exit 1; }
+  local unit; unit="pipeline-$(date +%Y%m%d-%H%M%S)"
+  local re=("$REPO/scripts/pipeline.sh" "$CMD" "${ARGS[@]}")
+  [[ -n $STAGE ]] && re+=(--stage "$STAGE"); (( DRY )) && re+=(--dry-run)
+  local envs=() v   # the settings this shell was given, which a user unit would not inherit
+  for v in CODEGRAPH_PIPELINE_ENV NIGHTLY_HOOKS NIGHTLY_PROJECTS NIGHTLY_WORKERS PIPELINE_LOAD \
+           CODEGRAPH_CONFIG NEO4J_URI NEO4J_DATABASE NEO4J_USER NEO4J_AUTH_COMMAND FORCE_REINDEX; do
+    [[ -n ${!v:-} ]] && envs+=(-E "$v=${!v}")
+  done
+  systemd-run --user --unit="$unit" --collect --same-dir -p Nice=5 "${envs[@]}" \
+    systemd-inhibit --what=sleep:idle --who=codegraph --why="codegraph pipeline run" "${re[@]}"
+  echo "started $unit; follow: journalctl --user -fu $unit   (or: $0 status)"
+  [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == yes ]] \
+    || echo "note: linger is off - the run stops if you log out of every session (sudo loginctl enable-linger $USER)"
+}
+
+# ---------------------------------------------------------------------------------------- main
+check_projects() {
+  local p
+  for p in "$@"; do [[ " $PROJECTS " == *" $p "* ]] || { echo "Unknown project: $p (configured: $PROJECTS)" >&2; exit 2; }; done
+}
+case "$CMD" in
+  status) status ;;
+  setup) setup ;;
+  sync)
+    check_projects "${ARGS[@]}"
+    (( BG )) && { in_background; exit 0; }
+    echo "== this repository"; sync_self
+    run_steps "sync" "${ARGS[*]:-$PROJECTS}" ;;
+  refresh)
+    (( ${#ARGS[@]} )) || { echo "refresh what? full, or project name(s): $PROJECTS" >&2; exit 2; }
+    if [[ ${ARGS[0]} == full ]]; then
+      [[ -z $STAGE ]] || { echo "--stage is for project refreshes; full runs every stage" >&2; exit 2; }
+      (( BG )) && { in_background; exit 0; }
+      echo "== this repository"; sync_self
+      run_steps "sync build extract load hooks" "$PROJECTS"
+    else
+      check_projects "${ARGS[@]}"
+      case "${STAGE:-build}" in
+        sync)    steps="sync build extract load" ;;
+        build)   steps="build extract load" ;;
+        extract) steps="extract load" ;;
+        load)    steps="load" ;;
+        hooks)   steps="hooks" ;;
+        *) echo "Unknown stage: $STAGE (sync|build|extract|load|hooks)" >&2; exit 2 ;;
+      esac
+      (( BG )) && { in_background; exit 0; }
+      run_steps "$steps" "${ARGS[*]}"
+    fi ;;
+  *) usage ;;
+esac

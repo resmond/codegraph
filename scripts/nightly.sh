@@ -28,9 +28,15 @@
 #   7. baseline  scripts/unattended-baseline.sh --run (C++ + Python tests, include report)
 # Results: ~/.cache/codegraph/nightly-<date>/summary.txt (also nightly-latest/). FreeCAD's
 # source is never edited; a pull only happens when nothing local could be lost.
+# Partial runs (scripts/pipeline.sh): NIGHTLY_STEPS = the steps to run (default "sync build
+# extract load hooks queue baseline"; the others are logged as skipped; load without extract
+# loads the newest runs/*-<p>-<rev> of the checked-out revision); NIGHTLY_OUT = the results
+# folder (default ~/.cache/codegraph/nightly-<date>; nightly-latest points to it).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
+STEPS=" ${NIGHTLY_STEPS:-sync build extract load hooks queue baseline} "
+want() { [[ $STEPS == *" $1 "* ]]; }
 HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
 CACHE="$HOME/.cache/codegraph"
 QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
@@ -64,12 +70,12 @@ status)
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,31p' "$0"; exit 2 ;;
+*) sed -n '2,34p' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
-OUT="$CACHE/nightly-$(date +%F)$( ((DRY)) && echo -dry)"
-mkdir -p "$OUT"
+OUT="${NIGHTLY_OUT:-$CACHE/nightly-$(date +%F)}$( ((DRY)) && echo -dry)"
+mkdir -p "$OUT" "$CACHE"   # $CACHE too: holds the lock, and need not exist on a new machine
 exec 9> "$CACHE/nightly.lock"
 flock -n 9 || { echo "another night run holds $CACHE/nightly.lock" >&2; exit 1; }
 ((DRY)) || ln -sfn "$OUT" "$CACHE/nightly-latest"
@@ -91,7 +97,7 @@ step() {  # step NAME CMD...: run, log rc and duration, keep the output in NAME.
 }
 skip() { RC[$1]=skip; log "$1: skipped - $2"; }
 
-log "night run start (codegraph $(git -C "$REPO" rev-parse --short HEAD), projects: $PROJECTS)"
+log "night run start (codegraph $(git -C "$REPO" rev-parse --short HEAD), projects: $PROJECTS, steps:$STEPS)"
 while systemctl --user is-active -q codegraph-clangd-index; do sleep 60; done
 
 prof() { (cd "$REPO" && uv run --quiet cg-project "$@"); }
@@ -117,15 +123,21 @@ sync_project() {
 for P in $PROJECTS; do
   ROOT=$(prof "$P" root) || { skip "sync-$P" "no profile $P"; continue; }
   [[ -d "$ROOT/.git" ]] || { skip "sync-$P" "no checkout at $ROOT"; continue; }
-  policy=$(prof "$P" sync.policy); target=$(prof "$P" sync.branch); [[ $policy == pin ]] && target=$(prof "$P" sync.ref)
-  if ! step "sync-$P" sync_project "$ROOT" "$policy" "$target" && [[ ${RC[sync-$P]} == 3 ]]; then
-    log "sync-$P: left as is ($(tail -1 "$OUT/sync-$P.log"))"
+  if want sync; then
+    policy=$(prof "$P" sync.policy); target=$(prof "$P" sync.branch); [[ $policy == pin ]] && target=$(prof "$P" sync.ref)
+    if ! step "sync-$P" sync_project "$ROOT" "$policy" "$target" && [[ ${RC[sync-$P]} == 3 ]]; then
+      log "sync-$P: left as is ($(tail -1 "$OUT/sync-$P.log"))"
+    fi
+  else
+    skip "sync-$P" "not selected"
   fi
   REV=$(git -C "$ROOT" rev-parse --short=10 HEAD)
 
   # 2. build
   BUILD_CMD=$(prof "$P" build)
-  if [[ -n "$BUILD_CMD" ]]; then
+  if ! want build; then
+    skip "build-$P" "not selected"
+  elif [[ -n "$BUILD_CMD" ]]; then
     build() { cd "$ROOT" && bash -c "$BUILD_CMD"; }
     step "build-$P" build
   else
@@ -137,6 +149,16 @@ for P in $PROJECTS; do
   ST=$(state_file "$P")
   if [[ ${RC[build-$P]} != 0 && ${RC[build-$P]} != skip ]]; then
     skip "extract-$P" "build failed"; skip "load-$P" "build failed"
+  elif ! want extract; then
+    skip "extract-$P" "not selected"
+    PREV=$(ls -1d "$CACHE/runs/"*"-$P-$REV" 2>/dev/null | sort | tail -1)
+    if ! want load; then skip "load-$P" "not selected"
+    elif [[ -z "$PREV" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"
+    else
+      extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
+      load() { cd "$REPO" && uv run cg-load --run "$PREV" "${extra[@]}"; }
+      step "load-$P" load && ! ((DRY)) && echo "$REV $SCHEMA" > "$ST"
+    fi
   elif [[ "${FORCE_REINDEX:-0}" != 1 && -f "$ST" && "$(cat "$ST")" == "$REV $SCHEMA" ]]; then
     skip "extract-$P" "$P $REV is already loaded (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
     skip "load-$P" "nothing new"
@@ -149,6 +171,7 @@ for P in $PROJECTS; do
         && uv run cg-extract-git --project "$P" --out "$RUN"
     }
     if step "extract-$P" extract; then
+      if ! want load; then skip "load-$P" "not selected"; continue; fi
       extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
       load() { cd "$REPO" && uv run cg-load --run "$RUN" "${extra[@]}"; }
       step "load-$P" load && ! ((DRY)) && echo "$REV $SCHEMA" > "$ST"
@@ -160,6 +183,7 @@ done
 
 # 5. post-run hooks (user's own, outside this repo): name order, each its own step
 shopt -s nullglob
+want hooks || { for hook in "$HOOKS"/*.sh; do skip "hook-$(basename "$hook" .sh)" "not selected"; done; HOOKS=/nonexistent; }
 for hook in "$HOOKS"/*.sh; do
   [[ -x "$hook" ]] || { skip "hook-$(basename "$hook" .sh)" "not executable"; continue; }
   step "hook-$(basename "$hook" .sh)" env NIGHTLY_OUT="$OUT" CODEGRAPH_REPO="$REPO" "$hook"
@@ -181,10 +205,12 @@ run_queue() {
   echo "$n task(s), $failed failed${failed:+ (re-queue from $OUT/queue.failed)}"
   (( failed == 0 ))
 }
-step queue run_queue
+if want queue; then step queue run_queue; else skip queue "not selected"; fi
 
 # 7. baseline tests (reuses the existing script; it writes ~/.cache/codegraph/baseline-<date>)
-if [[ ${RC[build-freecad]:-} == 0 ]]; then
+if ! want baseline; then
+  skip baseline "not selected"
+elif [[ ${RC[build-freecad]:-} == 0 ]]; then
   step baseline "$REPO/scripts/unattended-baseline.sh" --run
 else
   skip baseline "FreeCAD was not built"
