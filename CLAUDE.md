@@ -1,6 +1,7 @@
 # codegraph
 
-codegraph turns the FreeCAD source tree into a queryable graph in Neo4j. Extractors parse
+codegraph turns source trees - FreeCAD, plus OpenSCAD and NodeGraphQt (schema 0.4, one project
+per profile in `packages/schema/src/codegraph_schema/projects/`) - into a queryable graph in Neo4j. Extractors parse
 FreeCAD's C++ with libclang (via the build's `compile_commands.json`), its Python with `ast`,
 and its git history, writing regenerable JSONL fact records; a loader puts them into Neo4j on
 amd-speech, and human annotations (kept as files in git) are overlaid on top. The graph UI is
@@ -31,17 +32,18 @@ Read it before changing structure, dependencies or deployment.
 ## Layout (uv workspace, decisions.md §1)
 | Package | Does | Deps |
 |---|---|---|
-| `packages/schema` | record types, `JsonlWriter`, schema version | none |
+| `packages/schema` | record types, `JsonlWriter`, schema version; project profiles + `cg-project` | none |
 | `packages/extract-cpp` | `cg-extract-cpp`: libclang -> `tus/*.jsonl`, parallel + resumable | schema |
 | `packages/extract-py` | `cg-extract-py`: Python ast -> `python.jsonl` | schema |
 | `packages/extract-git` | `cg-extract-git`: churn, authors, co-change -> `git.jsonl` | schema |
-| `packages/store` | `cg-load`: run -> Neo4j (wipes facts, keeps `:Annotation`, NeoDash dashboards and cadcam-kg's `:KgDoc` nodes); graph model in `store/model.py` | schema, neo4j |
-| `scripts/nightly.sh` + `systemd/` | Night run at 23:30 (user timer): sync FreeCAD (clean main only), build, extract, load + lift + scan + annotations, cadcam-kg docs, queued tasks (`nightly.sh queue "<cmd>"`), baselines; summary in `~/.cache/codegraph/nightly-latest/` | - |
+| `packages/store` | `cg-load`: run -> Neo4j (replaces that project's facts - every fact node has `project` and `uid` = `<project>:<key>`; keeps other projects, `:Annotation`, NeoDash dashboards and cadcam-kg's `:KgDoc` nodes); graph model in `store/model.py` | schema, neo4j |
+| `scripts/nightly.sh` + `systemd/` | Night run at 23:30 (user timer): per project sync (follow branch / pin tag, clean only), build, extract, load (FreeCAD: + lift + scan + annotations); then cadcam-kg docs, queued tasks (`nightly.sh queue "<cmd>"`), FreeCAD baselines; summary in `~/.cache/codegraph/nightly-latest/` | - |
 | `packages/annotations` | `cg-annotations load / report`: annotation files in `annotations/` (refactor proposals) overlaid on the facts as `:Annotation:RefactorProposal` -[:PROPOSAL_TARGETS]-> `:Symbol`; orphans flagged; `cg-load --annotations` | schema, store, pyyaml |
 | `packages/proposer` | `cg-propose missing-override --module Mod/X`: writes proposal files from graph evidence + source text; never edits FreeCAD, never overwrites reviewed proposals | annotations, store, freecad-types |
 | `packages/freecad-types` | `cg-lift-types`: FreeCAD object / extension / view-provider / property types from the loaded facts (after every load); `cg-scan-types`: view providers, property group/doc, `*Python` bases, Python feature types and workbenches from FreeCAD source text (checkout must match the run). `cg-load --lift-types --scan-types` does all three via the `codegraph.post_load` entry points; rules in `lift.py`, `scan*.py` | schema, store, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
-Querying: starter Cypher in `queries/` (`uv run cg-check-queries`); MCP server `codegraph-neo4j`
+Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with
+`WITH 'freecad' AS project` - queries must filter their anchor node by `project`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for
 supervised refactoring: `docs/explore-and-refactor.md`.
 
