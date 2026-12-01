@@ -21,7 +21,9 @@
 #                   earlier night; FORCE_REINDEX=1 overrides)
 #   4. load-<p>     cg-load (replaces that project's facts only); FreeCAD's adds
 #                   --lift-types --scan-types --annotations
-#   5. docs      cadcam-kg: make load + make snapshot; live.md kept in the night's folder
+#   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
+#                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
+#                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
 #   6. queue     tasks added with `queue` during the day; the queue is emptied, results logged
 #   7. baseline  scripts/unattended-baseline.sh --run (C++ + Python tests, include report)
 # Results: ~/.cache/codegraph/nightly-<date>/summary.txt (also nightly-latest/). FreeCAD's
@@ -29,7 +31,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
-KG="${CADCAM_KG:-$HOME/projects/cadcam-kg}"
+HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
 CACHE="$HOME/.cache/codegraph"
 QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
 STATE="$CACHE/nightly.state"        # FreeCAD: "<rev> <schema>" loaded by a night run
@@ -61,7 +63,7 @@ status)
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,29p' "$0"; exit 2 ;;
+*) sed -n '2,31p' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
@@ -155,12 +157,13 @@ for P in $PROJECTS; do
   fi
 done
 
-# 5. documentation refresh (cadcam-kg)
-docs() {
-  [[ -d "$KG" ]] || { echo "no cadcam-kg at $KG"; return 3; }
-  cd "$KG" && make all && make load && make snapshot && cp build/snapshot/live.md "$OUT/live.md"
-}
-step docs docs
+# 5. post-run hooks (user's own, outside this repo): name order, each its own step
+shopt -s nullglob
+for hook in "$HOOKS"/*.sh; do
+  [[ -x "$hook" ]] || { skip "hook-$(basename "$hook" .sh)" "not executable"; continue; }
+  step "hook-$(basename "$hook" .sh)" env NIGHTLY_OUT="$OUT" CODEGRAPH_REPO="$REPO" "$hook"
+done
+shopt -u nullglob
 
 # 6. queued tasks: run each once, empty the queue, keep the results
 run_queue() {
