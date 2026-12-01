@@ -19,6 +19,9 @@ paths = []                         # no Python in OpenSCAD's own code worth inde
 paths = ["src"]
 suffixes = [".cc", ".cpp", ".c", ".h", ".hpp", ".y", ".l", ".ui"]
 
+[build]
+command = "nice -n 10 ninja -C build/release -j 12"   # incremental; configure: homelab dev-sources.md
+
 [sync]
 policy = "follow"
 branch = "master"

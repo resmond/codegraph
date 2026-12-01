@@ -9,12 +9,18 @@
 #   scripts/nightly.sh run              the run itself (what the service executes)
 #   scripts/nightly.sh run --dry-run    walk the steps and decisions; run and change nothing
 #
-# A run, in order (a failed step skips only what depends on it):
-#   1. sync      fast-forward ~/src/FreeCAD to upstream main - only if clean and on main
-#   2. build     pixi run build-release (compile_commands + generated sources for the parse)
-#   3. extract   cg-extract-cpp / -py / -git into runs/<date>-freecad-<rev> (skipped when the
-#                revision was already loaded by an earlier night; FORCE_REINDEX=1 overrides)
-#   4. load      cg-load --lift-types --scan-types --annotations
+# A run, in order (a failed step skips only what depends on it). Steps 1-4 run per project
+# ($NIGHTLY_PROJECTS, default "freecad openscad nodegraphqt"; profiles in
+# packages/schema/src/codegraph_schema/projects/*.toml, read with `uv run cg-project`):
+#   1. sync-<p>     follow: fast-forward the profile's branch - only if clean and on it;
+#                   pin: check out the profile's tag/commit - only if clean
+#   2. build-<p>    the profile's build command (FreeCAD: pixi build-release; OpenSCAD:
+#                   incremental ninja; NodeGraphQt: none)
+#   3. extract-<p>  cg-extract-cpp / -py / -git --project <p> into runs/<date>-<p>-<rev>
+#                   (skipped when this revision was loaded under this schema version by an
+#                   earlier night; FORCE_REINDEX=1 overrides)
+#   4. load-<p>     cg-load (replaces that project's facts only); FreeCAD's adds
+#                   --lift-types --scan-types --annotations
 #   5. docs      cadcam-kg: make load + make snapshot; live.md kept in the night's folder
 #   6. queue     tasks added with `queue` during the day; the queue is emptied, results logged
 #   7. baseline  scripts/unattended-baseline.sh --run (C++ + Python tests, include report)
@@ -22,11 +28,12 @@
 # source is never edited; a pull only happens when nothing local could be lost.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-FC="${FREECAD_SRC:-$HOME/src/FreeCAD}"
+PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
 KG="${CADCAM_KG:-$HOME/projects/cadcam-kg}"
 CACHE="$HOME/.cache/codegraph"
 QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
-STATE="$CACHE/nightly.state"        # last revision loaded by a night run
+STATE="$CACHE/nightly.state"        # FreeCAD: "<rev> <schema>" loaded by a night run
+state_file() { [[ $1 == freecad ]] && echo "$STATE" || echo "$CACHE/nightly-$1.state"; }
 UNITS="$HOME/.config/systemd/user"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the login PATH
 
@@ -54,7 +61,7 @@ status)
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,24p' "$0"; exit 2 ;;
+*) sed -n '2,29p' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
@@ -70,7 +77,7 @@ step() {  # step NAME CMD...: run, log rc and duration, keep the output in NAME.
   local name=$1; shift
   local t0=$SECONDS
   log "$name: start"
-  if ((DRY)) && [[ $name != sync ]]; then
+  if ((DRY)) && [[ $name != sync-* ]]; then
     echo "dry run: would run $*" > "$OUT/$name.log"; RC[$name]=0
   else
     ( "$@" ) > "$OUT/$name.log" 2>&1   # subshell: a step's cd or exit cannot leak
@@ -81,47 +88,72 @@ step() {  # step NAME CMD...: run, log rc and duration, keep the output in NAME.
 }
 skip() { RC[$1]=skip; log "$1: skipped - $2"; }
 
-log "night run start (codegraph $(git -C "$REPO" rev-parse --short HEAD), FreeCAD $(git -C "$FC" describe --always))"
+log "night run start (codegraph $(git -C "$REPO" rev-parse --short HEAD), projects: $PROJECTS)"
 while systemctl --user is-active -q codegraph-clangd-index; do sleep 60; done
 
-# 1. sync: fast-forward only when nothing local can be lost
-sync_freecad() {
-  local branch; branch=$(git -C "$FC" rev-parse --abbrev-ref HEAD)
-  [[ "$branch" == main ]] || { echo "not on main ($branch)"; return 3; }
-  [[ -z "$(git -C "$FC" status --porcelain --untracked-files=no)" ]] || { echo "local changes"; return 3; }
-  if ((DRY)); then echo "dry run: clean on main - would fast-forward to origin/main"; return 0; fi
-  git -C "$FC" fetch --quiet origin main && git -C "$FC" merge --ff-only --quiet origin/main \
-    && echo "now at $(git -C "$FC" describe --always)"
-}
-if ! step sync sync_freecad && [[ ${RC[sync]} == 3 ]]; then
-  log "sync: FreeCAD left as is ($(tail -1 "$OUT/sync.log"))"
-fi
-REV=$(git -C "$FC" rev-parse --short=10 HEAD)
+prof() { (cd "$REPO" && uv run --quiet cg-project "$@"); }
+SCHEMA=$(cd "$REPO" && uv run --quiet python -c 'import codegraph_schema as s; print(s.SCHEMA_VERSION)')
 
-# 2. build
-build() { cd "$FC" && pixi run build-release; }
-step build build
-
-# 3 + 4. extract and load
-RUN="$CACHE/runs/$(date +%F)-freecad-$REV"
-if [[ ${RC[build]} != 0 ]]; then
-  skip extract "build failed"; skip load "build failed"
-elif [[ "${FORCE_REINDEX:-0}" != 1 && -f "$STATE" && "$(cat "$STATE")" == "$REV" ]]; then
-  skip extract "FreeCAD $REV is already loaded (FORCE_REINDEX=1 to redo)"; skip load "nothing new"
-else
-  extract() {
-    cd "$REPO" \
-      && uv run cg-extract-cpp --out "$RUN" --workers "${NIGHTLY_WORKERS:-6}" \
-      && uv run cg-extract-py --out "$RUN" \
-      && uv run cg-extract-git --out "$RUN"
-  }
-  if step extract extract; then
-    load() { cd "$REPO" && uv run cg-load --run "$RUN" --lift-types --scan-types --annotations; }
-    step load load && ! ((DRY)) && echo "$REV" > "$STATE"
-  else
-    skip load "extraction failed"
+# 1. sync: only when nothing local can be lost (rc 3 = left as is, not a failure)
+sync_project() {
+  local root=$1 policy=$2 target=$3 branch
+  [[ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ]] || { echo "local changes"; return 3; }
+  if [[ $policy == pin ]]; then
+    [[ "$(git -C "$root" rev-parse HEAD)" == "$(git -C "$root" rev-parse "$target^{commit}")" ]] \
+      && { echo "at $target (pinned)"; return 0; }
+    if ((DRY)); then echo "dry run: clean - would check out $target"; return 0; fi
+    git -C "$root" checkout --quiet "$target" && echo "checked out $target (pinned)"; return
   fi
-fi
+  branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
+  [[ "$branch" == "$target" ]] || { echo "not on $target ($branch)"; return 3; }
+  if ((DRY)); then echo "dry run: clean on $target - would fast-forward to origin/$target"; return 0; fi
+  git -C "$root" fetch --quiet origin "$target" && git -C "$root" merge --ff-only --quiet "origin/$target" \
+    && echo "now at $(git -C "$root" describe --tags --always)"
+}
+
+for P in $PROJECTS; do
+  ROOT=$(prof "$P" root) || { skip "sync-$P" "no profile $P"; continue; }
+  [[ -d "$ROOT/.git" ]] || { skip "sync-$P" "no checkout at $ROOT"; continue; }
+  policy=$(prof "$P" sync.policy); target=$(prof "$P" sync.branch); [[ $policy == pin ]] && target=$(prof "$P" sync.ref)
+  if ! step "sync-$P" sync_project "$ROOT" "$policy" "$target" && [[ ${RC[sync-$P]} == 3 ]]; then
+    log "sync-$P: left as is ($(tail -1 "$OUT/sync-$P.log"))"
+  fi
+  REV=$(git -C "$ROOT" rev-parse --short=10 HEAD)
+
+  # 2. build
+  BUILD_CMD=$(prof "$P" build)
+  if [[ -n "$BUILD_CMD" ]]; then
+    build() { cd "$ROOT" && bash -c "$BUILD_CMD"; }
+    step "build-$P" build
+  else
+    skip "build-$P" "nothing to build"
+  fi
+
+  # 3 + 4. extract and load
+  RUN="$CACHE/runs/$(date +%F)-$P-$REV"
+  ST=$(state_file "$P")
+  if [[ ${RC[build-$P]} != 0 && ${RC[build-$P]} != skip ]]; then
+    skip "extract-$P" "build failed"; skip "load-$P" "build failed"
+  elif [[ "${FORCE_REINDEX:-0}" != 1 && -f "$ST" && "$(cat "$ST")" == "$REV $SCHEMA" ]]; then
+    skip "extract-$P" "$P $REV is already loaded (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
+    skip "load-$P" "nothing new"
+  else
+    CPP=$(prof "$P" cpp); PY=$(prof "$P" python)
+    extract() {
+      cd "$REPO" \
+        && { [[ -z "$CPP" ]] || uv run cg-extract-cpp --project "$P" --out "$RUN" --workers "${NIGHTLY_WORKERS:-6}"; } \
+        && { [[ -z "$PY" ]] || uv run cg-extract-py --project "$P" --out "$RUN"; } \
+        && uv run cg-extract-git --project "$P" --out "$RUN"
+    }
+    if step "extract-$P" extract; then
+      extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
+      load() { cd "$REPO" && uv run cg-load --run "$RUN" "${extra[@]}"; }
+      step "load-$P" load && ! ((DRY)) && echo "$REV $SCHEMA" > "$ST"
+    else
+      skip "load-$P" "extraction failed"
+    fi
+  fi
+done
 
 # 5. documentation refresh (cadcam-kg)
 docs() {
@@ -148,10 +180,10 @@ run_queue() {
 step queue run_queue
 
 # 7. baseline tests (reuses the existing script; it writes ~/.cache/codegraph/baseline-<date>)
-if [[ ${RC[build]} == 0 ]]; then
+if [[ ${RC[build-freecad]:-} == 0 ]]; then
   step baseline "$REPO/scripts/unattended-baseline.sh" --run
 else
-  skip baseline "build failed"
+  skip baseline "FreeCAD was not built"
 fi
 
 failed=$(for k in "${!RC[@]}"; do [[ ${RC[$k]} != 0 && ${RC[$k]} != skip && ${RC[$k]} != 3 ]] && echo "$k"; done | sort | tr '\n' ' ')

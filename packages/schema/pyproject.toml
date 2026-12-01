@@ -6,6 +6,9 @@ license = "LGPL-2.1-or-later"
 requires-python = ">=3.13"
 dependencies = []
 
+[project.scripts]
+cg-project = "codegraph_schema.projects:main"
+
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

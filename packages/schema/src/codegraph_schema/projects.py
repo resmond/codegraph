@@ -43,6 +43,7 @@ class Project:
     git_paths: tuple[str, ...] = ()
     git_suffixes: tuple[str, ...] = ()
     sync: dict = field(default_factory=dict)
+    build_command: str = ""
 
     # ---- paths --------------------------------------------------------------------------
     @property
@@ -123,6 +124,7 @@ def from_dict(d: dict, root: str | Path | None = None) -> Project:
         git_paths=_tuple(git.get("paths")),
         git_suffixes=_tuple(git.get("suffixes")),
         sync=dict(d.get("sync", {})),
+        build_command=d.get("build", {}).get("command", ""),
     )
 
 
@@ -141,3 +143,30 @@ def load_project(name: str, root: str | Path | None = None) -> Project:
     if not f.is_file():
         raise KeyError(f"no project profile {name!r} (known: {', '.join(names())})")
     return from_dict(tomllib.loads(f.read_text()), root)
+
+
+FIELDS = {
+    "root": lambda p: str(p.root),
+    "build": lambda p: p.build_command,
+    "sync.policy": lambda p: p.sync.get("policy", ""),
+    "sync.branch": lambda p: p.sync.get("branch", ""),
+    "sync.ref": lambda p: p.sync.get("ref", ""),
+    "cpp": lambda p: "yes" if p.cpp else "",
+    "python": lambda p: "yes" if p.python_paths else "",
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """``cg-project list`` | ``cg-project NAME FIELD``: profile values for shell scripts
+    (scripts/nightly.sh). Fields: root, build, sync.policy, sync.branch, sync.ref, cpp, python."""
+    import sys
+
+    args = sys.argv[1:] if argv is None else argv
+    if args == ["list"]:
+        print("\n".join(names()))
+        return 0
+    if len(args) != 2 or args[1] not in FIELDS:
+        print(main.__doc__, file=sys.stderr)
+        return 2
+    print(FIELDS[args[1]](load_project(args[0])))
+    return 0

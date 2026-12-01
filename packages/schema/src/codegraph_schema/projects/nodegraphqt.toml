@@ -11,6 +11,9 @@ strip_prefix = ""                  # NodeGraphQt/base/node.py -> NodeGraphQt.bas
 paths = ["NodeGraphQt"]
 suffixes = [".py"]
 
+[build]
+command = ""                       # pure Python: nothing to build
+
 [sync]
 policy = "pin"                     # check out this tag; move it when qt-graphkit moves
 ref = "v0.6.44"
