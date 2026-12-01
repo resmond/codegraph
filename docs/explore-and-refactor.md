@@ -79,7 +79,7 @@ Schema for editing (next, in order of value):
       intents and review outcomes (2026-11-30)
 - [ ] Transitive test reach (test -> function within N hops), and link FreeCAD's Python tests
 - [ ] Directed analysis by a local LLM over the graph (`packages/llm-jobs`: GraphRAG context
-      packs -> reviewed findings; cadcam-kg research topic b):
+      packs -> reviewed findings):
       `docs/plans/2026-12-01-graphrag-analysis.md` (proposed 2026-12-01)
 
 Editing (after the schema items above):

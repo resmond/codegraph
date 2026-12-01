@@ -1,10 +1,9 @@
 # Plan: directed code analysis by a local LLM over the graph (`packages/llm-jobs`)
 
-Status: **proposed 2026-12-01**, not started. The detailed runner design for the programme's
-research topic b (cadcam-kg `program/research/2026-12-01-graphrag-llm-skills.md`, tasks R6-R10;
-runner option 1). Retrieval overlaps topic a (a graph-first retrieval layer): this plan starts with
-Cypher templates and uses that layer once it exists. Where results are kept is task R9, not
-decided here.
+Status: **proposed 2026-12-01**, not started. Retrieval overlaps a planned graph-first
+retrieval layer (vector entry points plus graph expansion): this plan starts with Cypher templates
+and uses that layer once it exists. The questions it leaves open are listed in section 6 (Q1-Q5);
+where results are kept (Q4) is not decided here.
 
 ## 1. Intent
 
@@ -43,7 +42,7 @@ job definition (intent + versioned prompt + context templates)
 1. **Retrieval: fixed templates first.** Each job names its Cypher context templates, filtered
    by `project` like the starter queries, written against the schema guide (task C4). One prompt
    and one answer per target: reproducible, and the same packs can be given to two models to
-   compare them. Later: the topic-a retrieval layer for entry points, and optionally model-driven
+   compare them. Later: the retrieval layer for entry points, and optionally model-driven
    requests for more context through the read-only MCP tools (`get-schema`, `read-cypher`) in a
    bounded loop.
 2. **Read only.** The runner opens Neo4j with read transactions only. Community Edition has no
@@ -61,7 +60,7 @@ job definition (intent + versioned prompt + context templates)
    change (tool + description, as `change` in existing proposals). The runner drops any finding
    whose evidence cites a line not in the pack or whose symbol key is not in the graph, and
    logs it.
-6. **Provenance on every record** (R8): project and run, model id and quantisation, job id and
+6. **Provenance on every record** (Q3): project and run, model id and quantisation, job id and
    prompt version, hashes of the prompt and context pack, the input node keys. A finding can be
    reproduced, two models compared on identical inputs, and stale records found when the
    revision changes.
@@ -74,11 +73,11 @@ job definition (intent + versioned prompt + context templates)
 ## 4. Fit with the existing packages
 
 - New package `packages/llm-jobs`, deps: schema, store; HTTP client for the endpoint. Runs as a
-  CLI and from the night run's queue (R10). Record it in decisions.md §1 when the plan is
+  CLI and from the night run's queue (Q5). Record it in decisions.md §1 when the plan is
   approved.
-- Results (R9, open): the programme's leaning is a per-project analysis dataset repository,
+- Results (Q4, open): the leaning is a per-project analysis dataset repository,
   loaded as an overlay (e.g. `:Insight` nodes linked to the facts, never treated as facts),
-  rather than this repository's `annotations/`, which holds human judgements. Until R9 is
+  rather than this repository's `annotations/`, which holds human judgements. Until Q4 is
   decided, records stay in the run directory; a reviewer turns an accepted finding into a normal
   refactor proposal (`proposal: llm-<job>`), so the existing review and dossier flow applies.
 - Schema: the record type and any new proposal fields go in LinkML in the same commit as the
@@ -87,11 +86,24 @@ job definition (intent + versioned prompt + context templates)
 ## 5. Steps
 
 1. [ ] One job end to end on one bounded module, by hand: write the templates, build the pack,
-       run the model, read the answer. Decide the JSON shape from what comes back (with R6's
+       run the model, read the answer. Decide the JSON shape from what comes back (with Q1's
        gold sets where they exist).
 2. [ ] Package skeleton: settings, pack builder (read transactions, revision check, token
        count), endpoint call, validation, run-directory writer, metrics; tests with recorded
        model answers (no live model in tests).
-3. [ ] Record schema in LinkML (R8).
-4. [ ] Two models on the same packs (R7); compare survivors per hour after review.
-5. [ ] Night-run queue integration (R10); results home once R9 is decided.
+3. [ ] Record schema in LinkML (Q3).
+4. [ ] Two models on the same packs (Q2); compare survivors per hour after review.
+5. [ ] Night-run queue integration (Q5); results home once Q4 is decided.
+
+## 6. Open questions
+
+- **Q1. Gold sets.** Two or three pilot jobs with checkable answers (module summaries, per-class
+  "responsible for" lines, commit-intent tags), each with a small hand-written gold set.
+- **Q2. Model comparison.** Quality against the gold sets, throughput and memory per model and
+  quantisation, on identical packs.
+- **Q3. Record format and staleness.** The output record and provenance fields (in LinkML), and a
+  rule for which records go stale when the project's revision changes.
+- **Q4. Where results are kept.** A per-project analysis dataset repository (with the human
+  annotations and filled dossiers) loaded as an overlay, or something simpler.
+- **Q5. Scheduling.** Jobs in the night queue on the machine that serves the model, one heavy job
+  at a time, read-only against the database, with a budget per night.
