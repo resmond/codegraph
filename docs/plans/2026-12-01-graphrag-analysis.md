@@ -1,0 +1,97 @@
+# Plan: directed code analysis by a local LLM over the graph (`packages/llm-jobs`)
+
+Status: **proposed 2026-12-01**, not started. The detailed runner design for the programme's
+research topic b (cadcam-kg `program/research/2026-12-01-graphrag-llm-skills.md`, tasks R6-R10;
+runner option 1). Retrieval overlaps topic a (a graph-first retrieval layer): this plan starts with
+Cypher templates and uses that layer once it exists. Where results are kept is task R9, not
+decided here.
+
+## 1. Intent
+
+A local open-weight LLM, served behind an OpenAI-compatible API, runs **unattended, directed
+analyses** of a loaded project. Each job is a tight intent prompt plus a small context pack built
+from the graph and the source at the loaded run's revision; the source tree is never pasted
+whole. Outputs are records with full provenance, reviewed by Claude and a human for value and
+implementation; accepted findings become refactor proposals and can go upstream through
+`docs/dossier-template.md`.
+
+Slower and better first: a large mixture-of-experts model with its experts in system RAM is
+expected to suit this, so jobs take minutes. The measure is **findings that survive review per
+hour**, not tokens per second.
+
+Non-goals: no interactive chat; no edits to project source (as `cg-propose`); no writes to
+Neo4j by the runner. Which machine serves the model is deployment configuration, not this
+repository (CLAUDE.md rule 3).
+
+## 2. Flow
+
+```
+job definition (intent + versioned prompt + context templates)
+  -> target selection     Cypher: which symbols / files the intent applies to
+  -> context pack         per target: Cypher templates (callers, callees, overrides, includes,
+                          tests, co-change, churn) + source excerpts at the run's revision,
+                          each excerpt labelled file:line
+  -> prompt               intent text + pack + the output schema
+  -> model                OpenAI-compatible endpoint from settings
+  -> validate             structured output; every cited file:line and symbol checked
+  -> run directory        JSON Lines records with provenance (resumable, like the extractors)
+  -> review               Claude + human; accepted findings -> proposals
+```
+
+## 3. Design points
+
+1. **Retrieval: fixed templates first.** Each job names its Cypher context templates, filtered
+   by `project` like the starter queries, written against the schema guide (task C4). One prompt
+   and one answer per target: reproducible, and the same packs can be given to two models to
+   compare them. Later: the topic-a retrieval layer for entry points, and optionally model-driven
+   requests for more context through the read-only MCP tools (`get-schema`, `read-cypher`) in a
+   bounded loop.
+2. **Read only.** The runner opens Neo4j with read transactions only. Community Edition has no
+   roles, so there is no read-only database user; the guarantee is in the client. The one-writer
+   rule (running-the-pipeline.md) is unaffected.
+3. **Revision check.** Source excerpts come from the project checkout, which must be clean and
+   at the loaded run's revision; refuse otherwise, as `cg-scan-types` and `cg-propose` do
+   (`check_revision`). Generalise it per project (schema 0.4) rather than FreeCAD only.
+4. **Small packs by design.** Target 5-20K tokens per job. Prompt processing is the slow part
+   when model weights sit in system RAM; tight packs keep jobs to minutes. The pack builder
+   reports its token count and trims by a fixed priority (target body, direct callers and
+   callees, overrides, tests, then co-change and churn).
+5. **Output is checked, not trusted.** The model answers in a fixed JSON shape: claim,
+   evidence (list of file:line from the pack), confidence (low / medium / high), suggested
+   change (tool + description, as `change` in existing proposals). The runner drops any finding
+   whose evidence cites a line not in the pack or whose symbol key is not in the graph, and
+   logs it.
+6. **Provenance on every record** (R8): project and run, model id and quantisation, job id and
+   prompt version, hashes of the prompt and context pack, the input node keys. A finding can be
+   reproduced, two models compared on identical inputs, and stale records found when the
+   revision changes.
+7. **Endpoint from settings**, like Neo4j's: environment variable or a section in the user config
+   file; no built-in address.
+8. **Per-job metrics** in the run directory: model, prompt tokens, prompt processing and
+   generation speed, output tokens including reasoning, wall time. Joined with review outcomes,
+   they give survivors per hour per model and job.
+
+## 4. Fit with the existing packages
+
+- New package `packages/llm-jobs`, deps: schema, store; HTTP client for the endpoint. Runs as a
+  CLI and from the night run's queue (R10). Record it in decisions.md §1 when the plan is
+  approved.
+- Results (R9, open): the programme's leaning is a per-project analysis dataset repository,
+  loaded as an overlay (e.g. `:Insight` nodes linked to the facts, never treated as facts),
+  rather than this repository's `annotations/`, which holds human judgements. Until R9 is
+  decided, records stay in the run directory; a reviewer turns an accepted finding into a normal
+  refactor proposal (`proposal: llm-<job>`), so the existing review and dossier flow applies.
+- Schema: the record type and any new proposal fields go in LinkML in the same commit as the
+  code (CLAUDE.md, Layout).
+
+## 5. Steps
+
+1. [ ] One job end to end on one bounded module, by hand: write the templates, build the pack,
+       run the model, read the answer. Decide the JSON shape from what comes back (with R6's
+       gold sets where they exist).
+2. [ ] Package skeleton: settings, pack builder (read transactions, revision check, token
+       count), endpoint call, validation, run-directory writer, metrics; tests with recorded
+       model answers (no live model in tests).
+3. [ ] Record schema in LinkML (R8).
+4. [ ] Two models on the same packs (R7); compare survivors per hour after review.
+5. [ ] Night-run queue integration (R10); results home once R9 is decided.
