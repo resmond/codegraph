@@ -104,8 +104,10 @@ or the Sketcher solver. Change each query's first-line input to a symbol in that
 - [ ] C3. Ask questions that need several hops: "what breaks if `X` takes an extra
       parameter?", "which tests should run after changing `Y`?". Log the round trips and
       what it had to fall back to grep for.
-- [ ] C4. Write the schema notes Claude kept missing into the graph's documentation, or
+- [x] C4. Write the schema notes Claude kept missing into the graph's documentation, or
       into a short guide it is told to read, and repeat C2. Check that its mistakes dropped.
+      Done 2026-12-01: `docs/schema-guide.md` (checked against the schemas by a test) and the
+      project skill `query-codegraph`; compared with and without the guide on four questions.
 
 ### D. Rehearse a directed change, without editing
 - [ ] D1. Choose a small real change in your area (rename, signature change, include cleanup).

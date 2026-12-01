@@ -1,0 +1,100 @@
+# Querying the graph: schema guide
+
+Read this before writing Cypher against codegraph's database. It lists the names that exist, the
+direction of every relationship, and the mistakes that cost time so far (docs/graph-gaps.md).
+Full definitions: `packages/schema/linkml/code_analysis.yaml` (facts) and
+`packages/freecad-types/linkml/freecad_types.yaml` (FreeCAD types); `tests/` keeps this page's
+names in line with them.
+
+## Five rules
+1. **Filter the anchor node by project.** Several projects share the database (`freecad`,
+   `openscad`, `nodegraphqt`); `c:@S@Polygon` or `src/main.cpp` can exist in two of them. Start
+   from `{project: 'freecad'}` (or the one you mean); nodes reached over relationships are then
+   the same project's.
+2. **An unknown property returns nothing, not an error.** `s.qualified_name` silently matches
+   nothing - the property is `qname`. If a query returns no rows, check names and directions
+   below before concluding that something does not exist.
+3. **Relationships have a direction.** `CALLS` points from caller to callee, `OVERRIDES` and
+   `INHERITS` from the derived to the base. Use `-[...]->` the right way, or `-[...]-` only on
+   purpose.
+4. **Bound every query** (`LIMIT`, a project, a module prefix): the FreeCAD project alone has
+   about 180,000 symbols and 430,000 calls.
+5. **Prefer a starter query** (`queries/starter/`) and adapt it; they are checked by
+   `cg-check-queries`.
+
+## Identity
+| Property | On | Meaning |
+|---|---|---|
+| `uid` | every fact node | `<project>:<key>` - unique across projects; the loader's key |
+| `project` | every fact node | `freecad`, `openscad`, `nodegraphqt` |
+| `usr` | `:Symbol` | libclang USR, stable across runs; unique within a project |
+| `qname` | `:Symbol` except `:External` | qualified name, e.g. `App::Document::recompute` (not unique: overloads share it) |
+| `name` | `:Symbol`, `:PyClass`, `:PyFunc`, `:Module` | short name |
+| `path` | `:File` | path relative to the checkout, e.g. `src/App/Document.cpp`; absolute only for files outside it (`external: true`) |
+| `id` | `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal`, `:Run` | dotted Python name from the file path (e.g. module `App.FreeCADInit`, class `App.FreeCADInit.PathPriority`); run id |
+| `type_name` | `:DocumentObjectType`, `:ExtensionType`, `:ViewProviderType`, `:PropertyType` | FreeCAD type name, e.g. `PartDesign::Pad`; these nodes have **no** `project` (FreeCAD only) |
+
+## Nodes
+| Label | Useful properties |
+|---|---|
+| `:Symbol` + one of `:Function` `:Class` `:Field` `:Variable` `:Type` `:Enum` `:Namespace` | `kind` (libclang cursor kind, e.g. `CXX_METHOD`, `CONSTRUCTOR`, `CLASS_DECL`), `file`/`line`/`end` (the preferred location: a definition if there is one), `locs` (every `file:line` seen: declaration and definition), `def` (true when `file:line` is a definition), `access`, `test` (in test code), `sig` and `cc` (complexity) and `lines` on `:Function`, `type` on `:Field`/`:Variable` |
+| `:Symbol:External` | a call, type or base target outside the project (Qt, OpenCASCADE, std, Boost): only `usr`, `name`, `external` - **no `qname`, no `kind`, no `file`** |
+| `:File` | `path`, `module`, `lang`, `test`, `generated`, `external`, `tu` (is a translation unit), git: `commits`, `authors`, `top_authors`, `added`, `deleted`, `first`, `last` |
+| `:Module` | `name` - a workbench or area (FreeCAD: `Mod/PartDesign`, `App`, `Gui`, ...) |
+| `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc` |
+| `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
+| `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
+| `:Workbench` | `name`, `menu_text`, `module`, `gui_class_name` |
+| `:Annotation:RefactorProposal` | reviewed proposals: `key` (the target's usr), `proposal`, `status`, `reviewer`, `rationale`, `anchor_file`, `anchor_line` |
+
+Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegraph's.
+
+## Relationships (direction as written)
+| Relationship | From -> to | Properties |
+|---|---|---|
+| `[:CALLS]` | `:Function` -> `:Symbol` (callee) - about two thirds of FreeCAD's calls go to `:External` stubs (Qt, std, ...), which have no `qname`: match the callee as `:Function` to stay inside the project | `n` (call count), `sites` (list of `file:line:col`) |
+| `[:OVERRIDES]` | overriding `:Function` -> overridden `:Function` (one step; use `*1..6` for chains) | - |
+| `[:INHERITS]` | derived `:Class` -> base (`:Class`, `:External` for Qt and other libraries, or a `:Type` alias) | `access` |
+| `[:USES_TYPE]` | `:Symbol` -> type `:Symbol` it uses | - |
+| `[:CONTAINS]` | `:Module` -> `:File`; `:Class` -> member (`:Function`, `:Field`, `:Variable`, nested `:Class`, `:Type`); `:Namespace` -> `:Class`/`:Function`; `:PyModule` -> `:PyClass`/`:PyFunc`, `:PyClass` -> `:PyFunc`, `:PyFunc` -> nested `:PyFunc` | - |
+| `[:DECLARED_IN]` | `:Symbol` -> `:File`; `:PyModule` -> `:File` | - |
+| `[:INCLUDES]` | `:File` -> included `:File` | - |
+| `[:CO_CHANGED]` | `:File` -> `:File` changed in the same commits | `n` (commits) |
+| `[:IMPORTS]` | `:PyModule` -> `:PyModule`/`:PyExternal` | `how` (`exact`/`suffix`/`external`), `names` |
+| `[:DERIVES_FROM]` | FreeCAD type -> parent type of the same kind | - |
+| `[:HAS_EXTENSION]` | object or view-provider type -> `:ExtensionType` | - |
+| `[:DECLARES_PROPERTY]` | type -> `:PropertyType` | `name`, `group`, `doc`, `origin`, `field_in` |
+| `[:HAS_VIEW_PROVIDER]` | `:DocumentObjectType` -> `:ViewProviderType` | `inherited`, `conditional` |
+| `[:IMPLEMENTED_BY]` | FreeCAD type or `:Workbench` -> implementing `:Class`/`:Type`/`:PyClass` | - |
+| `[:BASED_ON]` | Python feature type -> its `*Python` base type | - |
+| `[:PROVIDES_TYPE]` | `:Workbench` -> `:DocumentObjectType` | - |
+| `[:GUI_CLASS]` | `:Workbench` -> its C++ `Gui::Workbench` subclass | - |
+| `[:PROPOSAL_TARGETS]` | `:RefactorProposal` -> `:Symbol` | - |
+
+## Patterns
+```cypher
+// a function by name (overloads: several rows)
+MATCH (f:Function {project: 'freecad', qname: 'App::Document::recompute'}) RETURN f.usr, f.file, f.line
+
+// callers, with counts; call sites as file:line:col
+MATCH (c:Function)-[r:CALLS]->(f:Function {project: 'freecad', qname: $q})
+RETURN c.qname, r.n, r.sites LIMIT 50
+
+// everything that overrides a virtual method, at any depth
+MATCH (o:Function)-[:OVERRIDES*1..6]->(m:Function {project: 'freecad', qname: $q}) RETURN DISTINCT o.qname
+
+// members of a class
+MATCH (c:Class {project: 'freecad', qname: $q})-[:CONTAINS]->(m:Symbol) RETURN labels(m), m.name
+
+// symbols of one module (by file)
+MATCH (s:Symbol {project: 'freecad'}) WHERE s.file STARTS WITH 'src/Mod/Material/' RETURN s.qname LIMIT 50
+
+// which revision is loaded
+MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
+```
+
+## Known limits
+- Methods declared by a macro (`PROPERTY_HEADER_WITH_OVERRIDE`, Qt's `Q_OBJECT`, ...) are
+  `:Function` nodes whose `locs` point at the macro line.
+- A run's `rev` is the revision of the whole run; re-parsed subsets are not tracked per file
+  (graph-gaps 2026-11-30).

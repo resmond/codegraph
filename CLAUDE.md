@@ -50,6 +50,7 @@ Upstream pull requests from reviewed proposals: one dossier each, from `docs/dos
 (only accepted proposals whose branch was built and tested).
 Project checkouts, build recipes and what is parsed: `docs/projects.md`; running the pipeline
 elsewhere (needs, one writer at a time, planned `pipeline` entry point): `docs/running-the-pipeline.md`.
+Before writing Cypher read `docs/schema-guide.md` (names, directions, pitfalls; skill `query-codegraph`).
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with
 `WITH 'freecad' AS project` - queries must filter their anchor node by `project`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for

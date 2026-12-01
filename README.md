@@ -38,6 +38,7 @@ Before a full run, build the project for analytics as described in
 [docs/projects.md](docs/projects.md) (the compiler must match libclang 21).
 
 ## Documentation
+- [docs/schema-guide.md](docs/schema-guide.md) - read before writing Cypher: names, directions, pitfalls
 - [docs/decisions.md](docs/decisions.md) - structure, dependencies and why (plan of record)
 - [docs/projects.md](docs/projects.md) - checkouts, builds, what is parsed
 - [docs/running-the-pipeline.md](docs/running-the-pipeline.md) - what a machine needs, one writer at a time
