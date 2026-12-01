@@ -1,5 +1,5 @@
-# OpenSCAD: C++17, built with system clang-21 (matches libclang 21); see homelab
-# hosts/nuc/dev-sources.md for the configure/build commands.
+# OpenSCAD: C++17, built with system clang-21 (matches libclang 21); configure and build
+# commands, and what is parsed: docs/projects.md.
 name = "openscad"
 root = "~/src/openscad"
 module_rule = "depth:2"            # src/core/X.cc -> src/core; src/openscad.cc -> src
@@ -20,7 +20,7 @@ paths = ["src"]
 suffixes = [".cc", ".cpp", ".c", ".h", ".hpp", ".y", ".l", ".ui"]
 
 [build]
-command = "nice -n 10 ninja -C build/release -j 12"   # incremental; configure: homelab dev-sources.md
+command = "nice -n 10 ninja -C build/release -j 12"   # incremental; configure: docs/projects.md
 
 [sync]
 policy = "follow"

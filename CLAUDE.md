@@ -42,6 +42,8 @@ Read it before changing structure, dependencies or deployment.
 | `packages/proposer` | `cg-propose missing-override --module Mod/X`: writes proposal files from graph evidence + source text; never edits FreeCAD, never overwrites reviewed proposals | annotations, store, freecad-types |
 | `packages/freecad-types` | `cg-lift-types`: FreeCAD object / extension / view-provider / property types from the loaded facts (after every load); `cg-scan-types`: view providers, property group/doc, `*Python` bases, Python feature types and workbenches from FreeCAD source text (checkout must match the run). `cg-load --lift-types --scan-types` does all three via the `codegraph.post_load` entry points; rules in `lift.py`, `scan*.py` | schema, store, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
+Project checkouts, build recipes and what is parsed: `docs/projects.md`; running the pipeline
+elsewhere (needs, one writer at a time, planned `pipeline` entry point): `docs/running-the-pipeline.md`.
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with
 `WITH 'freecad' AS project` - queries must filter their anchor node by `project`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for
