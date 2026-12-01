@@ -1,0 +1,153 @@
+# FreeCAD type system (LinkML) - what cg-lift-types and cg-scan-types write on top of the
+# facts (codegraph_facts, packages/schema/linkml/code_analysis.yaml).
+#
+# FreeCAD's own type system, lifted from code codegraph has indexed plus a scan of FreeCAD's
+# registration macros and strings. Grounded on FreeCAD 226841e6cd (codegraph run 2026-11-30b);
+# counts in descriptions are from that revision. Each element's `derived` annotation says where
+# its facts come from:
+#   graph        - computable from codegraph's facts in Neo4j (Cypher only): cg-lift-types
+#   source-scan  - needs FreeCAD source text (macros, string literals, Python calls): cg-scan-types
+# These nodes are derived data: the lift replaces them after every FreeCAD load
+# (`cg-load --lift-types --scan-types`). Narrative: docs/freecad-type-system.md.
+# packages/freecad-types/tests/test_freecad_types_schema.py checks labels and relationship types
+# against what the lift and the scan create.
+id: https://w3id.org/codegraph/freecad-types      # placeholder namespace, not registered
+name: freecad_types
+title: FreeCAD type system
+version: 0.2.0
+license: LGPL-2.1-or-later
+prefixes:
+  linkml: https://w3id.org/linkml/
+  fc: https://w3id.org/codegraph/freecad-types/
+  code: https://w3id.org/codegraph/code/
+  schema: http://schema.org/
+  prov: http://www.w3.org/ns/prov#
+default_prefix: fc
+default_range: string
+imports:
+  - linkml:types
+  - ../../schema/linkml/code_analysis
+
+classes:
+  Workbench:
+    description: >-
+      A workbench as FreeCAD registers it: the Python class passed to Gui.addWorkbench in a
+      module's InitGui.py (22 calls), e.g. PartDesignWorkbench. Its GetClassName() names the
+      C++ Gui::Workbench subclass (18, e.g. PartDesignGui::Workbench) or Gui::PythonWorkbench
+      for Python-only workbenches (e.g. Draft).
+    attributes:
+      name: {identifier: true, description: "Registered class name, e.g. PartDesignWorkbench."}
+      menu_text: {}
+      gui_class_name: {description: "GetClassName() result, e.g. PartDesignGui::Workbench."}
+      module: {description: "code:Module name of the InitGui.py, e.g. Mod/PartDesign."}
+    annotations: {neo4j_label: Workbench, neo4j_key: name, profile: dev, provenance: added, status: active, derived: source-scan}
+
+  DocumentObjectType:
+    description: >-
+      An App-layer document object type. C++ types are registered by PROPERTY_SOURCE*
+      (705 registrations; for 85% the type name equals a code:Class qname, e.g. PartDesign::Pad,
+      and the registered parent is an INHERITS base in 98% of those; 314 classes derive from
+      App::DocumentObject). The rest are the 103 *Python base types (e.g. App::FeaturePython,
+      Part::Part2DObjectPython): typedefs of FeaturePythonT<> registered by
+      PROPERTY_SOURCE_TEMPLATE, present in the graph only as code:Type nodes. Python feature
+      types are a proxy class built on such a base, e.g. Draft's Rectangle.
+    attributes:
+      type_name: {identifier: true, description: "C++: FreeCAD type name. Python: dotted proxy class name."}
+      origin: {range: TypeOrigin}
+      abstract: {range: boolean, description: Registered with PROPERTY_SOURCE_ABSTRACT.}
+      python_base: {range: boolean, description: "A FeaturePythonT<> typedef (e.g. App::FeaturePython) that Python proxies build on; found by source scan (PROPERTY_SOURCE_TEMPLATE)."}
+    annotations: {neo4j_label: DocumentObjectType, neo4j_key: type_name, profile: shared, provenance: added, status: active, derived: "graph (C++ classes); source-scan (*Python bases, Python proxies)"}
+
+  ExtensionType:
+    description: >-
+      An extension type (EXTENSION_PROPERTY_SOURCE, 75 registrations incl. *Python variants):
+      a class deriving from App::Extension that is not itself an object or view provider -
+      44 in the graph, 24 for document objects (e.g. App::GroupExtension, Part::AttachExtension)
+      and 20 for view providers (Gui::ViewProviderExtension, e.g. Gui::ViewProviderGroupExtension).
+      Types gain extensions by inheriting from them; counting every class that derives from
+      App::Extension (295) would wrongly include the objects and view providers that use one.
+    attributes:
+      type_name: {identifier: true}
+      layer: {range: ExtensionLayer}
+    annotations: {neo4j_label: ExtensionType, neo4j_key: type_name, profile: shared, provenance: added, status: active, derived: graph}
+
+  ViewProviderType:
+    description: A Gui-layer view-provider type (253 classes derive from Gui::ViewProvider).
+    attributes:
+      type_name: {identifier: true}
+      origin: {range: TypeOrigin}
+    annotations: {neo4j_label: ViewProviderType, neo4j_key: type_name, profile: dev, provenance: added, status: active, derived: graph}
+
+  PropertyType:
+    description: >-
+      A property type (146 classes derive from App::Property; 62 are used as fields of
+      document object classes), e.g. App::PropertyLength, Part::PropertyPartShape.
+    attributes:
+      type_name: {identifier: true}
+    annotations: {neo4j_label: PropertyType, neo4j_key: type_name, profile: shared, provenance: added, status: active, derived: graph}
+
+slots:
+  derives_from:
+    description: >-
+      FreeCAD type hierarchy (the PROPERTY_SOURCE parent), between types of the same kind.
+      Matches code:inherits between the implementing classes.
+    any_of: [{range: DocumentObjectType}, {range: ExtensionType}, {range: ViewProviderType}, {range: PropertyType}]
+    annotations: {neo4j_rel: DERIVES_FROM, profile: shared, provenance: added, status: active, derived: graph}
+  has_extension:
+    description: >-
+      Object or view-provider type -> extension type it inherits (259 object -> extension
+      edges in the graph, to 56 distinct extension classes including inherited ones).
+    range: ExtensionType
+    multivalued: true
+    annotations: {neo4j_rel: HAS_EXTENSION, profile: shared, provenance: added, status: active, derived: graph}
+  declares_property:
+    description: >-
+      A type declares a named property of a property type. C++: a field whose type is a
+      PropertyType (name and type from the graph; group, doc from ADD_PROPERTY_TYPE by source
+      scan). ADD_PROPERTY_TYPE registers the property in the *constructing* class's table, so a
+      subclass constructor that registers an inherited field (Pad / Pocket set Length of
+      FeatureExtrude, each with its own doc) gets its own declaration with field_in.
+      Python: obj.addProperty("App::Property...", name, group, doc) calls.
+    range: PropertyType
+    multivalued: true
+    annotations: {neo4j_rel: DECLARES_PROPERTY, neo4j_rel_props: "name; group; doc; origin: cpp|python; field_in: type whose field a subclass constructor registers", profile: shared, provenance: added, status: active, derived: "graph (C++ name and type: 1278 fields, 63 property types); source-scan (group, doc, Python addProperty)"}
+  has_view_provider:
+    description: >-
+      Object type -> its view provider, from the string returned by getViewProviderName()
+      (294 overrides); a type without an override inherits its parent's.
+    domain: DocumentObjectType
+    range: ViewProviderType
+    annotations: {neo4j_rel: HAS_VIEW_PROVIDER, neo4j_rel_props: "inherited: bool (from a DERIVES_FROM ancestor); conditional: bool (the override returns several names)", profile: dev, provenance: added, status: active, derived: source-scan}
+  based_on:
+    description: Python feature type -> the *Python C++ base type it is created on (addObject type string).
+    domain: DocumentObjectType
+    range: DocumentObjectType
+    annotations: {neo4j_rel: BASED_ON, profile: shared, provenance: added, status: active, derived: source-scan}
+  provides_type:
+    description: Workbench -> object types declared under its module (by the declaring file's code:Module).
+    domain: Workbench
+    range: DocumentObjectType
+    multivalued: true
+    annotations: {neo4j_rel: PROVIDES_TYPE, profile: dev, provenance: added, status: active, derived: graph}
+  implemented_by:
+    description: >-
+      Bridge to code: a FreeCAD type -> its implementing code:Class (matched by qname = type
+      name), code:Type (the *Python typedef bases) or code:PyClass (Python proxies; a
+      workbench's InitGui class).
+    any_of: [{range: Class}, {range: Type}, {range: PyClass}]
+    annotations: {neo4j_rel: IMPLEMENTED_BY, profile: dev, provenance: added, status: active, derived: graph}
+  gui_class:
+    description: Workbench -> the C++ Gui::Workbench subclass named by GetClassName() (absent for Python workbenches).
+    domain: Workbench
+    range: Class
+    annotations: {neo4j_rel: GUI_CLASS, profile: dev, provenance: added, status: active, derived: source-scan}
+
+enums:
+  ExtensionLayer:
+    permissible_values:
+      app: {description: Extends document objects (App::Extension).}
+      gui: {description: Extends view providers (Gui::ViewProviderExtension).}
+  TypeOrigin:
+    permissible_values:
+      cpp: {description: Registered in C++ (PROPERTY_SOURCE*).}
+      python: {description: Python proxy class on a *Python C++ base.}

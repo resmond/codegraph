@@ -1,0 +1,311 @@
+# codegraph fact schema (LinkML) - the graph that cg-load and the annotation overlay write.
+# Fact schema 0.4: several projects share one database (e.g. FreeCAD, OpenSCAD, NodeGraphQt);
+# every fact node carries `project` and is identified by `uid` = <project>:<usr|path|id|name>.
+# The old keys stay as attributes but are unique only within one project.
+# Loader model: packages/store/src/codegraph_store/model.py and neo4j_load.py;
+# packages/store/tests/test_facts_schema.py checks that the active labels and relationship
+# types here are exactly the ones the code writes. Elements annotated `status: planned` are
+# not written by anything yet. Where codegraph behaves project-specifically (e.g. how Module
+# names are derived) that is noted, not modelled.
+#
+# Node properties are class `attributes` (not graph elements). Graph relationships are the
+# top-level `slots` with a `neo4j_rel` annotation; several slots may share one Neo4j type
+# (e.g. CONTAINS) when they connect different labels. Relationship properties are listed in
+# each slot's `neo4j_rel_props` annotation. Annotation keys: neo4j_label / neo4j_rel /
+# neo4j_key (graph names), profile, provenance (reused | specialised | added: relation to the
+# upstream vocabularies in `prefixes`), status.
+id: https://w3id.org/codegraph/code        # placeholder namespace, not registered
+name: codegraph_facts
+title: codegraph fact schema
+version: 0.4.0
+license: LGPL-2.1-or-later
+prefixes:
+  linkml: https://w3id.org/linkml/
+  code: https://w3id.org/codegraph/code/
+  prov: http://www.w3.org/ns/prov#
+  schema: http://schema.org/
+  codemeta: https://codemeta.github.io/terms/
+default_prefix: code
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+
+  # ---- run provenance --------------------------------------------------------------
+  Run:
+    description: >-
+      One extraction + load of a source tree at a revision. Every other fact node comes from
+      exactly one run (the loader replaces all facts per run).
+    exact_mappings: [prov:Activity]
+    attributes:
+      id: {identifier: true, description: "Run directory name, e.g. 2026-12-01-openscad-edbc49b3e4."}
+      project: {description: "The source tree the run indexed (one project per run)."}
+      rev: {description: "Source revision parsed (git describe)."}
+      freecad_rev: {description: "Same as rev, on FreeCAD's runs only (kept for older readers)."}
+      compiler: {}
+      libclang: {}
+      parsed: {range: datetime}
+      loaded: {range: datetime}
+    annotations: {neo4j_label: Run, neo4j_key: id, profile: dev, provenance: specialised, status: active}
+
+  # ---- source tree -----------------------------------------------------------------
+  Module:
+    description: >-
+      Top-level area of the source tree. codegraph derives it from the path (FreeCAD:
+      src/Mod/<X> -> Mod/<X>, src/<Y> -> <Y>, plus tests, build, external).
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      name: {description: "Module name, unique within its project."}
+    annotations: {neo4j_label: Module, neo4j_key: name, profile: dev, provenance: added, status: active}
+
+  File:
+    description: >-
+      A source file, keyed by its path relative to the checkout (absolute for files outside
+      it, which have external = true). Git churn statistics are merged in as properties.
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      path: {description: "Path relative to the project's checkout, unique within the project."}
+      module: {}
+      lang: {range: FileLang}
+      test: {range: boolean}
+      generated: {range: boolean}
+      external: {range: boolean}
+      tu: {range: boolean, description: Parsed as a C++ translation unit.}
+      errors: {range: integer, description: Parse diagnostics for the translation unit.}
+      parse_s: {range: float}
+      commits: {range: integer}
+      added: {range: integer}
+      deleted: {range: integer}
+      first: {range: integer, description: First commit time (epoch s).}
+      last: {range: integer, description: Last commit time (epoch s).}
+      authors: {range: integer}
+      top_authors: {multivalued: true}
+    annotations: {neo4j_label: File, neo4j_key: path, profile: dev, provenance: added, status: active}
+
+  # ---- C/C++ symbols (clang) ---------------------------------------------------------
+  Symbol:
+    description: >-
+      A C/C++ declaration, keyed by its clang USR. Every Symbol node also carries one kind
+      label (the subclasses below). Location is the definition when there is one; `locs`
+      lists every distinct file:line.
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      usr: {description: "Clang Unified Symbol Resolution; unique within a project (two projects can share one)."}
+      kind: {description: "Clang cursor kind, e.g. CXX_METHOD, CLASS_DECL."}
+      name: {}
+      qname: {description: Fully qualified name.}
+      file: {}
+      line: {range: integer}
+      end: {range: integer}
+      def: {range: boolean, description: This location is a definition.}
+      access: {}
+      locs: {multivalued: true}
+      test: {range: boolean}
+    annotations: {neo4j_label: Symbol, neo4j_key: usr, profile: dev, provenance: added, status: active}
+  Function:
+    is_a: Symbol
+    description: Functions, methods, constructors, destructors, conversion functions and function templates.
+    attributes:
+      sig: {description: Signature.}
+      flags: {multivalued: true}
+      lines: {range: integer}
+      cc: {range: integer, description: Cyclomatic complexity.}
+    annotations: {neo4j_label: Function, profile: dev, provenance: added, status: active}
+  Class:
+    is_a: Symbol
+    description: Classes, structs, unions, class templates and partial specialisations.
+    annotations: {neo4j_label: Class, profile: dev, provenance: added, status: active}
+  Namespace:
+    is_a: Symbol
+    annotations: {neo4j_label: Namespace, profile: dev, provenance: added, status: active}
+  Field:
+    is_a: Symbol
+    attributes:
+      type: {}
+    annotations: {neo4j_label: Field, profile: dev, provenance: added, status: active}
+  Variable:
+    is_a: Symbol
+    attributes:
+      type: {}
+    annotations: {neo4j_label: Variable, profile: dev, provenance: added, status: active}
+  Type:
+    is_a: Symbol
+    description: Typedefs and type aliases.
+    attributes:
+      type: {}
+    annotations: {neo4j_label: Type, profile: dev, provenance: added, status: active}
+  Enum:
+    is_a: Symbol
+    annotations: {neo4j_label: Enum, profile: dev, provenance: added, status: active}
+  External:
+    is_a: Symbol
+    description: >-
+      A call, type or base-class target outside the analysed tree (e.g. Qt, OCCT, std).
+      Carries only usr, name and external = true.
+    attributes:
+      external: {range: boolean}
+    annotations: {neo4j_label: External, profile: dev, provenance: added, status: active}
+
+  # ---- Python (ast) ------------------------------------------------------------------
+  PyModule:
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      id: {description: Dotted module name.}
+      file: {}
+      lines: {range: integer}
+      doc: {}
+    annotations: {neo4j_label: PyModule, neo4j_key: id, profile: dev, provenance: added, status: active}
+  PyClass:
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      id: {description: Dotted qualified name.}
+      name: {}
+      file: {}
+      line: {range: integer}
+      end: {range: integer}
+      bases: {multivalued: true}
+    annotations: {neo4j_label: PyClass, neo4j_key: id, profile: dev, provenance: added, status: active}
+  PyFunc:
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      id: {description: Dotted qualified name.}
+      name: {}
+      file: {}
+      line: {range: integer}
+      end: {range: integer}
+      args: {range: integer}
+      cc: {range: integer}
+      method: {range: boolean}
+      decorators: {multivalued: true}
+    annotations: {neo4j_label: PyFunc, neo4j_key: id, profile: dev, provenance: added, status: active}
+  PyExternal:
+    description: An import target that does not resolve to an analysed module.
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {description: "The source tree this fact belongs to: freecad, openscad, nodegraphqt, ..."}
+      id: {description: Dotted name of the unresolved import.}
+    annotations: {neo4j_label: PyExternal, neo4j_key: id, profile: dev, provenance: added, status: active}
+
+  # ---- planned ---------------------------------------------------------------------
+  Annotation:
+    description: >-
+      Human annotation overlaid on facts (codegraph decision 2): attached by a stable key
+      (USR / Python qualified name), stored as files and recreated after every load; survives
+      reloads (KEEP_LABELS). Planned in codegraph; not yet created.
+    attributes:
+      key: {identifier: true}
+      project: {description: "The project whose symbol `key` names (default freecad)."}
+    annotations: {neo4j_label: Annotation, neo4j_key: key, profile: dev, provenance: added, status: active}
+  Repository:
+    description: A source repository (upstream or fork). Planned; runs currently record only a revision.
+    class_uri: schema:SoftwareSourceCode
+    attributes:
+      uid: {identifier: true}
+      url: {range: uri}
+      default_branch: {}
+    annotations: {neo4j_label: Repository, neo4j_key: uid, profile: dev, provenance: reused, status: planned}
+  Commit:
+    description: A commit that runs are pinned to. Planned (Run.freecad_rev holds the revision today).
+    exact_mappings: [prov:Entity]
+    attributes:
+      uid: {identifier: true}
+      sha: {}
+      authored_at: {range: datetime}
+    annotations: {neo4j_label: Commit, neo4j_key: uid, profile: dev, provenance: specialised, status: planned}
+  RefactorProposal:
+    description: >-
+      A refactor proposal awaiting or after human review. The record is a file in codegraph's
+      annotations/proposals/ (decision 2), overlaid as :Annotation:RefactorProposal; planned
+      until a module with real proposals is run (the Mod/Surface pilot produced none).
+    close_mappings: [prov:Plan]
+    attributes:
+      uid: {identifier: true}
+      rationale: {}
+      proposal_status: {range: ProposalStatus}
+      evidence_query: {description: Cypher query that reproduces the evidence for a proposal.}
+      reviewer: {}
+    annotations: {neo4j_label: RefactorProposal, neo4j_key: uid, profile: dev, provenance: added, status: active}
+
+slots:
+  # Slot names follow codegraph's internal relationship keys (model.py `g.rels`).
+  module_contains:
+    domain: Module
+    range: File
+    multivalued: true
+    annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  contains_sym:
+    description: Parent symbol -> member (class -> method/field, namespace -> class, ...).
+    domain: Symbol
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  py_contains:
+    description: PyModule/PyClass/PyFunc -> nested PyClass/PyFunc.
+    any_of: [{range: PyClass}, {range: PyFunc}]
+    multivalued: true
+    annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  declared_in:
+    domain: Symbol
+    range: File
+    annotations: {neo4j_rel: DECLARED_IN, profile: dev, provenance: added, status: active}
+  py_declared_in:
+    domain: PyModule
+    range: File
+    annotations: {neo4j_rel: DECLARED_IN, profile: dev, provenance: added, status: active}
+  includes:
+    description: "#include edge; one per (file, header) pair after loader dedup."
+    domain: File
+    range: File
+    multivalued: true
+    annotations: {neo4j_rel: INCLUDES, profile: dev, provenance: added, status: active}
+  calls:
+    domain: Function
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int (call count); sites: list of file:line:col, max 200", profile: dev, provenance: added, status: active}
+  uses_type:
+    domain: Function
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: USES_TYPE, profile: dev, provenance: added, status: active}
+  inherits:
+    domain: Class
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: INHERITS, neo4j_rel_props: "access: str", profile: dev, provenance: added, status: active}
+  overrides:
+    description: Method -> the base-class method it directly overrides.
+    domain: Function
+    range: Function
+    annotations: {neo4j_rel: OVERRIDES, profile: dev, provenance: added, status: active}
+  co_changed:
+    description: Git co-change between two files (stored once, a < b).
+    domain: File
+    range: File
+    multivalued: true
+    annotations: {neo4j_rel: CO_CHANGED, neo4j_rel_props: "n: int (commits changing both)", profile: dev, provenance: added, status: active}
+  imports:
+    domain: PyModule
+    any_of: [{range: PyModule}, {range: PyExternal}]
+    multivalued: true
+    annotations: {neo4j_rel: IMPORTS, neo4j_rel_props: "how: exact|suffix|external; names: list", profile: dev, provenance: added, status: active}
+
+  # planned: repositories and commits (has_commit, run_of); written: the annotation overlay
+  has_commit:       {domain: Repository, range: Commit, multivalued: true, annotations: {neo4j_rel: HAS_COMMIT, profile: dev, provenance: added, status: planned}}
+  # run_of: the commit a run indexed (proposed, not scheduled).
+  run_of:           {domain: Run, range: Commit, annotations: {neo4j_rel: RUN_OF, profile: dev, provenance: specialised, status: planned}, exact_mappings: [prov:used]}
+  proposal_targets: {domain: RefactorProposal, range: Symbol, multivalued: true, annotations: {neo4j_rel: PROPOSAL_TARGETS, profile: dev, provenance: added, status: active}}
+
+enums:
+  FileLang:
+    description: File.lang as codegraph sets it; c and tcl reserved for LinuxCNC.
+    permissible_values: {cpp: {}, py: {}, other: {}, c: {}, tcl: {}}
+  ProposalStatus:
+    permissible_values: {proposed: {}, under-review: {}, accepted: {}, rejected: {}, applied: {}, merged-upstream: {}}

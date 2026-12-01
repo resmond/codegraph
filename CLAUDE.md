@@ -41,6 +41,10 @@ keep that in your own `CLAUDE.local.md` (not committed) and your deployment note
 | `packages/proposer` | `cg-propose missing-override --module Mod/X`: writes proposal files from graph evidence + source text; never edits FreeCAD, never overwrites reviewed proposals | annotations, store, freecad-types |
 | `packages/freecad-types` | `cg-lift-types`: FreeCAD object / extension / view-provider / property types from the loaded facts (after every load); `cg-scan-types`: view providers, property group/doc, `*Python` bases, Python feature types and workbenches from FreeCAD source text (checkout must match the run). `cg-load --lift-types --scan-types` does all three via the `codegraph.post_load` entry points; rules in `lift.py`, `scan*.py` | schema, store, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
+Schemas (LinkML, checked against the code by tests): facts `packages/schema/linkml/code_analysis.yaml`,
+FreeCAD types `packages/freecad-types/linkml/freecad_types.yaml` (narrative: `docs/freecad-type-system.md`;
+first proposer pilot: `docs/refactor-pilot-surface.md`). When the graph model changes, change the schema
+in the same commit.
 Project checkouts, build recipes and what is parsed: `docs/projects.md`; running the pipeline
 elsewhere (needs, one writer at a time, planned `pipeline` entry point): `docs/running-the-pipeline.md`.
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with

@@ -36,7 +36,7 @@ def read_facts(driver: Driver, db: str) -> tuple[list, list, list]:
 
 
 def ensure_schema(driver: Driver, db: str) -> None:
-    # Same names cadcam-kg generates for these labels (<label>_<key>, lower case).
+    # Constraint names follow <label>_<key>, lower case, like the loader's.
     for label in LABELS:
         driver.execute_query(
             f"CREATE CONSTRAINT {label.lower()}_type_name IF NOT EXISTS "

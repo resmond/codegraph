@@ -1,7 +1,7 @@
 """Assemble the source scan: graph inputs (written by the lift) + source text -> ScanResult.
 
 Pure: the caller supplies file contents, so every rule is unit-tested. What it adds on top of
-the lift (cadcam-kg targets/freecad/schema/freecad.yaml, `derived: source-scan`):
+the lift (linkml/freecad_types.yaml, `derived: source-scan`):
 
   *Python base types      PROPERTY_SOURCE_TEMPLATE(Name, Parent): a type of Parent's kind,
                           python_base, DERIVES_FROM Parent, IMPLEMENTED_BY its code:Type
