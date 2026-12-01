@@ -1,6 +1,8 @@
 """Turn a run directory's JSONL facts into deduplicated graph nodes and relationships.
 
-Graph model (schema 0.1):
+Graph model (schema 0.4: every fact node also has ``project`` and ``uid`` =
+``<project>:<usr | path | id | name>``, unique across projects; the keys below are unique
+within one project):
 
   (:Module {name})                      workbench / area: Mod/Part, App, Gui, tests ...
   (:File {path, module, lang, test, generated, external, tu, errors, commits, ...})
@@ -34,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from codegraph_schema import module_of
+from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project
 
 KIND_LABEL = {
     "FUNCTION_DECL": "Function",
@@ -62,6 +64,7 @@ SYM_PROPS = ("kind", "name", "qname", "file", "line", "end", "def", "access", "s
 
 @dataclass
 class Graph:
+    project: Project = field(default_factory=lambda: load_project(DEFAULT_PROJECT))
     run: dict[str, Any] = field(default_factory=dict)
     files: dict[str, dict] = field(default_factory=dict)
     symbols: dict[str, dict] = field(default_factory=dict)  # usr -> props (+ "label")
@@ -90,7 +93,7 @@ def _file(g: Graph, path: str) -> dict:
         external = path.startswith("/")
         f = {
             "path": path,
-            "module": "external" if external else module_of(path),
+            "module": "external" if external else g.project.module_of(path),
             "lang": "py"
             if path.endswith((".py", ".pyi"))
             else "cpp"
@@ -291,13 +294,48 @@ def read_git(g: Graph, path: Path) -> None:
                 g.rels["CO_CHANGED"].append({"a": r["a"], "b": r["b"], "n": r["n"]})
 
 
-def build_graph(run: Path) -> Graph:
+def _first_record(path: Path) -> dict:
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as fh:
+        line = fh.readline()
+    return json.loads(line) if line.strip() else {}
+
+
+def run_project(run: Path) -> str:
+    """The project a run belongs to: from its run records (runs before schema 0.4 have none:
+    those are FreeCAD's)."""
+    runs = run / "runs.jsonl"
+    records = (
+        [json.loads(x) for x in runs.read_text().splitlines() if x.strip()] if runs.exists() else []
+    )
+    records += [_first_record(run / "python.jsonl"), _first_record(run / "git.jsonl")]
+    found = {r["project"] for r in records if r.get("project")}
+    if len(found) > 1:
+        raise ValueError(f"{run}: records of several projects: {sorted(found)}")
+    return found.pop() if found else DEFAULT_PROJECT
+
+
+def build_graph(run: Path, project: str | None = None) -> Graph:
     run = Path(run).expanduser()
-    g = Graph()
-    runs = [json.loads(x) for x in (run / "runs.jsonl").read_text().splitlines() if x.strip()]
+    g = Graph(project=load_project(project or run_project(run)))
+    runs_file = run / "runs.jsonl"
+    runs = (
+        [json.loads(x) for x in runs_file.read_text().splitlines() if x.strip()]
+        if runs_file.exists()
+        else []
+    )
     last = runs[-1] if runs else {}
+    others = [_first_record(run / "python.jsonl"), _first_record(run / "git.jsonl")]
+    rev = (
+        last.get("rev")
+        or last.get("freecad_rev")
+        or next((r["rev"] for r in others if r.get("rev")), "")
+    )
     g.run = {
         "id": run.name,
+        "project": g.project.name,
+        "rev": rev,
         "freecad_rev": last.get("freecad_rev", ""),
         "compiler": last.get("compiler", ""),
         "libclang": last.get("libclang", ""),

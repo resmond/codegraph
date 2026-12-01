@@ -36,6 +36,7 @@ def overlay_rows(root: Path) -> list[dict]:
             "anchor_file": d["anchor"]["file"],
             "anchor_line": d["anchor"]["line"],
             "path": str(path),
+            "project": d.get("project") or "freecad",  # schema 0.4: keys are per project
         }
         change = d.get("change") or {}
         row |= {f"change_{k}": v for k, v in change.items() if isinstance(v, str | int)}
@@ -62,7 +63,7 @@ def load_overlay(driver: Driver, db: str, root: Path | None = None) -> dict[str,
             rows=rows,
         ).single()["c"]
         linked = tx.run(
-            "MATCH (a:RefactorProposal) MATCH (s:Symbol {usr: a.key}) "
+            "MATCH (a:RefactorProposal) MATCH (s:Symbol {project: a.project, usr: a.key}) "
             "CREATE (a)-[:PROPOSAL_TARGETS]->(s) RETURN count(*) AS c"
         ).single()["c"]
         orphans = tx.run(

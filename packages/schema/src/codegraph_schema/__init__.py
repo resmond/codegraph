@@ -22,7 +22,7 @@ import json
 from pathlib import Path
 from typing import IO, Any
 
-SCHEMA_VERSION = "0.3"
+SCHEMA_VERSION = "0.4"
 
 __all__ = ["SCHEMA_VERSION", "JsonlWriter", "dumps", "module_of"]
 

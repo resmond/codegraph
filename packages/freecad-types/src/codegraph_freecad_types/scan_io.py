@@ -27,7 +27,9 @@ class RevisionMismatch(RuntimeError):
 def check_revision(driver: Driver, db: str, source: Path, force: bool = False) -> str:
     """Return the run revision; raise unless the checkout is clean and at that commit."""
     rev = driver.execute_query(
-        "MATCH (r:Run) RETURN r.freecad_rev AS rev LIMIT 1", database_=db
+        "MATCH (r:Run) WHERE coalesce(r.project, 'freecad') = 'freecad' RETURN r.freecad_rev "
+        "AS rev LIMIT 1",
+        database_=db,
     ).records
     if not rev:
         raise RevisionMismatch("no :Run node - load a run first (cg-load)")
@@ -79,7 +81,7 @@ def read_inputs(driver: Driver, db: str) -> tuple[GraphInputs, list[str]]:
         vp_functions = [
             Span(r["q"], r["f"], r["l"], r["e"])
             for r in rows(
-                "MATCH (f:Function {name: 'getViewProviderName'}) WHERE f.def "
+                "MATCH (f:Function {project: 'freecad', name: 'getViewProviderName'}) WHERE f.def "
                 "RETURN f.qname AS q, f.file AS f, f.line AS l, f.end AS e"
             )
         ]
@@ -93,11 +95,16 @@ def read_inputs(driver: Driver, db: str) -> tuple[GraphInputs, list[str]]:
             constructors.setdefault(r["t"], []).append(Span(r["q"], r["f"], r["l"], r["e"]))
         class_usr = {
             r["q"]: r["u"]
-            for r in rows("MATCH (c:Class) WHERE c.def RETURN c.qname AS q, c.usr AS u ORDER BY u")
+            for r in rows(
+                "MATCH (c:Class {project: 'freecad'}) WHERE c.def "
+                "RETURN c.qname AS q, c.usr AS u ORDER BY u"
+            )
         }
         type_usr = {
             r["q"]: r["u"]
-            for r in rows("MATCH (t:Type) RETURN t.qname AS q, t.usr AS u ORDER BY u")
+            for r in rows(
+                "MATCH (t:Type {project: 'freecad'}) RETURN t.qname AS q, t.usr AS u ORDER BY u"
+            )
         }
         fields: dict[str, dict[str, str]] = {}
         for r in rows(
@@ -106,12 +113,18 @@ def read_inputs(driver: Driver, db: str) -> tuple[GraphInputs, list[str]]:
             "RETURN t.type_name AS t, d.name AS n, p.type_name AS p"
         ):
             fields.setdefault(r["t"], {})[r["n"]] = r["p"]
-        pyclass_ids = {r["i"] for r in rows("MATCH (c:PyClass) RETURN c.id AS i")}
-        pymodule_files = [r["f"] for r in rows("MATCH (m:PyModule) RETURN m.file AS f ORDER BY f")]
+        pyclass_ids = {
+            r["i"] for r in rows("MATCH (c:PyClass {project: 'freecad'}) RETURN c.id AS i")
+        }
+        pymodule_files = [
+            r["f"]
+            for r in rows("MATCH (m:PyModule {project: 'freecad'}) RETURN m.file AS f ORDER BY f")
+        ]
         cpp_files = [
             r["p"]
             for r in rows(
-                "MATCH (f:File {lang: 'cpp', external: false}) RETURN f.path AS p ORDER BY p"
+                "MATCH (f:File {project: 'freecad', lang: 'cpp', external: false}) RETURN "
+                "f.path AS p ORDER BY p"
             )
         ]
     return GraphInputs(
@@ -190,12 +203,14 @@ def write_scan(driver: Driver, db: str, r: ScanResult) -> dict[str, int]:
             [{"L": la, "a": a, "b": b} for la, a, b in r.derives],
         )
         w["IMPLEMENTED_BY"] = by_label(
-            "UNWIND $rows AS x MATCH (t:{L} {{type_name: x.t}}) MATCH (c:Symbol {{usr: x.k}}) "
+            "UNWIND $rows AS x MATCH (t:{L} {{type_name: x.t}}) MATCH (c:Symbol {{project: "
+            "'freecad', usr: x.k}}) "
             "CREATE (t)-[:IMPLEMENTED_BY]->(c) RETURN count(*)",
             [{"L": la, "t": t, "k": k} for la, t, kind, k in r.implemented_by if kind == "Symbol"],
         )
         w["IMPLEMENTED_BY"] += by_label(
-            "UNWIND $rows AS x MATCH (t:{L} {{type_name: x.t}}) MATCH (c:PyClass {{id: x.k}}) "
+            "UNWIND $rows AS x MATCH (t:{L} {{type_name: x.t}}) MATCH (c:PyClass {{project: "
+            "'freecad', id: x.k}}) "
             "CREATE (t)-[:IMPLEMENTED_BY]->(c) RETURN count(*)",
             [
                 {"L": la, "t": t, "k": k}
@@ -204,7 +219,8 @@ def write_scan(driver: Driver, db: str, r: ScanResult) -> dict[str, int]:
             ],
         )
         w["IMPLEMENTED_BY"] += run(
-            "UNWIND $rows AS x MATCH (w:Workbench {name: x.t}) MATCH (c:PyClass {id: x.k}) "
+            "UNWIND $rows AS x MATCH (w:Workbench {name: x.t}) MATCH (c:PyClass {project: "
+            "'freecad', id: x.k}) "
             "CREATE (w)-[:IMPLEMENTED_BY]->(c) RETURN count(*)",
             rows=[{"t": t, "k": k} for la, t, _, k in r.implemented_by if la == "Workbench"],
         )
@@ -257,7 +273,8 @@ def write_scan(driver: Driver, db: str, r: ScanResult) -> dict[str, int]:
             rows=[{"a": a, "b": b} for a, b in r.based_on],
         )
         w["GUI_CLASS"] = run(
-            "UNWIND $rows AS x MATCH (w:Workbench {name: x.w}) MATCH (c:Symbol {usr: x.u}) "
+            "UNWIND $rows AS x MATCH (w:Workbench {name: x.w}) MATCH (c:Symbol {project: "
+            "'freecad', usr: x.u}) "
             "CREATE (w)-[:GUI_CLASS]->(c) RETURN count(*)",
             rows=[{"w": a, "u": u} for a, u in r.gui_class],
         )

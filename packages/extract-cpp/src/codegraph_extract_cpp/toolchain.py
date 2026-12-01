@@ -1,4 +1,7 @@
-"""libclang setup that exactly matches the compiler FreeCAD was built with (docs/status.md).
+"""libclang setup that exactly matches the compiler a project was built with (docs/status.md).
+
+Per project (schema 0.4): the compiler and the project/skip rules come from its profile
+(codegraph_schema/projects/<name>.toml). FreeCAD:
 
 - Library: Ubuntu's libclang 21.1.8 (``libclang-21.so.1``), the same version as FreeCAD's pixi
   ``clang++``. The pixi env's own ``libclang.so.13`` is clang 23 (conda ``libclang13``); with
@@ -12,21 +15,40 @@
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from codegraph_schema.projects import Project, load_project
 
 
 @dataclass(frozen=True)
 class Toolchain:
-    freecad: Path  # ~/src/FreeCAD
-    build: Path  # ~/src/FreeCAD/build/release
+    """libclang setup for one project's C++ build (a ``codegraph_schema.projects.Project``)."""
+
+    project: Project
+
+    @classmethod
+    def for_project(
+        cls, name: str, root: str | Path | None = None, build: str | Path | None = None
+    ):
+        p = load_project(name, root)
+        if build is not None and p.cpp is not None:
+            p = replace(p, cpp=replace(p.cpp, build=str(Path(build).relative_to(p.root))))
+        if p.cpp is None:
+            raise ValueError(f"project {name!r} has no C++ build")
+        return cls(p)
 
     @property
-    def env(self) -> Path:
-        return self.freecad / ".pixi" / "envs" / "default"
+    def root(self) -> Path:
+        return self.project.root
+
+    freecad = root  # older name, kept for callers that still use it
+
+    @property
+    def build(self) -> Path:
+        return self.project.build
 
     libclang_path: Path = Path("/usr/lib/llvm-21/lib/libclang-21.so.1")
 
@@ -36,7 +58,7 @@ class Toolchain:
 
     @property
     def clangxx(self) -> Path:
-        return self.env / "bin" / "clang++"
+        return self.project.compiler
 
     @property
     def resource_dir(self) -> Path:
@@ -97,34 +119,18 @@ class Toolchain:
         return libv, ccv
 
     def is_project_file(self, path: str) -> bool:
-        """FreeCAD's own code: src/ (minus vendored 3rdParty), its unit tests in tests/ (the
-        loader flags them as test code) and generated files in build/."""
-        path = os.path.normpath(path)
-        src = str(self.freecad / "src") + "/"
-        if path.startswith(src):
-            return not path.startswith(src + "3rdParty/")
-        if path.startswith(str(self.freecad / "tests") + "/"):
-            return "/3rdParty/" not in path
-        return path.startswith(str(self.build) + "/") and "/3rdParty/" not in path
+        return self.project.is_project_file(path)
 
     def skip_tu(self, path: str) -> bool:
-        """Whole TUs that aren't FreeCAD's own code: vendored 3rdParty sources (also when built
-        into build/), Qt resource data (qrc_*) and Qt meta-object code (moc_*, automoc)."""
-        name = path.rsplit("/", 1)[-1]
-        return (
-            "/3rdParty/" in path
-            or name.startswith(("qrc_", "moc_"))
-            or name == "mocs_compilation.cpp"
-        )
+        return self.project.skip_tu(path)
 
     def rel(self, path: str) -> str:
-        """Path relative to the FreeCAD checkout (build files keep their build/... prefix).
+        """Path relative to the checkout, normalised: a moc file that a .cpp includes reaches
+        its header as ``build/.../autogen/include/../../../src/Gui/Action.h``."""
+        return self.project.rel(path)
 
-        Normalised first: a moc file that a .cpp includes reaches its header as
-        ``build/.../autogen/include/../../../src/Gui/Action.h``, which is ``src/Gui/Action.h``."""
-        path = os.path.normpath(path)
-        root = str(self.freecad) + "/"
-        return path[len(root) :] if path.startswith(root) else path
+    def module_of(self, rel: str) -> str:
+        return self.project.module_of(rel)
 
 
 def load_compile_db(tc: Toolchain) -> list[dict]:

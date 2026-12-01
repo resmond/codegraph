@@ -14,21 +14,21 @@ def read_facts(driver: Driver, db: str) -> tuple[list, list, list]:
         classes = [
             ClassFact(r["usr"], r["qname"], r["kind"] or "", bool(r["def"]))
             for r in s.run(
-                "MATCH (c:Class) RETURN c.usr AS usr, c.qname AS qname, "
+                "MATCH (c:Class {project: 'freecad'}) RETURN c.usr AS usr, c.qname AS qname, "
                 "c.kind AS kind, c.def AS def"
             )
         ]
         inherits = [
             InheritsFact(r["sub"], r["busr"] if r["is_class"] else None, r["bname"] or "")
             for r in s.run(
-                "MATCH (c:Class)-[:INHERITS]->(b:Symbol) RETURN c.usr AS sub, "
+                "MATCH (c:Class {project: 'freecad'})-[:INHERITS]->(b:Symbol) RETURN c.usr AS sub, "
                 "b.usr AS busr, b:Class AS is_class, coalesce(b.qname, b.name) AS bname"
             )
         ]
         fields = [
             FieldFact(r["owner"], r["name"], r["type"] or "")
             for r in s.run(
-                "MATCH (c:Class)-[:CONTAINS]->(f:Field) "
+                "MATCH (c:Class {project: 'freecad'})-[:CONTAINS]->(f:Field) "
                 "RETURN c.usr AS owner, f.name AS name, f.type AS type"
             )
         ]
@@ -108,7 +108,8 @@ def write_lift(driver: Driver, db: str, lift: Lift) -> dict[str, int]:
         written["IMPLEMENTED_BY"] = sum(
             tx.run(
                 f"UNWIND $rows AS r MATCH (n:{label} {{type_name: r.name}}) "
-                "MATCH (c:Symbol {usr: r.usr}) CREATE (n)-[x:IMPLEMENTED_BY]->(c) "
+                "MATCH (c:Symbol {project: 'freecad', usr: r.usr}) CREATE "
+                "(n)-[x:IMPLEMENTED_BY]->(c) "
                 "RETURN count(x) AS c",
                 rows=[{"name": n, "usr": u} for (la, n), u in lift.usr_of.items() if la == label],
             ).single()["c"]

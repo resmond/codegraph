@@ -1,6 +1,9 @@
-"""Python ast extractor: FreeCAD's .py files -> one JSONL file of fact records.
+"""Python ast extractor: a project's .py files -> one JSONL file of fact records.
 
-uv run cg-extract-py --out ~/.cache/codegraph/runs/<run>
+uv run cg-extract-py --out ~/.cache/codegraph/runs/<run> [--project freecad|nodegraphqt|...]
+
+Which files, and how a path becomes a module id, come from the project profile
+(codegraph_schema/projects/<name>.toml, [python]).
 """
 
 from __future__ import annotations
@@ -12,24 +15,27 @@ import sys
 from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, JsonlWriter
+from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project, names
 
 
-def _files(freecad: Path) -> list[str]:
+def _files(p: Project) -> list[str]:
+    if not p.python_paths:
+        return []
     out = subprocess.run(
-        ["git", "-C", str(freecad), "ls-files", "src/*.py"],
+        ["git", "-C", str(p.root), "ls-files", *p.python_paths],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    return [f for f in out if not f.startswith("src/3rdParty/")]
+    return [f for f in out if not f.startswith(p.python_exclude)] if p.python_exclude else out
 
 
-def _module_name(rel: str) -> str:
-    return rel.removeprefix("src/").removesuffix(".py").replace("/", ".")
+def _module_name(rel: str, strip_prefix: str = "src/") -> str:
+    return rel.removeprefix(strip_prefix).removesuffix(".py").replace("/", ".")
 
 
-def _extract(w: JsonlWriter, rel: str, tree: ast.Module) -> None:
-    mod = _module_name(rel)
+def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "src/") -> None:
+    mod = _module_name(rel, strip_prefix)
     w.write(
         {
             "t": "pymod",
@@ -115,24 +121,43 @@ def _extract(w: JsonlWriter, rel: str, tree: ast.Module) -> None:
     visit(tree, mod, False)
 
 
+def _rev(root: Path) -> str:
+    out = subprocess.run(
+        ["git", "-C", str(root), "describe", "--tags", "--always"], capture_output=True, text=True
+    )
+    return out.stdout.strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--freecad", default=str(Path.home() / "src/FreeCAD"))
+    ap.add_argument(
+        "--project", default=DEFAULT_PROJECT, help=f"profile name: {', '.join(names())}"
+    )
+    ap.add_argument("--root", "--freecad", dest="root", default=None, help="checkout")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    freecad, out = Path(a.freecad), Path(a.out).expanduser()
-    files = _files(freecad)
+    proj, out = load_project(a.project, a.root), Path(a.out).expanduser()
+    files = _files(proj)
     bad = 0
     with JsonlWriter(out / "python.jsonl") as w:
-        w.write({"t": "run", "tool": "extract-py", "schema": SCHEMA_VERSION, "files": len(files)})
+        w.write(
+            {
+                "t": "run",
+                "tool": "extract-py",
+                "schema": SCHEMA_VERSION,
+                "project": proj.name,
+                "rev": _rev(proj.root),
+                "files": len(files),
+            }
+        )
         for rel in files:
             try:
-                tree = ast.parse((freecad / rel).read_bytes(), filename=rel)
+                tree = ast.parse((proj.root / rel).read_bytes(), filename=rel)
             except (SyntaxError, ValueError) as exc:
                 bad += 1
                 w.write({"t": "pyerror", "file": rel, "error": str(exc)[:200]})
                 continue
-            _extract(w, rel, tree)
+            _extract(w, rel, tree, proj.python_strip_prefix)
     print(f"python: {len(files)} files, {bad} unparsable, {w.count} records -> {w.path}")
     return 0
 

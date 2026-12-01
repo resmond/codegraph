@@ -1,7 +1,11 @@
-"""Load a fact run into codegraph's Neo4j (replaces all fact data; annotations are kept).
+"""Load a fact run into codegraph's Neo4j (replaces that project's facts; other projects,
+annotations and cadcam-kg's documentation are kept).
 
     uv run cg-load --run ~/.cache/codegraph/runs/<run> --dry-run   build + counts, no database
-    uv run cg-load --run ~/.cache/codegraph/runs/<run>             wipe facts, load, verify
+    uv run cg-load --run ~/.cache/codegraph/runs/<run>             replace the project's facts
+
+The project comes from the run's records (runs before schema 0.4 are FreeCAD's); --project
+overrides it. --lift-types, --scan-types and --annotations are FreeCAD's.
 
 Password: $NEO4J_PASSWORD if set, else read over SSH from the server's compose .env
 (NEO4J_AUTH=neo4j/<password>, created by ~/configs/homelab/scripts/deploy-codegraph.sh).
@@ -48,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--auth-env", default=DEFAULT_ENV, help="host:path of the NEO4J_AUTH .env")
     ap.add_argument("--batch", type=int, default=5000)
     ap.add_argument("--dry-run", action="store_true", help="build the graph, print counts only")
+    ap.add_argument("--project", default=None, help="override the run's project")
     ap.add_argument(
         "--lift-types",
         action="store_true",
@@ -79,9 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     steps = [_post_load_step(n) for n in names]
 
     t = time.time()
-    g = build_graph(Path(a.run))
-    rev = g.run["freecad_rev"]
-    print(f"built graph from {g.run['id']} in {time.time() - t:.0f} s (FreeCAD {rev})")
+    g = build_graph(Path(a.run), a.project)
+    project, rev = g.project.name, g.run["rev"]
+    if steps and project != "freecad":
+        ap.error(f"--lift-types/--scan-types/--annotations are FreeCAD's, not {project}'s")
+    print(f"built graph from {g.run['id']} in {time.time() - t:.0f} s ({project} {rev})")
     counts = g.counts()
     for k, v in counts.items():
         print(f"  {k:<22} {v:>9,}")
@@ -100,10 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     user, pw = _password(a.auth_env)
     with GraphDatabase.driver(a.uri, auth=(user, pw)) as driver:
         driver.verify_connectivity()
-        print(f"connected to {a.uri}; replacing fact data (annotations kept)")
+        print(f"connected to {a.uri}; replacing {project}'s facts (other projects kept)")
         load(driver, g, db=a.db, batch=a.batch)
-        got = verify(driver, a.db)
-        print("verify (database):")
+        got = verify(driver, a.db, project)
+        print(f"verify (database, {project}):")
         for k, v in got.items():
             print(f"  {k:<22} {v:>9,}")
         for step in steps:

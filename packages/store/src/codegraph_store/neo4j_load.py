@@ -1,8 +1,12 @@
-"""Write a ``model.Graph`` into Neo4j: wipe facts, create constraints, bulk-create in batches.
+"""Write a ``model.Graph`` into Neo4j: replace one project's facts, bulk-create in batches.
 
-Everything except ``KEEP_LABELS`` (annotations, NeoDash dashboards) is fact data and is
-deleted first (decision §2: facts are regenerable). Constraints come before the data so
-relationship MATCHes use the indexes.
+Schema 0.4 (several projects in one database): every fact node gets ``project`` and
+``uid = "<project>:<key>"``; uniqueness is on ``uid`` (``usr``, ``path``, ``id`` repeat across
+projects: two projects can both have ``c:@S@Polygon`` or ``src/main.cpp``). A load deletes
+only its own project's facts; ``KEEP_LABELS`` (annotations, NeoDash dashboards, cadcam-kg's
+documentation) are never deleted (decision §2: facts are regenerable). Nodes without
+``project`` predate 0.4 and are FreeCAD's (facts and the type lift's nodes): a FreeCAD load
+replaces them. Constraints come before the data so relationship MATCHes use the indexes.
 """
 
 from __future__ import annotations
@@ -16,7 +20,20 @@ from neo4j import Driver
 
 from .model import Graph
 
-CONSTRAINTS = [
+FACT_LABELS = ("Symbol", "File", "Module", "PyModule", "PyClass", "PyFunc", "PyExternal")
+CONSTRAINTS = [(label, "uid") for label in FACT_LABELS] + [("Run", "id")]
+# schema <= 0.3 keyed on these; unique only within one project, so dropped (indexes instead)
+OLD_CONSTRAINTS = [
+    "symbol_usr",
+    "file_path",
+    "module_name",
+    "pymodule_id",
+    "pyclass_id",
+    "pyfunc_id",
+    "pyexternal_id",
+]
+INDEXES = [
+    *[(label, "project") for label in FACT_LABELS],
     ("Symbol", "usr"),
     ("File", "path"),
     ("Module", "name"),
@@ -24,9 +41,7 @@ CONSTRAINTS = [
     ("PyClass", "id"),
     ("PyFunc", "id"),
     ("PyExternal", "id"),
-    ("Run", "id"),
-]
-INDEXES = [
+    ("Run", "project"),
     ("Symbol", "name"),
     ("Symbol", "qname"),
     ("Symbol", "kind"),
@@ -35,21 +50,21 @@ INDEXES = [
     ("PyClass", "name"),
 ]
 
-# rel key in Graph.rels -> (Cypher type, source match, target match)
+# rel key in Graph.rels -> (Cypher type, source match, target match); r.a / r.b are uids
 REL_SPECS = {
-    "MODULE_CONTAINS": ("CONTAINS", "(a:Module {name: r.a})", "(b:File {path: r.b})"),
-    "DECLARED_IN": ("DECLARED_IN", "(a:Symbol {usr: r.a})", "(b:File {path: r.b})"),
-    "CONTAINS_SYM": ("CONTAINS", "(a:Symbol {usr: r.a})", "(b:Symbol {usr: r.b})"),
-    "CALLS": ("CALLS", "(a:Symbol {usr: r.a})", "(b:Symbol {usr: r.b})"),
-    "USES_TYPE": ("USES_TYPE", "(a:Symbol {usr: r.a})", "(b:Symbol {usr: r.b})"),
-    "INHERITS": ("INHERITS", "(a:Symbol {usr: r.a})", "(b:Symbol {usr: r.b})"),
-    "OVERRIDES": ("OVERRIDES", "(a:Symbol {usr: r.a})", "(b:Symbol {usr: r.b})"),
-    "INCLUDES": ("INCLUDES", "(a:File {path: r.a})", "(b:File {path: r.b})"),
-    "CO_CHANGED": ("CO_CHANGED", "(a:File {path: r.a})", "(b:File {path: r.b})"),
-    "PY_DECLARED_IN": ("DECLARED_IN", "(a:PyModule {id: r.a})", "(b:File {path: r.b})"),
+    "MODULE_CONTAINS": ("CONTAINS", "(a:Module {uid: r.a})", "(b:File {uid: r.b})"),
+    "DECLARED_IN": ("DECLARED_IN", "(a:Symbol {uid: r.a})", "(b:File {uid: r.b})"),
+    "CONTAINS_SYM": ("CONTAINS", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "CALLS": ("CALLS", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "USES_TYPE": ("USES_TYPE", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "INHERITS": ("INHERITS", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "OVERRIDES": ("OVERRIDES", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "INCLUDES": ("INCLUDES", "(a:File {uid: r.a})", "(b:File {uid: r.b})"),
+    "CO_CHANGED": ("CO_CHANGED", "(a:File {uid: r.a})", "(b:File {uid: r.b})"),
+    "PY_DECLARED_IN": ("DECLARED_IN", "(a:PyModule {uid: r.a})", "(b:File {uid: r.b})"),
     # {la}/{lb}: the endpoint labels the model put on each row (Python ids span labels)
-    "PY_CONTAINS": ("CONTAINS", "(a:{la} {{id: r.a}})", "(b:{lb} {{id: r.b}})"),
-    "IMPORTS": ("IMPORTS", "(a:{la} {{id: r.a}})", "(b:{lb} {{id: r.b}})"),
+    "PY_CONTAINS": ("CONTAINS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    "IMPORTS": ("IMPORTS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
 }
 REL_PROPS = {
     "CALLS": ["n", "sites"],
@@ -80,18 +95,23 @@ def _write(driver: Driver, db: str, query: str, rows: list, size: int) -> int:
 KEEP_LABELS = ("Annotation", "_Neodash_Dashboard", "KgDoc")
 
 
-def wipe_facts(driver: Driver, db: str, log: Log) -> None:
+def wipe_facts(driver: Driver, db: str, log: Log, project: str = "freecad") -> None:
+    """Delete one project's fact nodes (and, for FreeCAD, nodes from before schema 0.4)."""
     t = time.time()
     keep = " OR ".join(f"n:{label}" for label in KEEP_LABELS)
+    legacy = " OR n.project IS NULL" if project == "freecad" else ""
     with driver.session(database=db) as s:
         s.run(
-            f"MATCH (n) WHERE NOT ({keep}) "
-            "CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS"
+            f"MATCH (n) WHERE NOT ({keep}) AND (n.project = $p{legacy}) "
+            "CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS",
+            p=project,
         ).consume()
-    log(f"wiped fact nodes ({time.time() - t:.0f} s)")
+    log(f"deleted {project} fact nodes ({time.time() - t:.0f} s)")
 
 
 def ensure_schema(driver: Driver, db: str) -> None:
+    for name in OLD_CONSTRAINTS:
+        driver.execute_query(f"DROP CONSTRAINT {name} IF EXISTS", database_=db)
     for label, prop in CONSTRAINTS:
         driver.execute_query(
             f"CREATE CONSTRAINT {label.lower()}_{prop} IF NOT EXISTS "
@@ -108,8 +128,15 @@ def ensure_schema(driver: Driver, db: str) -> None:
 
 def load(driver: Driver, g: Graph, db: str = "neo4j", batch: int = 5000, log: Log = print) -> dict:
     t0 = time.time()
-    wipe_facts(driver, db, log)
-    ensure_schema(driver, db)
+    p = g.project.name
+    ensure_schema(driver, db)  # first: the delete and the matches below use these indexes
+    wipe_facts(driver, db, log, p)
+
+    def tag(rows: Iterable[dict], key: str) -> list[dict]:
+        return [r | {"project": p, "uid": f"{p}:{r[key]}"} for r in rows]
+
+    def uids(rows: list[dict]) -> list[dict]:
+        return [r | {"a": f"{p}:{r['a']}", "b": f"{p}:{r['b']}"} for r in rows]
 
     def step(name: str, query: str, rows: list) -> None:
         t = time.time()
@@ -117,25 +144,30 @@ def load(driver: Driver, g: Graph, db: str = "neo4j", batch: int = 5000, log: Lo
         log(f"{name:<22} {n:>9,}  {time.time() - t:6.1f} s")
 
     modules = sorted({f["module"] for f in g.files.values() if not f["external"]})
-    step("Module", "UNWIND $rows AS r CREATE (:Module {name: r})", modules)
-    step("File", "UNWIND $rows AS r CREATE (n:File) SET n = r", list(g.files.values()))
+    step(
+        "Module",
+        "UNWIND $rows AS r CREATE (n:Module) SET n = r",
+        tag(({"name": m} for m in modules), "name"),
+    )
+    step("File", "UNWIND $rows AS r CREATE (n:File) SET n = r", tag(g.files.values(), "path"))
 
     by_label: dict[str, list[dict]] = defaultdict(list)
     for s in g.symbols.values():
         props = {k: v for k, v in s.items() if k != "label"}
         by_label[s["label"]].append(props)
     for label, rows in sorted(by_label.items()):
-        step(f"Symbol:{label}", f"UNWIND $rows AS r CREATE (n:Symbol:{label}) SET n = r", rows)
+        q = f"UNWIND $rows AS r CREATE (n:Symbol:{label}) SET n = r"
+        step(f"Symbol:{label}", q, tag(rows, "usr"))
     step(
         "Symbol:External",
         "UNWIND $rows AS r CREATE (n:Symbol:External) SET n = r, n.external = true",
-        list(g.externals.values()),
+        tag(g.externals.values(), "usr"),
     )
     for label, nodes in g.py.items():
-        step(label, f"UNWIND $rows AS r CREATE (n:{label}) SET n = r", list(nodes.values()))
+        step(label, f"UNWIND $rows AS r CREATE (n:{label}) SET n = r", tag(nodes.values(), "id"))
 
     for key, (rtype, a, b) in REL_SPECS.items():
-        rows = g.rels.get(key, [])
+        rows = uids(g.rels.get(key, []))
         props = REL_PROPS.get(key, [])
         sets = " SET " + ", ".join(f"x.{p} = r.{p}" for p in props) if props else ""
         groups: dict[tuple, list] = defaultdict(list)
@@ -148,21 +180,28 @@ def load(driver: Driver, g: Graph, db: str = "neo4j", batch: int = 5000, log: Lo
 
     run = g.run | {"loaded": datetime.now(UTC).isoformat(timespec="seconds")}
     run |= {f"n_{k.replace(' ', '_').replace(':', '_')}": v for k, v in g.counts().items()}
+    driver.execute_query("MATCH (n:Run {id: $id}) DETACH DELETE n", id=run["id"], database_=db)
     driver.execute_query("CREATE (n:Run) SET n = $run", run=run, database_=db)
     total = time.time() - t0
     log(f"loaded in {total / 60:.1f} min")
     return run
 
 
-def verify(driver: Driver, db: str = "neo4j") -> dict[str, int]:
-    """Node counts per label and relationship counts per type, from the database."""
+def verify(driver: Driver, db: str = "neo4j", project: str | None = None) -> dict[str, int]:
+    """Node counts per label and relationship counts per type, from the database (one
+    project's, when given)."""
     out: dict[str, int] = {}
+    where = "WHERE n.project = $p " if project else ""
     recs, _, _ = driver.execute_query(
-        "MATCH (n) UNWIND labels(n) AS l RETURN l, count(*) AS c ORDER BY l", database_=db
+        f"MATCH (n) {where}UNWIND labels(n) AS l RETURN l, count(*) AS c ORDER BY l",
+        p=project,
+        database_=db,
     )
     out |= {r["l"]: r["c"] for r in recs}
     recs, _, _ = driver.execute_query(
-        "MATCH ()-[x]->() RETURN type(x) AS t, count(*) AS c ORDER BY t", database_=db
+        "MATCH (n)-[x]->() " + where + "RETURN type(x) AS t, count(*) AS c ORDER BY t",
+        p=project,
+        database_=db,
     )
     out |= {f"rel {r['t']}": r["c"] for r in recs}
     return out

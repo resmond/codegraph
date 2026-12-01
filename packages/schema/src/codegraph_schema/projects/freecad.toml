@@ -1,0 +1,25 @@
+# FreeCAD: the original project; these values reproduce codegraph's behaviour before profiles.
+name = "freecad"
+root = "~/src/FreeCAD"
+module_rule = "freecad"            # src/Mod/Part -> Mod/Part, src/App -> App (schema.module_of)
+
+[cpp]
+build = "build/release"            # compile_commands.json here
+compiler = ".pixi/envs/default/bin/clang++"   # relative to root; must match libclang 21
+project_dirs = ["src", "tests"]    # plus the build dir (generated files)
+exclude = ["/3rdParty/"]           # vendored code inside them
+skip_tu = ["/3rdParty/"]           # whole translation units not parsed
+skip_tu_names = ["qrc_", "moc_", "mocs_compilation.cpp"]
+
+[python]
+paths = ["src/*.py"]               # git pathspecs
+exclude = ["src/3rdParty/"]
+strip_prefix = "src/"              # src/Mod/Part/Init.py -> Mod.Part.Init
+
+[git]
+paths = ["src"]
+suffixes = [".cpp", ".cxx", ".h", ".hpp", ".py", ".pyi", ".ui", ".xml"]
+
+[sync]
+policy = "follow"                  # fast-forward the branch when the checkout is clean
+branch = "main"

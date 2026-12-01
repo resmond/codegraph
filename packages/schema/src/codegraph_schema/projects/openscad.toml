@@ -1,0 +1,24 @@
+# OpenSCAD: C++17, built with system clang-21 (matches libclang 21); see homelab
+# hosts/nuc/dev-sources.md for the configure/build commands.
+name = "openscad"
+root = "~/src/openscad"
+module_rule = "depth:2"            # src/core/X.cc -> src/core; src/openscad.cc -> src
+
+[cpp]
+build = "build/release"
+compiler = "/usr/bin/clang++-21"
+project_dirs = ["src"]
+exclude = ["/submodules/"]
+skip_tu = ["/submodules/"]         # manifold, Clipper2, ...: calls into them become externals
+skip_tu_names = ["qrc_", "moc_", "mocs_compilation.cpp"]
+
+[python]
+paths = []                         # no Python in OpenSCAD's own code worth indexing
+
+[git]
+paths = ["src"]
+suffixes = [".cc", ".cpp", ".c", ".h", ".hpp", ".y", ".l", ".ui"]
+
+[sync]
+policy = "follow"
+branch = "master"

@@ -31,7 +31,7 @@ HEADER_SUFFIXES = (".h", ".hh", ".hpp", ".hxx")
 _MACRO_LINE = re.compile(r"^\s*[A-Z][A-Z0-9_]*\s*(\(|;|$)")
 _MARKED = re.compile(r"\b(override|final)\b")
 EVIDENCE = (
-    "MATCH (f:Function {usr: $key})-[:OVERRIDES]->(b) "
+    "MATCH (f:Function {project: 'freecad', usr: $key})-[:OVERRIDES]->(b) "
     "RETURN f.qname AS method, f.locs AS declared_at, b.qname AS overrides, b.file AS base_file"
 )
 

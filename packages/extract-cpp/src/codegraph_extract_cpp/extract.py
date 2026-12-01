@@ -1,4 +1,4 @@
-"""Walk one translation unit and emit fact records for FreeCAD's own code.
+"""Walk one translation unit and emit fact records for the project's own code.
 
 Only cursors located in project files are walked (Boost, Qt, OpenCASCADE and the standard
 library are skipped; calls into them are still recorded as edges to their USRs). Headers that
@@ -13,7 +13,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import clang.cindex as ci
-from codegraph_schema import JsonlWriter, module_of
+from codegraph_schema import JsonlWriter
 
 from .toolchain import Toolchain
 
@@ -154,7 +154,7 @@ class TuExtractor:
                 {
                     "t": "tu",
                     "file": self.tc.rel(main),
-                    "module": module_of(self.tc.rel(main)),
+                    "module": self.tc.module_of(self.tc.rel(main)),
                     "parse_s": round(parse_s, 2),
                     "walk_s": round(walk_s, 2),
                     "errors": len(diags),

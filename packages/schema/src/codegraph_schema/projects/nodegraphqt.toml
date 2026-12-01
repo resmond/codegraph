@@ -1,0 +1,16 @@
+# NodeGraphQt: pure Python; pinned to the release qt-graphkit runs (decision 2026-12-01).
+name = "nodegraphqt"
+root = "~/src/NodeGraphQt"
+module_rule = "depth:2"            # NodeGraphQt/base/node.py -> NodeGraphQt/base
+
+[python]
+paths = ["NodeGraphQt/*.py"]
+strip_prefix = ""                  # NodeGraphQt/base/node.py -> NodeGraphQt.base.node
+
+[git]
+paths = ["NodeGraphQt"]
+suffixes = [".py"]
+
+[sync]
+policy = "pin"                     # check out this tag; move it when qt-graphkit moves
+ref = "v0.6.44"

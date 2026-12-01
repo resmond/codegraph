@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, dumps
+from codegraph_schema.projects import DEFAULT_PROJECT, names
 
 from .toolchain import Toolchain, load_compile_db
 
@@ -33,12 +34,12 @@ def _out_name(tc: Toolchain, file: str) -> str:
     return f"{rel.replace('/', '__')}.{h}.jsonl"
 
 
-def _init_worker(freecad: str, build: str) -> None:
+def _init_worker(project: str, root: str, build: str) -> None:
     import clang.cindex as ci
 
     from .extract import TuExtractor
 
-    tc = Toolchain(Path(freecad), Path(build))
+    tc = Toolchain.for_project(project, root, build)
     ci.Config.set_library_file(str(tc.libclang))
     _W["tc"] = tc
     _W["ex"] = TuExtractor(tc, ci.Index.create(), tc.base_args())
@@ -64,8 +65,13 @@ def _work(job: tuple[dict, str]) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("--freecad", default=str(Path.home() / "src/FreeCAD"))
-    ap.add_argument("--build", default=None, help="default: <freecad>/build/release")
+    ap.add_argument(
+        "--project", default=DEFAULT_PROJECT, help=f"profile name: {', '.join(names())}"
+    )
+    ap.add_argument(
+        "--root", "--freecad", dest="root", default=None, help="checkout (default: the profile's)"
+    )
+    ap.add_argument("--build", default=None, help="default: the profile's, under the checkout")
     ap.add_argument("--out", required=True)
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int, default=0, help="only the first N TUs (testing)")
@@ -73,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--maxtasks", type=int, default=40, help="TUs per worker before restart")
     a = ap.parse_args(argv)
 
-    tc = Toolchain(Path(a.freecad), Path(a.build or Path(a.freecad) / "build/release"))
+    tc = Toolchain.for_project(a.project, a.root, a.build)
     out = Path(a.out).expanduser()
     tus_dir = out / "tus"
     tus_dir.mkdir(parents=True, exist_ok=True)
@@ -92,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
 
     libv, ccv = tc.check_versions()  # refuses to run on a libclang/compiler mismatch
     rev = subprocess.run(
-        ["git", "-C", str(tc.freecad), "describe", "--tags", "--always"],
+        ["git", "-C", str(tc.root), "describe", "--tags", "--always"],
         capture_output=True,
         text=True,
     ).stdout.strip()
@@ -100,13 +106,15 @@ def main(argv: list[str] | None = None) -> int:
         "t": "run",
         "tool": "extract-cpp",
         "schema": SCHEMA_VERSION,
-        "freecad_rev": rev,
+        "project": tc.project.name,
+        "rev": rev,
+        **({"freecad_rev": rev} if tc.project.name == "freecad" else {}),
         "compiler": tc.version(),
         "libclang": f"{tc.libclang} ({libv})",
         "started": datetime.now(UTC).isoformat(timespec="seconds"),
         "tus_total": len(jobs),
         "tus_todo": len(todo),
-        "tus_skipped_not_freecad": skipped,
+        "tus_skipped_not_project": skipped,
         "workers": a.workers,
     }
     with (out / "runs.jsonl").open("a") as fh:
@@ -116,14 +124,14 @@ def main(argv: list[str] | None = None) -> int:
     fails = (out / "failures.jsonl").open("a", buffering=1)
     log.write(
         f"# {run_rec['started']} start: {len(todo)} of {len(jobs)} TUs to do, "
-        f"{a.workers} workers, FreeCAD {rev}\n"
+        f"{a.workers} workers, {tc.project.name} {rev}\n"
     )
     t0, done, failed = time.time(), 0, 0
     ctx = mp.get_context("spawn")
     with ctx.Pool(
         a.workers,
         initializer=_init_worker,
-        initargs=(str(tc.freecad), str(tc.build)),
+        initargs=(tc.project.name, str(tc.root), str(tc.build)),
         maxtasksperchild=a.maxtasks,
     ) as pool:
         for res in pool.imap_unordered(_work, todo, chunksize=1):

@@ -16,19 +16,32 @@ from itertools import combinations
 from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, JsonlWriter
+from codegraph_schema.projects import DEFAULT_PROJECT, load_project, names
 
 CODE_SUFFIXES = (".cpp", ".cxx", ".h", ".hpp", ".py", ".pyi", ".ui", ".xml")
 
 
+def _rev(root: Path) -> str:
+    out = subprocess.run(
+        ["git", "-C", str(root), "describe", "--tags", "--always"], capture_output=True, text=True
+    )
+    return out.stdout.strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--freecad", default=str(Path.home() / "src/FreeCAD"))
+    ap.add_argument(
+        "--project", default=DEFAULT_PROJECT, help=f"profile name: {', '.join(names())}"
+    )
+    ap.add_argument("--root", "--freecad", dest="root", default=None, help="checkout")
     ap.add_argument("--out", required=True)
     ap.add_argument("--since", default="", help="e.g. 2015-01-01 (default: all history)")
     ap.add_argument("--max-files", type=int, default=30)
     ap.add_argument("--min-pair", type=int, default=3)
     a = ap.parse_args(argv)
-    freecad, out = Path(a.freecad), Path(a.out).expanduser()
+    proj, out = load_project(a.project, a.root), Path(a.out).expanduser()
+    freecad = proj.root
+    suffixes = proj.git_suffixes or CODE_SUFFIXES
 
     cmd = [
         "git",
@@ -40,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         "--no-renames",
         "--format=@@%H\t%at\t%aN",
         "--",
-        "src",
+        *(proj.git_paths or ["src"]),
     ]
     if a.since:
         cmd.insert(4, f"--since={a.since}")
@@ -78,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             n_commits += 1
         elif line:
             parts = line.split("\t")
-            if len(parts) == 3 and parts[2].endswith(CODE_SUFFIXES):
+            if len(parts) == 3 and parts[2].endswith(suffixes):
                 ad, de, path = parts
                 files.append(path)
                 added[path] += int(ad) if ad.isdigit() else 0
@@ -93,6 +106,8 @@ def main(argv: list[str] | None = None) -> int:
                 "t": "run",
                 "tool": "extract-git",
                 "schema": SCHEMA_VERSION,
+                "project": proj.name,
+                "rev": _rev(proj.root),
                 "commits": n_commits,
                 "since": a.since or "all",
             }

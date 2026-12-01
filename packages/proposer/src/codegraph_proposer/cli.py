@@ -30,7 +30,7 @@ from neo4j import READ_ACCESS, GraphDatabase
 from .missing_override import KIND, Candidate, judge
 
 QUERY = """
-MATCH (f:Function)-[:OVERRIDES]->(b:Symbol)
+MATCH (f:Function {project: 'freecad'})-[:OVERRIDES]->(b:Symbol)
 WHERE f.file STARTS WITH $prefix OR any(l IN coalesce(f.locs, []) WHERE l STARTS WITH $prefix)
 WITH f, collect(b)[0] AS b
 RETURN f.usr AS usr, f.qname AS qname, f.kind AS kind, f.file AS file, f.line AS line,

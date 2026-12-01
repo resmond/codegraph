@@ -10,7 +10,8 @@ A refactor proposal is one YAML file, ``annotations/proposals/<id>.yaml``:
     anchor: {file: src/Mod/Surface/App/FeatureCut.h, line: 41, snippet_sha: 9f86d081}
     rationale: ...
     change: {tool: clang-tidy, check: modernize-use-override, file: ..., line: ...}
-    evidence_query: MATCH (f:Function {usr: $key})-[:OVERRIDES]->(b) RETURN ...
+    evidence_query: MATCH (f:Function {project: 'freecad', usr: $key})-[:OVERRIDES]->(b) ...
+    project: freecad                      # optional (schema 0.4); keys are unique per project
     status: proposed                      # proposed | under-review | accepted | rejected |
     reviewer: null                        # applied | merged-upstream
     review_note: null
