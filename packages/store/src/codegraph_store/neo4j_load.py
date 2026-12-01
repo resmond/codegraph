@@ -3,10 +3,11 @@
 Schema 0.4 (several projects in one database): every fact node gets ``project`` and
 ``uid = "<project>:<key>"``; uniqueness is on ``uid`` (``usr``, ``path``, ``id`` repeat across
 projects: two projects can both have ``c:@S@Polygon`` or ``src/main.cpp``). A load deletes
-only its own project's facts; ``KEEP_LABELS`` (annotations, NeoDash dashboards, cadcam-kg's
-documentation) are never deleted (decision §2: facts are regenerable). Nodes without
-``project`` predate 0.4 and are FreeCAD's (facts and the type lift's nodes): a FreeCAD load
-replaces them. Constraints come before the data so relationship MATCHes use the indexes.
+only nodes carrying its own project (``n.project``), and never annotations (decision §2: facts
+are regenerable, human annotations are not). Anything else in the database - nodes without a
+codegraph project, such as other tools' data or saved dashboards - is never touched. The type
+lift replaces its own nodes itself. Constraints come before the data so relationship MATCHes
+use the indexes.
 """
 
 from __future__ import annotations
@@ -89,20 +90,18 @@ def _write(driver: Driver, db: str, query: str, rows: list, size: int) -> int:
     return n
 
 
-# Labels a reload never deletes: human annotations (decision §2), NeoDash's saved
-# dashboards (the JSON exports in dashboards/ are the copy of record), and cadcam-kg's
-# documentation layer (every Kg* node also carries :KgDoc; reloaded by `make load` there).
-KEEP_LABELS = ("Annotation", "_Neodash_Dashboard", "KgDoc")
+# Codegraph's own labels a reload never deletes, although they carry a project: human
+# annotations (decision §2). Nodes without a codegraph project are outside the wipe altogether.
+KEEP_LABELS = ("Annotation",)
 
 
 def wipe_facts(driver: Driver, db: str, log: Log, project: str = "freecad") -> None:
-    """Delete one project's fact nodes (and, for FreeCAD, nodes from before schema 0.4)."""
+    """Delete one project's fact nodes: those with ``project = <project>``, except annotations."""
     t = time.time()
     keep = " OR ".join(f"n:{label}" for label in KEEP_LABELS)
-    legacy = " OR n.project IS NULL" if project == "freecad" else ""
     with driver.session(database=db) as s:
         s.run(
-            f"MATCH (n) WHERE NOT ({keep}) AND (n.project = $p{legacy}) "
+            f"MATCH (n) WHERE n.project = $p AND NOT ({keep}) "
             "CALL (n) { DETACH DELETE n } IN TRANSACTIONS OF 10000 ROWS",
             p=project,
         ).consume()
