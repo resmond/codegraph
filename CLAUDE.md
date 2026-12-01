@@ -45,6 +45,8 @@ Schemas (LinkML, checked against the code by tests): facts `packages/schema/link
 FreeCAD types `packages/freecad-types/linkml/freecad_types.yaml` (narrative: `docs/freecad-type-system.md`;
 first proposer pilot: `docs/refactor-pilot-surface.md`). When the graph model changes, change the schema
 in the same commit.
+Upstream pull requests from reviewed proposals: one dossier each, from `docs/dossier-template.md`
+(only accepted proposals whose branch was built and tested).
 Project checkouts, build recipes and what is parsed: `docs/projects.md`; running the pipeline
 elsewhere (needs, one writer at a time, planned `pipeline` entry point): `docs/running-the-pipeline.md`.
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with
