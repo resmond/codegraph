@@ -34,7 +34,7 @@ is duplicated. `--dry-run` walks every command without running it.
 | Command | Does |
 |---|---|
 | `pipeline.sh status` | every project checkout (branch, head, clean, ahead/behind), revisions loaded from this machine, last runs, Neo4j connection (`cg-config`), running units, disk |
-| `pipeline.sh setup` | one-time: configures OpenSCAD's build directory (the configure line in [projects.md](projects.md)); FreeCAD's build configures itself |
+| `pipeline.sh setup` | one-time: configures each build directory that is not configured yet: FreeCAD `pixi run configure-release` (also initializes its submodules; `build-release` only builds), OpenSCAD the configure line in [projects.md](projects.md) |
 | `pipeline.sh sync [project...]` | fast-forwards this repository (clean, on its branch; then `uv sync`), then the project checkouts by their sync policy |
 | `pipeline.sh refresh full` | the same, then build, extract, load and post-run hooks for all projects |
 | `pipeline.sh refresh <project...> --stage S` | from stage S on: `sync`, `build` (default), `extract` (re-parses even a revision that is already loaded), `load` (reloads the newest extracted run of the checked-out revision, no re-parse), `hooks` (post-run hooks only) |
