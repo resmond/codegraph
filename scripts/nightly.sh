@@ -223,5 +223,5 @@ else
 fi
 
 failed=$(for k in "${!RC[@]}"; do [[ ${RC[$k]} != 0 && ${RC[$k]} != skip && ${RC[$k]} != 3 ]] && echo "$k"; done | sort | tr '\n' ' ')
-log "night run done; ${failed:+failed: $failed}${failed:-all steps ok or skipped}"
+if [[ -n "$failed" ]]; then log "night run done; failed: ${failed% }"; else log "night run done; all steps ok or skipped"; fi
 [[ -z "$failed" ]]
