@@ -77,8 +77,48 @@ These items extend 1-4:
    parameter set, or Cypher while a job is being written) with a row limit and a timeout. It
    returns the target uids and a count, so the app can preview targets before a job is saved.
 
-Programme context for these items (decisions d4-d6) is kept outside this repository.
+9. **Escalation instead of tool calls in sweeps.** The model is given no tools during a sweep.
+   Instead, the output schema may carry an optional `needs` list, for example
+   `{kind: callers, node: <uid>, why: ...}`. After the pass, the runner fulfils these requests in
+   code and re-runs only those targets with a larger context pack, at most once. Both passes are
+   recorded.
+10. **Cache-aware prompts.** Each prompt is built so that the parts that change least come first:
+    instructions and output schema, then context shared by a group of targets, then the
+    target's own part. Targets that share context run one after another, for example all
+    methods of one class. The inference server reuses the longest identical prompt prefix, so
+    this ordering cuts the prompt reading that dominates a sweep's time.
+11. **Sinks as load steps.** The run directory's records are the results collection and the
+    primary record. Writing to files, Neo4j or other stores is a separate, idempotent load step
+    that reads the run directory. The runner itself stays read-only to Neo4j and never writes to
+    a store from inside the loop.
+12. **Traversal plans and context policies.** Two new reusable part kinds, beside named queries
+    and context templates.
+    - A **traversal plan** says how a job walks the graph from its targets: the edge, the
+      direction, the order (topological on an acyclic graph) and the passes (for example, up
+      then down an inheritance graph).
+    - A **context policy** says what each step sees:
+      - pinned parts, which are always included;
+      - a window graded by distance along the walk. Each distance gives a form: full source,
+        an earlier step's result, or the name only;
+      - a token budget, as a backstop.
+
+    Each step may use earlier steps' results. Its provenance names them by hash, so redoing one
+    result shows which later ones are stale. Distance is shortest-path distance, with each node
+    included once (multiple inheritance). Graphs with cycles need visited sets and depth limits.
+13. **Plan preview (a dry run of the whole job).** For a job definition and its targets, without
+    calling the model, report:
+    - the step order;
+    - each step's context pack size, counted with the server's tokenizer where one is
+      reachable;
+    - how much of each prompt can come from the server's cache;
+    - the expected time, from given rates for prompt reading and token generation.
+
+    The app shows this while a job is being built, and uses it to compare choices such as the
+    cut-off distance. Item 2's pack preview is the per-target part of this.
+
+Programme context for these items (decisions d4-d6, and the job builder that uses items 12-13)
+is kept outside this repository.
 
 ## Done when
-Items 1-8 exist with tests (recorded model answers, no live model), and the plan's section 4
+Items 1-13 exist with tests (recorded model answers, no live model), and the plan's section 4
 names the app as a caller.
