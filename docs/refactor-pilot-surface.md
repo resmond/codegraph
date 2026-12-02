@@ -90,8 +90,9 @@ catch this; only the build did. Two consequences:
   `scripts/build-worktree.sh <worktree> --tests <Module>`). The macro and the warning flag are
   not facts the graph holds, so this kind of error stays a build-time check, not a graph query.
 
-Result with the macro switch applied (branch commit `033bbcf913`): *pending - build and tests
-running.*
+Result with the macro switch applied (branch commit `033bbcf913`, against FreeCAD `b2f7b0e94b`):
+**full build passes** (59 min, no `-Winconsistent-missing-override` left); Material's tests pass
+on the proposal branch and on the unchanged tree alike - C++ 37 passed, Python 16 OK on both.
 
 ## Next options
 
