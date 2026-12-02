@@ -5,7 +5,7 @@
 #   scripts/pipeline.sh status                     project checkouts (branch, head, clean,
 #                                                  ahead/behind), loaded revisions, last runs,
 #                                                  Neo4j connection, running units, disk
-#   scripts/pipeline.sh setup [--dry-run]          one-time: configure OpenSCAD's build dir
+#   scripts/pipeline.sh setup [--dry-run]          one-time: configure FreeCAD + OpenSCAD build dirs
 #   scripts/pipeline.sh sync [project...] [--dry-run]
 #                                                  fast-forward this repository (clean, on its
 #                                                  branch), then sync the project checkouts
@@ -87,17 +87,28 @@ status() {
 }
 
 # --------------------------------------------------------------------------------------- setup
-setup() {  # the configure line from docs/projects.md (OpenSCAD); FreeCAD's build configures itself
-  local dir; dir=$(prof openscad root)
-  local bld="$dir/build/release"
-  [[ -d $dir/.git ]] || { echo "OpenSCAD: no checkout at $dir"; return 1; }
-  if [[ -f $bld/build.ninja ]]; then echo "OpenSCAD: $bld is configured"; return 0; fi
-  local cfg=(cmake -S "$dir" -B "$bld" -G Ninja -DCMAKE_BUILD_TYPE=Release
-    -DCMAKE_C_COMPILER=clang-21 -DCMAKE_CXX_COMPILER=clang++-21
-    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DEXPERIMENTAL=ON -DENABLE_TESTS=OFF)
-  echo "OpenSCAD: ${cfg[*]}"
-  (( DRY )) && { echo "dry run: not configured"; return 0; }
-  "${cfg[@]}" && echo "OpenSCAD configured; the next build step builds it."
+setup() {  # one-time configure of each build directory (docs/projects.md); the build steps
+           # (pixi build-release, ninja) only build an already configured directory
+  local p dir rc=0 cfg
+  for p in $PROJECTS; do
+    dir=$(prof "$p" root)
+    case $p in
+      freecad)   # configure-release also initializes the submodules (pixi task "initialize")
+        cfg=(pixi run configure-release) ;;
+      openscad)
+        cfg=(cmake -S "$dir" -B "$dir/build/release" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=clang-21 -DCMAKE_CXX_COMPILER=clang++-21
+          -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DEXPERIMENTAL=ON -DENABLE_TESTS=OFF) ;;
+      *) echo "$p: nothing to configure"; continue ;;
+    esac
+    [[ -d $dir/.git ]] || { echo "$p: no checkout at $dir"; rc=1; continue; }
+    if [[ -f $dir/build/release/build.ninja ]]; then echo "$p: $dir/build/release is configured"; continue; fi
+    echo "$p: (in $dir) ${cfg[*]}"
+    (( DRY )) && { echo "  dry run: not configured"; continue; }
+    if (cd "$dir" && "${cfg[@]}"); then echo "$p: configured; the next build step builds it."
+    else echo "$p: configure FAILED"; rc=1; fi
+  done
+  return $rc
 }
 
 # ---------------------------------------------------------------------------------------- sync
