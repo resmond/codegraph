@@ -18,7 +18,7 @@ description: Read and report the result of codegraph's night run (scripts/nightl
    baseline.
 4. **Queue:** `queue.log`, `queue-<n>.log` per task, `queue.failed` (re-queue from it with
    `scripts/nightly.sh queue "<cmd>"`). For a worktree build, the result folder named in its log.
-5. **Baseline:** the `baseline-<date>/summary.txt` and `steps.log`: ctest pass/fail counts,
+5. **Baseline:** the `baseline-<date>-<FreeCAD rev>/summary.txt` and `steps.log`: ctest pass/fail counts,
    include-cleaner rc and TU count, Python tests result. Compare with the previous night's.
 6. **Expectations:** if the user or an open item said what this run should show (a fix to
    confirm, a new hook), check each explicitly and say met / not met / not exercised.

@@ -4,11 +4,12 @@
 #   1. build build/release (pixi build-release) and run all C++ tests (ctest, JUnit XML)
 #   2. in parallel: clang-include-cleaner report over src/ (no edits) and the Python tests
 #      (FreeCADCmd -t 0, 2 h limit, offscreen, throwaway FREECAD_USER_HOME)
-# Results: ~/.cache/codegraph/baseline-<date>/ (summary.txt first). Nothing in FreeCAD's source
-# is edited. Usage: scripts/unattended-baseline.sh      Stop: systemctl --user stop codegraph-baseline
+# Results: ~/.cache/codegraph/baseline-<date>-<FreeCAD rev>/ (summary.txt first); a second run on
+# the same day and revision resumes the include report there. Nothing in FreeCAD's source is edited. Usage: scripts/unattended-baseline.sh      Stop: systemctl --user stop codegraph-baseline
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$HOME/.cache/codegraph/baseline-$(date +%F)"
+FC="$HOME/src/FreeCAD"
+OUT="$HOME/.cache/codegraph/baseline-$(date +%F)-$(git -C "$FC" rev-parse --short=10 HEAD)"
 if [[ "${1:-}" != --run ]]; then
   mkdir -p "$OUT"
   systemd-run --user --unit=codegraph-baseline --collect -p Nice=10 -p MemoryHigh=16G \
@@ -17,7 +18,6 @@ if [[ "${1:-}" != --run ]]; then
   echo "started codegraph-baseline -> $OUT (summary.txt, steps.log)"; exit 0
 fi
 set +e
-FC="$HOME/src/FreeCAD"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the login PATH
 cd "$FC"
 log() { echo "$(date '+%F %T') $*" | tee -a "$OUT/steps.log" >> "$OUT/summary.txt"; }
@@ -49,13 +49,18 @@ log "include-cleaner report + Python tests start (parallel)"
   echo "pytests rc=$?" >> "$OUT/pytests.log" ) &
 wait
 log "include-cleaner: $(tail -2 "$OUT/include-cleaner.log" | tr '\n' ' ')"
-python3 -I - "$OUT/include-cleaner.jsonl" >> "$OUT/summary.txt" <<'PY'
+python3 -I - "$OUT/include-cleaner.jsonl" "$FC" >> "$OUT/summary.txt" <<'PY'
 import json, sys, collections
 rows = [json.loads(l) for l in open(sys.argv[1])]
 mod = collections.defaultdict(lambda: [0, 0, 0, 0])
 for r in rows:
-    parts = r["file"].split("/FreeCAD/src/", 1)[1].split("/")
-    key = "/".join(parts[:2]) if parts[0] == "Mod" else parts[0]
+    parts = r["file"].removeprefix(sys.argv[2].rstrip("/") + "/").split("/")
+    pre = ""
+    if parts[0] == "tests":  # tests/src/<area>/... -> tests/<area>
+        pre, parts = "tests/", parts[1:]
+    if parts[0] == "src":
+        parts = parts[1:]
+    key = pre + ("/".join(parts[:2]) if parts[0] == "Mod" else parts[0])
     m = mod[key]; m[0] += 1; m[1] += len(r["remove"]); m[2] += len(r["add"]); m[3] += r["errors"] > 0
 print(f"  {len(rows)} TUs; per module: TUs, unused includes, missing includes, TUs with errors")
 for k, (n, rm, add, err) in sorted(mod.items(), key=lambda kv: -kv[1][1]):

@@ -222,7 +222,7 @@ run_queue() {
 }
 if want queue; then step queue run_queue; else skip queue "not selected"; fi
 
-# 7. baseline tests (reuses the existing script; it writes ~/.cache/codegraph/baseline-<date>)
+# 7. baseline tests (reuses the existing script; it writes ~/.cache/codegraph/baseline-<date>-<rev>)
 if ! want baseline; then
   skip baseline "not selected"
 elif [[ ${RC[build-freecad]:-} == 0 ]]; then
