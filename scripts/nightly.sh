@@ -31,7 +31,8 @@
 # Partial runs (scripts/pipeline.sh): NIGHTLY_STEPS = the steps to run (default "sync build
 # extract load hooks queue baseline"; the others are logged as skipped; load without extract
 # loads the newest runs/*-<p>-<rev> of the checked-out revision); NIGHTLY_OUT = the results
-# folder (default ~/.cache/codegraph/nightly-<date>; nightly-latest points to it).
+# folder (default ~/.cache/codegraph/nightly-<date>; nightly-latest points to it - only then:
+# a run with its own NIGHTLY_OUT, e.g. a pipeline.sh run, leaves nightly-latest alone).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
@@ -70,7 +71,7 @@ status)
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,34p' "$0"; exit 2 ;;
+*) sed -n '2,35p' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
@@ -78,7 +79,7 @@ OUT="${NIGHTLY_OUT:-$CACHE/nightly-$(date +%F)}$( ((DRY)) && echo -dry)"
 mkdir -p "$OUT" "$CACHE"   # $CACHE too: holds the lock, and need not exist on a new machine
 exec 9> "$CACHE/nightly.lock"
 flock -n 9 || { echo "another night run holds $CACHE/nightly.lock" >&2; exit 1; }
-((DRY)) || ln -sfn "$OUT" "$CACHE/nightly-latest"
+((DRY)) || [[ -n ${NIGHTLY_OUT:-} ]] || ln -sfn "$OUT" "$CACHE/nightly-latest"   # the night run's own folder only
 SUMMARY="$OUT/summary.txt"
 log() { echo "$(date '+%F %T') $*" | tee -a "$OUT/steps.log" >> "$SUMMARY"; }
 declare -A RC
