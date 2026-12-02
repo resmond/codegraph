@@ -116,9 +116,19 @@ These items extend 1-4:
     The app shows this while a job is being built, and uses it to compare choices such as the
     cut-off distance. Item 2's pack preview is the per-target part of this.
 
+14. **Immutable version files for job definitions and parts.** The app saves each change to a job
+    definition or part as a new file that is never rewritten. This is the same convention as its
+    work items: `<name>/v<n>-<4 hex>.<ext>`, where the random suffix stops versions saved on
+    separate branches from colliding.
+    - A version's front matter (or top-level fields) names its number and the version it is
+      `based_on`.
+    - A reference may pin a version (`<name>@v3-7c1e`) or take the latest, which is the highest
+      number. A tie after a merge is reported, not guessed.
+    - Provenance (item 6) records the exact file of every job definition and part a run used.
+
 Programme context for these items (decisions d4-d6, and the job builder that uses items 12-13)
 is kept outside this repository.
 
 ## Done when
-Items 1-13 exist with tests (recorded model answers, no live model), and the plan's section 4
+Items 1-14 exist with tests (recorded model answers, no live model), and the plan's section 4
 names the app as a caller.
