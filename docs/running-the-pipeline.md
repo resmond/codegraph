@@ -47,7 +47,9 @@ Per-machine settings, optional: `~/.config/codegraph/pipeline.env` (or `$CODEGRA
 a shell file setting `NIGHTLY_PROJECTS`, `NIGHTLY_WORKERS`, and `PIPELINE_LOAD=no` for a machine
 that must not write the database (see "One writer at a time"): its runs build and extract only.
 A revision it has extracted is not parsed again (`<state>.extracted` beside the loaded-state
-file); a later run with loading on loads that extracted run. `PIPELINE_LOAD=no` covers the load
+file); a later run with loading on loads that extracted run. An extraction writes `INCOMPLETE`
+into its run folder until it finishes; such a folder is never loaded (a load replaces the
+project in the database), and if no complete folder is left the revision is extracted again. `PIPELINE_LOAD=no` covers the load
 step only: post-run hooks still run, so do not install a hook that writes to the database on
 such a machine.
 

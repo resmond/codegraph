@@ -149,7 +149,14 @@ for P in $PROJECTS; do
   # only extracts (PIPELINE_LOAD=no) does not parse the same revision again on every run.
   RUN="$CACHE/runs/$(date +%F)-$P-$REV"
   ST=$(state_file "$P"); EX="$ST.extracted"; NOW="$REV $SCHEMA"
-  newest_run() { ls -1d "$CACHE/runs/"*"-$P-$REV" 2>/dev/null | sort | tail -1; }
+  # newest complete extraction of this revision (a folder with INCOMPLETE is a failed or
+  # interrupted extraction: never loaded, since a load replaces the project in the database)
+  newest_run() {
+    local d
+    for d in $(ls -1d "$CACHE/runs/"*"-$P-$REV" 2>/dev/null | sort -r); do
+      [[ -e $d/INCOMPLETE ]] || { echo "$d"; return 0; }
+    done
+  }
   load_run() {  # load_run RUNDIR: load an extracted run (if load is selected), record it
     if ! want load; then skip "load-$P" "not selected"; return 0; fi
     if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"; return 0; fi
@@ -167,16 +174,17 @@ for P in $PROJECTS; do
   elif fresh "$ST"; then
     skip "extract-$P" "$P $REV is already loaded (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
     skip "load-$P" "nothing new"
-  elif fresh "$EX"; then
+  elif fresh "$EX" && [[ -n "$(newest_run)" ]]; then   # (its run folder gone: extract again)
     skip "extract-$P" "$P $REV is already extracted (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
     load_run "$(newest_run)"
   else
     CPP=$(prof "$P" cpp); PY=$(prof "$P" python)
     extract() {
-      cd "$REPO" \
+      mkdir -p "$RUN" && touch "$RUN/INCOMPLETE" && cd "$REPO" \
         && { [[ -z "$CPP" ]] || uv run cg-extract-cpp --project "$P" --out "$RUN" --workers "${NIGHTLY_WORKERS:-6}"; } \
         && { [[ -z "$PY" ]] || uv run cg-extract-py --project "$P" --out "$RUN"; } \
-        && uv run cg-extract-git --project "$P" --out "$RUN"
+        && uv run cg-extract-git --project "$P" --out "$RUN" \
+        && rm -f "$RUN/INCOMPLETE"
     }
     if step "extract-$P" extract; then
       ((DRY)) || echo "$NOW" > "$EX"
