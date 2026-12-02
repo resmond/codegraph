@@ -3,7 +3,6 @@ id: brief-2026-12-02-llm-jobs-for-qt-graphkit-app
 kind: brief
 track: T2
 status: open
-relates_to: [plan-2026-12-01-graphrag-analysis]
 read_first:
   - docs/plans/2026-12-01-graphrag-analysis.md
   - docs/schema-guide.md
