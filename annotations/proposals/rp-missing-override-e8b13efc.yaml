@@ -20,9 +20,9 @@ change:
   edit: add `override` before the ';' or '{' of the declaration
 evidence_query: 'MATCH (f:Function {usr: $key})-[:OVERRIDES]->(b) RETURN f.qname AS method, f.locs AS
   declared_at, b.qname AS overrides, b.file AS base_file'
-status: accepted
+status: applied
 reviewer: Richard Esmond
-review_note: 'Accepted 2026-12-01. Base has the virtual method; FreeCAD .clang-tidy IgnoreDestructors=false; clang-tidy 21 modernize-use-override over all 67 Material TUs changes exactly the 11 proposed lines (trial: FreeCAD-proposals branch proposals/material-missing-override ca694c7f44). Build pending.'
+review_note: 'Accepted 2026-12-01. Base has the virtual method; FreeCAD .clang-tidy IgnoreDestructors=false; clang-tidy 21 modernize-use-override over all 67 Material TUs changes exactly the 11 proposed lines (trial: FreeCAD-proposals branch proposals/material-missing-override ca694c7f44). Build pending. Applied 2026-12-01 on branch proposals/material-missing-override (033bbcf913, FreeCAD b2f7b0e94b): full build passes; Material tests equal before/after (C++ 37 passed, Python 16 OK on both).'
 created:
   freecad_rev: weekly-2026.11.26-38-g15d345d6f9
   'on': '2026-12-01'

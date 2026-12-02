@@ -22,9 +22,9 @@ change:
   - rp-missing-override-90ef2361
 evidence_query: 'MATCH (f:Function {project: ''freecad'', usr: $key})-[:OVERRIDES]->(b) RETURN f.qname
   AS method, f.locs AS declared_at, b.qname AS overrides, b.file AS base_file'
-status: proposed
-reviewer: null
-review_note: null
+status: applied
+reviewer: Richard Esmond
+review_note: 'Accepted 2026-12-01. TYPESYSTEM_HEADER_WITH_OVERRIDE declares the same members as TYPESYSTEM_HEADER, with override; without it the accepted destructor proposal (rp-missing-override-90ef2361) breaks 14 TUs with -Winconsistent-missing-override (night run 2026-12-01 build log). Applied 2026-12-01 on branch proposals/material-missing-override (033bbcf913, FreeCAD b2f7b0e94b): full build passes; Material tests equal before/after (C++ 37 passed, Python 16 OK on both).'
 created:
   freecad_rev: weekly-2026.11.26-40-gb2f7b0e94b
   'on': '2026-12-01'
