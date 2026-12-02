@@ -92,3 +92,7 @@ Editing (after the schema items above):
       out-of-class definition; `template<>` specialisations). Whole tree: 337 candidates, 223 of
       them in Robot's vendored KDL / utilities. `DEF_STD_CMD_A` alone declares 2,076 overriding
       methods without `override`: one change in src/Gui/Command.h.
+      Trial 2026-12-01 (Mod/Material, the full loop): 11 proposals accepted and applied on a
+      worktree; the build failed - marking one member makes clang require `override` on every
+      overriding member of the class, including those a macro declares. Proposals are now judged
+      per class (a1627f5); details in refactor-pilot-surface.md.

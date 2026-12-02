@@ -49,11 +49,54 @@ fabricated key loaded as an orphan, then the overlay was restored from the (empt
 | Per-method candidates in the whole tree | 337 | 223 in Mod/Robot, mostly vendored code (`utilities/error.h`, `kdl_cp/` = Orocos KDL) that should be excluded; the other 114 are in Gui (42), Fem (42, mostly `HypothesisPy.h`), Material (11) and single digits elsewhere |
 | Already marked | 10,554 of the tree's overriding methods | |
 
+## Second trial: Mod/Material, the first full loop (2026-12-01)
+
+Generate, review, apply, build - FreeCAD `15d345d6f9`, then `b2f7b0e94b` (the two commits in
+between do not touch Mod/Material).
+
+1. **Generate and review.** `cg-propose missing-override --module Mod/Material` drafted 11
+   proposals. Each was checked against the source and its evidence query; all 11 were accepted.
+2. **Apply.** clang-tidy `modernize-use-override` on a proposal branch in a separate worktree
+   (fixes exported from the main tree's compile database, paths rewritten to the worktree, then
+   `clang-apply-replacements`), so the main checkout and its build were never touched.
+3. **Build: failed** after 7 minutes, in 14 translation units, all at the same line:
+
+   ```
+   src/Mod/Material/App/MaterialValue.h:39:5: error: 'getTypeId' overrides a member function
+   but is not marked 'override' [-Werror,-Winconsistent-missing-override]
+   ```
+
+**Finding: an override proposal is not per method, it is per class.** Once one overriding
+member of a class is marked `override`, clang requires it on every overriding member of that
+class (`-Winconsistent-missing-override`, an error under FreeCAD's `-Werror`). Proposal
+`rp-missing-override-90ef2361` marked `MaterialValue`'s destructor, while `TYPESYSTEM_HEADER()`
+on line 39 declares `getTypeId()` without `override`. The proposer had skipped `getTypeId` as
+macro-generated - correct for that method on its own, wrong for the class it belongs to.
+
+Every proposal was right taken alone, so a review that looks at one proposal at a time cannot
+catch this; only the build did. Two consequences:
+
+- **Rule (commit a1627f5, 7 tests):** a class with proposals is judged as a whole
+  (`apply_class_rule`). An unmarked member declared by `TYPESYSTEM_HEADER`,
+  `EXTENSION_TYPESYSTEM_HEADER` or `EXTENSION_PROPERTY_HEADER` gets one companion proposal that
+  switches the macro to its exact `*_WITH_OVERRIDE` variant (`change.tool: manual`,
+  `applies_with` the class's proposals); any other unmarked macro drops the class's proposals
+  (`class-inconsistent`). `PROPERTY_HEADER` is not switched: its variant also adds
+  `getClassName()` and static asserts. Qt's `Q_OBJECT` is exempt, since it turns the warning
+  off for its own declarations. Re-run on Mod/Material: the same 11 proposals plus
+  `rp-missing-override-ce546003` (the macro switch, `status: proposed` - awaiting review).
+- **The build is part of the review.** A proposal is not `applied` until the proposal branch
+  builds and the module's tests pass on it and on the unchanged tree (before/after, with
+  `scripts/build-worktree.sh <worktree> --tests <Module>`). The macro and the warning flag are
+  not facts the graph holds, so this kind of error stays a build-time check, not a graph query.
+
+Result with the macro switch applied (branch commit `033bbcf913`): *pending - build and tests
+running.*
+
 ## Next options
 
-1. **A module with real candidates**, e.g. Mod/Material (11) or Gui's `GestureNavigationStyle.cpp`
-   (10): generate, review, then apply accepted ones with clang-tidy `modernize-use-override`
-   and build - the first full supervised loop.
+1. ~~**A module with real candidates**~~ - done for Mod/Material (above). Gui's
+   `GestureNavigationStyle.cpp` (10) is the next candidate.
 2. **A macro-level proposal** for `DEF_STD_CMD*` in `src/Gui/Command.h` - needs a proposal kind
    that targets a macro rather than a symbol.
 3. **Vendored-code exclusion** (Robot's `kdl_cp`, `utilities`, and similar) before running
