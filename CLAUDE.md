@@ -11,6 +11,8 @@ are recorded in `docs/build-log-2026-11.md`.
 
 Design decisions and their reasons are in [docs/decisions.md](docs/decisions.md).
 Read it before changing structure, dependencies or deployment.
+`scratch-notes/` is vestigial: git-ignored, local only, legacy notes kept until they are deleted;
+read them for ideas only, never plan from them or cite them in committed files.
 
 ## Where things run
 The indexer runs next to the source and build trees; Neo4j can be anywhere reachable. The

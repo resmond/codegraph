@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
+
+# Vestigial local notes (legacy plans kept until deleted; never committed)
+scratch-notes/
