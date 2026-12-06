@@ -4,7 +4,7 @@
 #
 #   scripts/llm-job.sh start <name> [--project P] [--dry-run] -- <command...>
 #       runs <command> in this repository as a transient user unit llm-<name>-<time> that
-#       survives closing the session and blocks sleep while it runs. The project's checkout is
+#       survives closing the session and blocks sleep while it runs (where polkit allows). The project's checkout is
 #       a worktree pinned at the revision the graph was loaded from
 #       (~/.cache/codegraph/worktrees/<project>-<sha>, made or reused; the pipeline's own
 #       checkout is left alone), passed to the job as CODEGRAPH_<P>_ROOT.
@@ -91,10 +91,16 @@ start() {
   mkdir -p "$STATE"
   printf 'unit=%s\nstarted=%s\nproject=%s\nrevision=%s\nroot=%s\ncommand=%s\n' \
     "$unit" "$(date -Is)" "$project" "$rev" "$wt" "$*" >"$STATE/$unit.job"
+  local inhibit=(systemd-inhibit --what=sleep:idle --who=codegraph --why="codegraph LLM job $name")
+  if ! "${inhibit[@]}" true 2>/dev/null; then
+    # polkit refuses sleep inhibitors outside a seat (e.g. over SSH); hosts that must not sleep
+    # mask it instead (intel-beast: deliberate suspend only)
+    echo "note: cannot block sleep from this session; the job runs without an inhibitor"
+    inhibit=()
+  fi
   systemd-run --user --unit="$unit" --collect --same-dir -p Nice=5 \
     -p "EnvironmentFile=-$ENVFILE" -E "$var=$wt" -E "PATH=$PATH" \
-    systemd-inhibit --what=sleep:idle --who=codegraph --why="codegraph LLM job $name" \
-    "$0" _run "$STATE/$unit" "$@"
+    "${inhibit[@]}" "$HERE/scripts/llm-job.sh" _run "$STATE/$unit" "$@"
   echo "started $unit ($project at $rev)"
   echo "follow: $0 logs $unit -f    overview: $0 status"
 }
