@@ -88,6 +88,9 @@ job definition (intent + versioned prompt + context templates)
 1. [ ] One job end to end on one bounded module, by hand: write the templates, build the pack,
        run the model, read the answer. Decide the JSON shape from what comes back (with Q1's
        gold sets where they exist).
+       *Started 2026-12-06:* `experiments/llm-pilot-dag/`, one question (what directly mutates
+       the dependency graph?) over 58 `src/App` callers of the mutation primitives; first three
+       answers checked against the source and correct. Precision: a hand check of 30 records.
 2. [ ] Package skeleton: settings, pack builder (read transactions, revision check, token
        count), endpoint call, validation, run-directory writer, metrics; tests with recorded
        model answers (no live model in tests).

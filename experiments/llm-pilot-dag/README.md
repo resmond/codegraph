@@ -1,0 +1,68 @@
+# Pilot: what directly mutates the dependency graph? (llm-jobs, step 1)
+
+The first job of `docs/plans/2026-12-01-graphrag-analysis.md`, done by hand (its step 1): one
+question, one bounded target set, small context packs, a local model, and a hand check of
+precision. Its output is also the first set of **tags** (meaning judged by a model, with
+provenance and a review state). qt-graphkit's perspectives (its D25) show them on the same
+test bed, so the view and the analysis are refined together.
+
+## The question
+*Does this function's own body change the document's dependency graph, and how?*
+Three kinds of change:
+- **objects**: it adds or removes document objects;
+- **links**: it changes which objects link to which (link properties, expressions, broken
+  dependencies);
+- **recompute-state**: it changes what must be recomputed (`touch`, `purgeTouched`,
+  `enforceRecompute`, or a Touch status bit).
+
+Directness:
+- **direct**: the function's own body does it;
+- **indirect**: it only does so through a project function it calls;
+- **none**.
+
+## Targets
+Functions in `src/App/` (not test code) that call one of these mutation primitives directly:
+- `App::DocumentObject::touch`, `purgeTouched`, `enforceRecompute`;
+- `App::Document::addObject`, `removeObject`, `breakDependency`;
+- `App::PropertyLink::setValue`, `App::PropertyLinkList::setValues`.
+
+On the graph loaded 2026-12-06 that is 58 functions, with a median of 21 lines. The graph alone
+says that each one calls a primitive. The model judges:
+- whether the call really changes the graph or is guarded away;
+- which kind of change it is;
+- whether it happens always or only on some paths;
+- what the function is for, in one line.
+
+## Context pack (per target, ~1-4K tokens)
+- the target's signature, location and source at the loaded revision, with line numbers;
+- its project callees (up to 40), each marked if it is a primitive, or reaches one within two
+  calls;
+- its class, when it is a method.
+
+## Output (one JSON object per target)
+`mutates` (list of kinds), `directness`, `conditional` (always / some-paths), `summary` (one
+line, at most 25 words), `evidence` (list of `file:line` inside the target), `confidence`
+(low / medium / high).
+
+The runner checks the output: an evidence line outside the target's range is dropped and the
+record marked `invalid_evidence`. Records go to
+`~/.cache/codegraph/llm-runs/<date>-dag-mutation/records.jsonl`, with provenance:
+- project, run revision;
+- model id, prompt version;
+- hashes of the prompt and the pack;
+- the target's `uid`;
+- token counts and timings.
+
+## Run
+```bash
+# endpoint: an OpenAI-compatible server (llama.cpp), e.g. through an SSH tunnel
+export LLM_URL=http://127.0.0.1:8080
+uv run python experiments/llm-pilot-dag/run.py --limit 3   # look at three first
+uv run python experiments/llm-pilot-dag/run.py             # all; resumable (skips done uids)
+```
+The FreeCAD checkout must be clean and at the loaded run's revision.
+
+## Check (precision)
+Review a random 30 of the records by hand against the source. Record each
+verdict (`ok` / `wrong` / `partly`) in `review.jsonl` beside the records. 2-3 prompt rounds; the
+prompt's version is in every record.
