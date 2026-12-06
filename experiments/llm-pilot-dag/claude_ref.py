@@ -24,6 +24,7 @@ from codegraph_store.settings import resolve
 from neo4j import GraphDatabase
 from run import (  # the pilot's own target query, pack and checks
     CALLEES,
+    HERE,
     PRIMITIVES,
     PROMPT_FILE,
     TARGETS,
@@ -92,6 +93,7 @@ def main() -> int:
     ap.add_argument("--budget-usd", type=float, default=6.0, help="stop the run at this spend")
     ap.add_argument("--limit", type=int, default=0, help="at most this many new targets per model")
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--prompt", default=PROMPT_FILE.name, help="prompt file in this folder")
     args = ap.parse_args()
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
@@ -99,7 +101,9 @@ def main() -> int:
     if unknown:
         sys.exit(f"no price for {', '.join(unknown)}; add it to PRICES first")
 
-    prompt = PROMPT_FILE.read_text()
+    prompt_file = HERE / args.prompt
+    prompt = prompt_file.read_text()
+    tag = "" if prompt_file.stem == "prompt-v1" else "-" + prompt_file.stem  # v1 dirs predate this
     system, user_tpl = prompt.split("\n## User\n")
     root = load_project("freecad").root
     s = resolve()
@@ -124,12 +128,16 @@ def main() -> int:
     spent = 0.0
     lock = threading.Lock()
     for model in models:
-        out = Path.home() / ".cache/codegraph/llm-runs" / f"{date.today()}-dag-mutation-{model}"
+        runs = Path.home() / ".cache/codegraph/llm-runs"
+        out = runs / f"{date.today()}-dag-mutation-{model}{tag}"
         out.mkdir(parents=True, exist_ok=True)
         records = out / "records.jsonl"
-        done = set()
+        old = []
         if records.exists():
-            done = {json.loads(line)["uid"] for line in records.read_text().splitlines() if line}
+            old = [json.loads(line) for line in records.read_text().splitlines() if line]
+        if {r["provenance"]["prompt_sha"] for r in old} - {sha(prompt)}:
+            sys.exit(f"{records} holds records of another prompt version")
+        done = {r["uid"] for r in old}
         todo = [t for t in targets if t["uid"] not in done]
         if args.limit:
             todo = todo[: args.limit]
@@ -171,7 +179,7 @@ def main() -> int:
                     "job": "dag-mutation",
                     "tier": 3,
                     "route": "reference-run",
-                    "prompt": PROMPT_FILE.name,
+                    "prompt": prompt_file.name,
                     "prompt_sha": sha(prompt),
                     "pack_sha": sha(p),
                     "project": "freecad",

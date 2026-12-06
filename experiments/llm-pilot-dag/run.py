@@ -25,7 +25,7 @@ from codegraph_store.settings import resolve
 from neo4j import GraphDatabase
 
 HERE = Path(__file__).parent
-PROMPT_FILE = HERE / "prompt-v1.md"
+PROMPT_FILE = HERE / "prompt-v2.md"  # the current version; --prompt picks another
 PRIMITIVES = [
     "App::DocumentObject::touch",
     "App::DocumentObject::purgeTouched",
@@ -169,6 +169,7 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="at most this many new targets")
     ap.add_argument("--out", type=Path, default=None, help="run directory")
     ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument("--prompt", default=PROMPT_FILE.name, help="prompt file in this folder")
     ap.add_argument(
         "--model",
         default=os.environ.get("LLM_MODEL"),
@@ -186,7 +187,8 @@ def main() -> int:
         old = [json.loads(line) for line in records.read_text().splitlines() if line]
     done = {r["uid"] for r in old}
 
-    prompt = PROMPT_FILE.read_text()
+    prompt_file = HERE / args.prompt
+    prompt = prompt_file.read_text()
     system = prompt.split("\n## User\n")[0]
     with urllib.request.urlopen(f"{url.rstrip('/')}/v1/models", timeout=30) as r:
         listed = [m["id"] for m in json.load(r)["data"]]
@@ -196,6 +198,9 @@ def main() -> int:
     others = {r["provenance"]["model"] for r in old} - {model}
     if others:
         sys.exit(f"{records} holds records of {', '.join(sorted(others))}; use --out for {model}")
+    prompts = {r["provenance"]["prompt_sha"] for r in old} - {sha(prompt)}
+    if prompts:
+        sys.exit(f"{records} holds records of another prompt version; give {args.prompt} --out")
 
     s = resolve()
     drv = GraphDatabase.driver(s.uri, auth=s.credentials())
@@ -227,7 +232,7 @@ def main() -> int:
                 "review": None,
                 "provenance": {
                     "job": "dag-mutation",
-                    "prompt": PROMPT_FILE.name,
+                    "prompt": prompt_file.name,
                     "prompt_sha": sha(prompt),
                     "pack_sha": sha(p),
                     "project": "freecad",
