@@ -164,11 +164,27 @@ def check(answer: dict | None, t: dict) -> list[str]:
     return problems
 
 
+def finished(records: list[dict]) -> set[str]:
+    """Targets a resumed run skips: answered, or retried and left for the next tier.
+
+    Records are appended, so a target can appear more than once; its last record counts.
+    Records without an answer from before the retry existed are run again.
+    """
+    last = {r["uid"]: r for r in records}
+    return {u for u, r in last.items() if r["answer"] is not None or r.get("escalate")}
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--limit", type=int, default=0, help="at most this many new targets")
     ap.add_argument("--out", type=Path, default=None, help="run directory")
     ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument(
+        "--ctx",
+        type=int,
+        default=int(os.environ.get("LLM_CTX", 0)),
+        help="the server's context size ($LLM_CTX); caps the retry's token budget",
+    )
     ap.add_argument("--prompt", default=PROMPT_FILE.name, help="prompt file in this folder")
     ap.add_argument(
         "--model",
@@ -185,7 +201,7 @@ def main() -> int:
     old = []
     if records.exists():
         old = [json.loads(line) for line in records.read_text().splitlines() if line]
-    done = {r["uid"] for r in old}
+    done = finished(old)
 
     prompt_file = HERE / args.prompt
     prompt = prompt_file.read_text()
@@ -219,6 +235,24 @@ def main() -> int:
             reply = ask(url, model, system, user, args.max_tokens)
             msg = reply["choices"][0]["message"]
             answer = parse(msg.get("content") or "")
+            attempts, budget, first = 1, args.max_tokens, None
+            if answer is None:  # one retry with twice the budget, within the context
+                budget = 2 * args.max_tokens
+                if args.ctx:
+                    used = reply.get("usage", {}).get("prompt_tokens") or 0
+                    budget = min(budget, args.ctx - used - 256)
+                if budget > args.max_tokens:
+                    first = {
+                        "finish": reply["choices"][0].get("finish_reason"),
+                        "completion_tokens": reply.get("usage", {}).get("completion_tokens"),
+                        "wall_s": reply["_wall_s"],
+                    }
+                    reply = ask(url, model, system, user, budget)
+                    msg = reply["choices"][0]["message"]
+                    answer = parse(msg.get("content") or "")
+                    attempts = 2
+                else:
+                    budget = args.max_tokens
             problems = check(answer, t)
             usage, timings = reply.get("usage", {}), reply.get("timings", {})
             rec = {
@@ -229,6 +263,7 @@ def main() -> int:
                 "end": t["end"],
                 "answer": answer,
                 "problems": problems,
+                "escalate": answer is None,  # no answer after the retry: for the next tier
                 "review": None,
                 "provenance": {
                     "job": "dag-mutation",
@@ -239,9 +274,11 @@ def main() -> int:
                     "revision": rev,
                     "model": model,
                     "finish": reply["choices"][0].get("finish_reason"),
-                    "max_tokens": args.max_tokens,
+                    "max_tokens": budget,
+                    "attempts": attempts,
                 },
                 "metrics": {
+                    "first_attempt": first,
                     "prompt_tokens": usage.get("prompt_tokens"),
                     "completion_tokens": usage.get("completion_tokens"),
                     "prompt_tok_s": round(timings.get("prompt_per_second", 0), 1),
@@ -254,6 +291,8 @@ def main() -> int:
             with records.open("a") as f:
                 f.write(json.dumps(rec) + "\n")
             verdict = answer and f"{answer.get('directness')} {answer.get('mutates')}"
+            if attempts > 1:
+                verdict = f"{verdict} (retried at {budget} tokens)"
             print(
                 f"[{i}/{len(todo)}] {t['qname']}: {verdict} {problems or ''} "
                 f"({rec['metrics']['prompt_tokens']}+{rec['metrics']['completion_tokens']} tok, "

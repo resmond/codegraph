@@ -62,6 +62,14 @@ uv run python experiments/llm-pilot-dag/run.py             # all; resumable (ski
 ```
 The FreeCAD checkout must be clean and at the loaded run's revision.
 
+A reply with no JSON answer (so far always a thinking model that ran out of tokens) is asked
+again once, with twice `--max-tokens`. Give the server's context size (`--ctx` or `$LLM_CTX`,
+e.g. 16384 for the 9B) so the retry's budget stays inside it; if no larger budget fits, there is
+no retry. A target still without an answer is recorded with `escalate: true`, for the next tier.
+On resume, a target counts as done when its last record has an answer or is marked `escalate`.
+Records without an answer from before the retry existed are asked again, and the new record is
+appended; readers (`compare.py`, `handcheck.py`) use each target's last record.
+
 `--model` (or `$LLM_MODEL`) picks the model when the endpoint serves several (Ollama lists every
 pulled model). A run directory holds one model's records: the runner refuses to add another
 model's records to it, so give each model its own `--out`.
@@ -70,7 +78,7 @@ First-stage model on amd-speech (homelab brief 2026-12-06, step 3): homelab's
 `scripts/gpu-mode.sh llm-jobs` stops speech and loads `qwen3.5:9b-allgpu-ctx16k` (all on the GPU,
 16K context); `gpu-mode.sh back` restores the previous mode.
 ```bash
-export LLM_URL=http://<amd-speech>:11434 LLM_MODEL=qwen3.5:9b-allgpu-ctx16k
+export LLM_URL=http://<amd-speech>:11434 LLM_MODEL=qwen3.5:9b-allgpu-ctx16k LLM_CTX=16384
 uv run python experiments/llm-pilot-dag/run.py --out ~/.cache/codegraph/llm-runs/2026-12-06-dag-mutation-qwen3.5-9b
 ```
 Ollama's OpenAI endpoint returns no llama.cpp `timings`, so those records have token counts and

@@ -48,7 +48,12 @@ def latest_run() -> Path:
 
 def read_records(run: Path) -> list[dict]:
     lines = (run / "records.jsonl").read_text().splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
+    last = {}  # a resumed run may append a target again; its last record counts
+    for line in lines:
+        if line.strip():
+            r = json.loads(line)
+            last[r["uid"]] = r
+    return list(last.values())
 
 
 def source_at(root: Path, revision: str, file: str) -> list[str]:

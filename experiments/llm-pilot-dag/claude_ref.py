@@ -31,6 +31,7 @@ from run import (  # the pilot's own target query, pack and checks
     check,
     check_checkout,
     excerpt,
+    finished,
     loaded_revision,
     pack,
     sha,
@@ -137,7 +138,7 @@ def main() -> int:
             old = [json.loads(line) for line in records.read_text().splitlines() if line]
         if {r["provenance"]["prompt_sha"] for r in old} - {sha(prompt)}:
             sys.exit(f"{records} holds records of another prompt version")
-        done = {r["uid"] for r in old}
+        done = finished(old)  # refusals and cut-off answers are asked again
         todo = [t for t in targets if t["uid"] not in done]
         if args.limit:
             todo = todo[: args.limit]
