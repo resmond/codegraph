@@ -157,7 +157,7 @@ def check(answer: dict | None, t: dict) -> list[str]:
     if answer.get("directness") not in {"direct", "indirect", "none"}:
         problems.append("bad_directness")
     for ev in answer.get("evidence") or []:
-        m = re.match(r"(.+):(\d+)$", str(ev))
+        m = re.match(r"(.+?):(\d+)(?::\d+)?$", str(ev))  # file:line, or file:line:col
         if not m or m[1] != t["file"] or not t["line"] <= int(m[2]) <= t["end"]:
             problems.append("invalid_evidence")
             break
@@ -222,6 +222,7 @@ def main() -> int:
                     "revision": rev,
                     "model": model,
                     "finish": reply["choices"][0].get("finish_reason"),
+                    "max_tokens": args.max_tokens,
                 },
                 "metrics": {
                     "prompt_tokens": usage.get("prompt_tokens"),
