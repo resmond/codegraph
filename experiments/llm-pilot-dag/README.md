@@ -96,3 +96,19 @@ note - and prints strict precision (accepted) and lenient precision (accepted or
 An existing `review.toml` is never overwritten without `--force`. Records with no answer
 (`no_json`) are counted, not sampled. 2-3 prompt rounds; the prompt's version is in every
 record.
+
+## Claude reference run (plan section 7)
+`claude_ref.py` sends the same targets, packs and prompt to Claude models through the Anthropic
+SDK. That gives a three-level reference (Haiku, Sonnet, Opus) for scoring the local tiers. The
+reference is not the gold set: review still decides.
+- Answers are constrained by a JSON schema (structured outputs), so there is no `no_json` from parsing.
+- `--effort` (default `medium`) sets the thinking depth.
+- Server-side refusal fallbacks are on for Sonnet and Opus.
+- One run directory per model, `<date>-dag-mutation-<model>`, resumable.
+- Every record has `cost_usd`, and the run stops at `--budget-usd` (default 6).
+```bash
+ant auth login        # once (or set ANTHROPIC_API_KEY)
+uv run --with anthropic python experiments/llm-pilot-dag/claude_ref.py            # all three models
+uv run --with anthropic python experiments/llm-pilot-dag/claude_ref.py --models claude-haiku-5-5 --limit 3
+```
+Only `cloud_ok` projects go to a cloud API (plan section 7); FreeCAD is public.
