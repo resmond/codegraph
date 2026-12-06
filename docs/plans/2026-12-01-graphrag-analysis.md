@@ -1,6 +1,7 @@
 # Plan: directed code analysis by a local LLM over the graph (`packages/llm-jobs`)
 
-Status: **proposed 2026-12-01**, not started. Retrieval overlaps a planned graph-first
+Status: **proposed 2026-12-01**; step 1 started 2026-12-06; tiers and routing (section 7) added
+2026-12-06. Retrieval overlaps a planned graph-first
 retrieval layer (vector entry points plus graph expansion): this plan starts with Cypher templates
 and uses that layer once it exists. The questions it leaves open are listed in section 6 (Q1-Q5);
 where results are kept (Q4) is not decided here.
@@ -110,3 +111,55 @@ job definition (intent + versioned prompt + context templates)
   annotations and filled dossiers) loaded as an overlay, or something simpler.
 - **Q5. Scheduling.** Jobs in the night queue on the machine that serves the model, one heavy job
   at a time, read-only against the database, with a budget per night.
+
+## 7. Tiers and routing (added 2026-12-06)
+
+Local models stay the subject of the research. Two cloud roles are added: **burst capacity**
+for the same model, and a **higher tier** for hard or disputed targets. Rules decide which
+target goes where. They live in Python in the job definition's route policy (ADR 0006), never
+in a host, and **every record names its tier and the rule that sent it there**.
+
+| Tier | Runs | Gets |
+|---|---|---|
+| 0 | Graph rules, no model | Cases the facts settle (e.g. a short wrapper that always calls a primitive) |
+| 1 | Small model fully on a GPU (9B on amd-speech, homelab `gpu-mode.sh llm-jobs`), or Claude Haiku | Short functions |
+| 2 | Large MoE model (Flash-Next on intel-beast; the same weights on a rented GPU for bursts) | The middle |
+| 3 | Claude API (Sonnet / Opus) | Hard targets, escalations, sampled checks |
+
+Rule kinds:
+1. **Route on graph features**, before any model runs: line count, pack tokens, `[R]` callees,
+   primitive call sites, templates and macros. FreeCAD 2026-12-06: 93,209 functions, median 4
+   lines; 3,619 with 50+ lines, 494 with 150+. So the hard set is small and easy to select.
+2. **Escalate on the outcome:** no JSON after one retry, invalid evidence, `confidence: low`, or
+   two tiers disagreeing on `mutates` / `directness`.
+3. **Sample:** a few percent of every lower tier also goes to tier 3. This measures each tier's
+   agreement all the time, so the thresholds come from data.
+
+Measure the simple alternative first: the strongest Claude model at low effort on everything
+in the hard set. Build the cascade only where it clearly wins on cost at equal quality.
+
+Cost and speed (2026-12-06; per target ~1.9K in / ~2.5K out, large targets ~5K / ~6K):
+
+| Option | Per target | 3,619 large functions |
+|---|---|---|
+| Flash-Next, intel-beast | ~3 min | ~12 days nonstop |
+| 9B, amd-speech | ~30 s | ~30 h |
+| Claude Haiku 5.5 / Sonnet 5.5 / Opus 5.5 | ~$0.0015 / ~$0.03 / ~$0.06 | ~$10 / ~$250 / ~$500 (Batch API: half) |
+| Rented B200, Flash-Next with batching | ~$6-10/h + ~$5 setup per session | estimated tens of dollars; worth it only for large batches |
+
+Rules for the cloud:
+- **Only projects marked `cloud_ok`** in their codegraph profile may be sent to a cloud API or a
+  rented GPU. The public upstreams (FreeCAD, OpenSCAD, NodeGraphQt, LinuxCNC) qualify; anything
+  private does not, by default. The flag is still to be added to the profiles.
+- **A spending cap per run** (the runner stops at it) and the cost recorded on every record.
+- **Claude answers are a reference, not the gold set.** They score the local tiers and choose
+  which records a human reviews; the Q1 gold sets still come from human review.
+- On the Claude API: structured outputs (a JSON schema) instead of parsing, `effort` instead of
+  a reasoning budget, the Batch API for unattended runs. Caching helps only if the fixed prompt
+  prefix is above the model's minimum, so keep a fixed primer first if it is not. Claude is a
+  second runner backend on the Anthropic SDK, beside the OpenAI-compatible one that llama.cpp,
+  Ollama and rented servers share.
+
+First step (2026-12-06): the dag-mutation pilot's 58 targets on Claude Haiku 5.5, Sonnet 5.5 and
+Opus 5.5 (about $5) as a three-level reference for scoring the 9B and Flash-Next records
+(`experiments/llm-pilot-dag/`).
