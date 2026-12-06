@@ -118,7 +118,8 @@ def main() -> int:
     try:  # free check that the credential works, before any paid request
         for m in models:
             client.models.retrieve(m)
-    except (anthropic.CredentialsError, anthropic.AuthenticationError) as e:
+    except (anthropic.CredentialsError, anthropic.AuthenticationError, TypeError) as e:
+        # TypeError: the SDK found no credential source at all
         sys.exit(f"no working Claude credential ({e}): `ant auth login` or ANTHROPIC_API_KEY")
     spent = 0.0
     lock = threading.Lock()
