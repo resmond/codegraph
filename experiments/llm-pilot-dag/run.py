@@ -169,6 +169,11 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="at most this many new targets")
     ap.add_argument("--out", type=Path, default=None, help="run directory")
     ap.add_argument("--max-tokens", type=int, default=6000)
+    ap.add_argument(
+        "--model",
+        default=os.environ.get("LLM_MODEL"),
+        help="model name to request ($LLM_MODEL; default: the endpoint's first listed model)",
+    )
     args = ap.parse_args()
 
     url = os.environ.get("LLM_URL") or sys.exit("set LLM_URL (an OpenAI-compatible endpoint)")
@@ -176,14 +181,21 @@ def main() -> int:
     out = args.out or Path.home() / ".cache/codegraph/llm-runs" / f"{date.today()}-dag-mutation"
     out.mkdir(parents=True, exist_ok=True)
     records = out / "records.jsonl"
-    done = set()
+    old = []
     if records.exists():
-        done = {json.loads(line)["uid"] for line in records.read_text().splitlines() if line}
+        old = [json.loads(line) for line in records.read_text().splitlines() if line]
+    done = {r["uid"] for r in old}
 
     prompt = PROMPT_FILE.read_text()
     system = prompt.split("\n## User\n")[0]
     with urllib.request.urlopen(f"{url.rstrip('/')}/v1/models", timeout=30) as r:
-        model = json.load(r)["data"][0]["id"]
+        listed = [m["id"] for m in json.load(r)["data"]]
+    model = args.model or listed[0]
+    if model not in listed:
+        sys.exit(f"model {model!r} is not served at {url} (it lists {', '.join(listed)})")
+    others = {r["provenance"]["model"] for r in old} - {model}
+    if others:
+        sys.exit(f"{records} holds records of {', '.join(sorted(others))}; use --out for {model}")
 
     s = resolve()
     drv = GraphDatabase.driver(s.uri, auth=s.credentials())
@@ -232,7 +244,7 @@ def main() -> int:
                     "wall_s": reply["_wall_s"],
                 },
                 "raw": msg.get("content"),
-                "reasoning_chars": len(msg.get("reasoning_content") or ""),
+                "reasoning_chars": len(msg.get("reasoning_content") or msg.get("reasoning") or ""),
             }
             with records.open("a") as f:
                 f.write(json.dumps(rec) + "\n")

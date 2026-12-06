@@ -62,6 +62,20 @@ uv run python experiments/llm-pilot-dag/run.py             # all; resumable (ski
 ```
 The FreeCAD checkout must be clean and at the loaded run's revision.
 
+`--model` (or `$LLM_MODEL`) picks the model when the endpoint serves several (Ollama lists every
+pulled model). A run directory holds one model's records: the runner refuses to add another
+model's records to it, so give each model its own `--out`.
+
+First-stage model on amd-speech (homelab brief 2026-12-06, step 3): homelab's
+`scripts/gpu-mode.sh llm-jobs` stops speech and loads `qwen3.5:9b-allgpu-ctx16k` (all on the GPU,
+16K context); `gpu-mode.sh back` restores the previous mode.
+```bash
+export LLM_URL=http://<amd-speech>:11434 LLM_MODEL=qwen3.5:9b-allgpu-ctx16k
+uv run python experiments/llm-pilot-dag/run.py --out ~/.cache/codegraph/llm-runs/2026-12-06-dag-mutation-qwen3.5-9b
+```
+Ollama's OpenAI endpoint returns no llama.cpp `timings`, so those records have token counts and
+wall time but no prompt/generation rates.
+
 ## Check (precision)
 Review a random 30 of the answered records by hand against the source:
 ```bash
