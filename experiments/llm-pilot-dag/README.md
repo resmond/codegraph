@@ -63,6 +63,22 @@ uv run python experiments/llm-pilot-dag/run.py             # all; resumable (ski
 The FreeCAD checkout must be clean and at the loaded run's revision.
 
 ## Check (precision)
-Review a random 30 of the records by hand against the source. Record each
-verdict (`ok` / `wrong` / `partly`) in `review.jsonl` beside the records. 2-3 prompt rounds; the
-prompt's version is in every record.
+Review a random 30 of the answered records by hand against the source:
+```bash
+uv run python experiments/llm-pilot-dag/handcheck.py sample    # latest run; -n 30 --seed 1
+# read handcheck.md, fill in review.toml (both in the run directory)
+uv run python experiments/llm-pilot-dag/handcheck.py score     # -> review.jsonl + precision
+```
+`handcheck.md` shows each record's answer and evidence beside the function's source at the
+run's revision (taken from git, so the checkout may have moved on); evidence lines are marked
+`>`. In `review.toml` each record gets a verdict:
+- `accepted`: right as it stands;
+- `corrected`: partly right; `corrected` holds the fields that should have been different;
+- `rejected`: wrong.
+
+`score` writes one review record per verdict to `review.jsonl` - uid, symbol, anchor (file,
+lines, source hash), job, prompt and pack hashes, revision, verdict, corrected fields, reviewer,
+note - and prints strict precision (accepted) and lenient precision (accepted or corrected).
+An existing `review.toml` is never overwritten without `--force`. Records with no answer
+(`no_json`) are counted, not sampled. 2-3 prompt rounds; the prompt's version is in every
+record.
