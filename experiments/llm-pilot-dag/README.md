@@ -112,3 +112,14 @@ uv run --with anthropic python experiments/llm-pilot-dag/claude_ref.py          
 uv run --with anthropic python experiments/llm-pilot-dag/claude_ref.py --models claude-haiku-5-5 --limit 3
 ```
 Only `cloud_ok` projects go to a cloud API (plan section 7); FreeCAD is public.
+
+## On the model server (homelab brief 2026-12-06 server-runs-and-travel, Part A)
+Jobs run on intel-beast as user units via `scripts/llm-job.sh`, so they keep going with the NUC
+off. The wrapper pins a FreeCAD worktree at the graph's revision (the pipeline's checkout follows
+`main`) and passes it to the job as `CODEGRAPH_FREECAD_ROOT`. Settings and keys go in
+`~/.config/codegraph/llm.env` (mode 600).
+```bash
+scripts/llm-job.sh start claude-ref -- uv run --with anthropic python experiments/llm-pilot-dag/claude_ref.py
+scripts/llm-job.sh status          # from anywhere: SSH, or Remote Control on a phone
+scripts/llm-job.sh logs <unit> -f
+```
