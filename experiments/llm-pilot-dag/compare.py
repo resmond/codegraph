@@ -39,6 +39,8 @@ def norm(a: dict, k: str):
 
 
 def same(a: dict, b: dict, keys=FIELDS) -> bool:
+    if a.get("directness") == b.get("directness") == "none":  # no change: nothing is conditional
+        keys = [k for k in keys if k != "conditional"]
     return all(norm(a, k) == norm(b, k) for k in keys)
 
 
@@ -82,9 +84,7 @@ def main() -> None:
         us = [u for u in ref if u in d and ref[u]["answer"] and d[u]["answer"]]
         if not us:
             continue
-        per = [
-            sum(norm(ref[u]["answer"], k) == norm(d[u]["answer"], k) for u in us) for k in FIELDS
-        ]
+        per = [sum(same(ref[u]["answer"], d[u]["answer"], (k,)) for u in us) for k in FIELDS]
         dm = sum(same(ref[u]["answer"], d[u]["answer"], ("directness", "mutates")) for u in us)
         al = sum(same(ref[u]["answer"], d[u]["answer"]) for u in us)
         n = len(us)
