@@ -34,3 +34,33 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Missing or misleading fact: paths were not normalised. The moc files that Gui `.cpp` files include reach their header through `../`; 33 symbol files and 39 include targets in the 2026-11-27 run, 429 include targets once every `#include` line was recorded
 - **Fixed in the extractor (2026-11-30):** `Toolchain.rel` and `is_project_file` normalise paths. Side effect: external paths lose `bin/../` (`.pixi/envs/default/include/...`). In the graph since run `2026-11-30b-freecad-226841e6cd` (loaded 2026-11-30): 0 File paths with `/../`; File 15,065 → 14,637, INCLUDES 41,990 → 41,844 as the split nodes merged
 
+
+## 2026-12-07 Who calls importCSG.checkObjShape and fuse? (FreeCAD #31390, plan step 2)
+- Asked: Claude, in a FreeCAD worktree session, for the callers of two Python functions in `src/Mod/OpenSCAD/importCSG.py`
+- Graph answer: none. `:PyFunc` has only `CONTAINS` in and out (checked on both Python projects: 23,687 `freecad` and 1,003 `nodegraphqt` functions); `CALLS` exists only between C++ `:Function`/`:Symbol` nodes
+- Missing or misleading fact: Python call edges. The extractor (`extract-py`) records modules, classes, functions and imports, but never visits `ast.Call`
+- Would be fixed by: new: Python `CALLS` from `ast.Call`, resolved in tiers (same module, imported name, `self.` method in the class, unresolved attribute by name) with the tier on the edge; later a type-aware indexer (e.g. scip-python) for attribute calls. Answered this time by `grep -n`
+
+## 2026-12-07 Which PLY actions does the importCSG parser call? (same session)
+- Asked: what calls the `p_*_action` functions
+- Graph answer: none, and a Python call graph would not help: PLY's `yacc` dispatches to them by the grammar rule in each docstring
+- Missing or misleading fact: framework dispatch (PLY grammar rules, also Qt signal/slot connections, FreeCAD command registration by name)
+- Would be fixed by: new: a "dispatched by" edge from a framework entry point to the handler, with the rule text; low priority, but list such modules so a missing caller is not read as dead code
+
+## 2026-12-07 Which importCSG actions create a Part::MultiFuse / Part::Cut? (same session)
+- Asked: which functions build a feature with `doc.addObject('Part::X', ...)` and do not compute its shape
+- Graph answer: partial. The types and their properties are there (`Part::MultiFuse` and `Part::MultiCommon` have `Shapes`, no `Base`/`Tool`), but nothing links a Python function to the types it creates
+- Missing or misleading fact: `addObject('<type>')` calls with a literal type name, from Python (and C++ `addObject<T>`)
+- Would be fixed by: new: `(:PyFunc)-[:CREATES_OBJECT {line}]->(:DocumentObjectType)` from literal type names, in the type scan (`cg-scan-types`), which already reads Python `addProperty` calls
+
+## 2026-12-07 Which Python tests cover importCSG? (same session)
+- Asked: which tests exercise the importer
+- Graph answer: none. Python test files are `:File {test: true}` but test functions have no edges to what they call (tool-tasks B4)
+- Missing or misleading fact: Python CALLS (first entry); then tests-for-function works for Python as it does for C++
+- Would be fixed by: the Python CALLS edges, plus `test` on `:PyFunc`
+
+## 2026-12-07 Who changed checkObjShape recently? (same session)
+- Asked: the recent history of one function
+- Graph answer: partial: `CO_CHANGED` and churn are per file and carry no dates
+- Missing or misleading fact: commits as nodes, with dates and the line ranges they touched
+- Would be fixed by: the planned `Commit` node, linked to the functions whose line ranges a commit touched
