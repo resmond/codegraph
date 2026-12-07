@@ -25,7 +25,7 @@ from codegraph_store.settings import resolve
 from neo4j import GraphDatabase
 
 HERE = Path(__file__).parent
-PROMPT_FILE = HERE / "prompt-v3.md"  # the current version; --prompt picks another
+PROMPT_FILE = HERE / "prompt-v4.md"  # the current version; --prompt picks another
 KIND_OF = {  # mutation primitive -> the kind of change it makes
     "App::DocumentObject::touch": "recompute-state",
     "App::DocumentObject::purgeTouched": "recompute-state",
