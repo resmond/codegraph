@@ -131,3 +131,7 @@ scripts/llm-job.sh start claude-ref -- uv run --with anthropic python experiment
 scripts/llm-job.sh status          # from anywhere: SSH, or Remote Control on a phone
 scripts/llm-job.sh logs <unit> -f
 ```
+Where the host runs homelab's hwlog service, `status` also shows the job's energy: the host's
+GPUs and CPU package over the job's time (the model server included; a model on another machine is
+not in it), kept as `<unit>.energy` when the job ends. On intel-beast the CPU package counter reads
+a constant ~2 W, so its figure is the GPUs' only.
