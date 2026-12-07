@@ -1,9 +1,12 @@
 """Compare the dag-mutation pilot's runs: failures, cost and agreement with a reference model.
 
-    python experiments/llm-pilot-dag/compare.py [--prompt prompt-v2] [--ref claude-opus-5-5]
+    python experiments/llm-pilot-dag/compare.py [--prompt prompt-v3] [--ref opus]
+        [--date 2026-12-07] [--only disputed-v2.txt]
 
 Reads the run directories under ~/.cache/codegraph/llm-runs/ for one date and prompt version
 (v1 directories have no prompt suffix). Agreement counts only targets both runs answered.
+`--only` keeps the targets a uid file lists (run.py's format), to compare a partial rerun with
+the same targets of an earlier prompt.
 """
 
 from __future__ import annotations
@@ -35,7 +38,7 @@ def load(path: Path) -> dict:
 
 
 def norm(a: dict, k: str):
-    return tuple(sorted(a.get(k) or [])) if k == "mutates" else a.get(k)
+    return tuple(sorted(a.get(k) or [])) if k.startswith("mutates") else a.get(k)
 
 
 def same(a: dict, b: dict, keys=FIELDS) -> bool:
@@ -53,13 +56,20 @@ def main() -> None:
     ap.add_argument("--date", default=str(date.today()))
     ap.add_argument("--prompt", default="prompt-v2")
     ap.add_argument("--ref", default="opus")
+    ap.add_argument("--only", type=Path, help="file of target uids to compare alone")
     args = ap.parse_args()
     base = Path.home() / ".cache/codegraph/llm-runs"
     tag = "" if args.prompt == "prompt-v1" else "-" + args.prompt
     runs = {}
+    keep = set()
+    if args.only:
+        lines = args.only.read_text().splitlines()
+        keep = {x.split()[0] for x in lines if x.strip()[:1] not in ("", "#")}
     for label, suffixes in RUNS.items():
         for sfx in suffixes:
             d = load(base / f"{args.date}-dag-mutation{sfx}{tag}" / "records.jsonl")
+            if d and args.only:
+                d = {u: r for u, r in d.items() if u in keep}
             if d:
                 runs[label] = d
                 break
@@ -88,9 +98,13 @@ def main() -> None:
         dm = sum(same(ref[u]["answer"], d[u]["answer"], ("directness", "mutates")) for u in us)
         al = sum(same(ref[u]["answer"], d[u]["answer"]) for u in us)
         n = len(us)
+        via = ""
+        if all("mutates_via" in ref[u]["answer"] for u in us):  # prompt v3 on
+            ok = sum(same(ref[u]["answer"], d[u]["answer"], ("mutates_via",)) for u in us)
+            via = f" / via {ok}"
         print(
             f"{m:6} n={n:2}: {per[0]} / {per[1]} / {per[2]} / {dm} ({100 * dm // n}%)"
-            f" / {al} ({100 * al // n}%)"
+            f" / {al} ({100 * al // n}%){via}"
         )
     print(f"\nby size, dir+mut agreeing with {args.ref}:")
     for lo, hi in ((0, 21), (21, 61), (61, 100000)):

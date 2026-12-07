@@ -25,17 +25,18 @@ from codegraph_store.settings import resolve
 from neo4j import GraphDatabase
 
 HERE = Path(__file__).parent
-PROMPT_FILE = HERE / "prompt-v2.md"  # the current version; --prompt picks another
-PRIMITIVES = [
-    "App::DocumentObject::touch",
-    "App::DocumentObject::purgeTouched",
-    "App::DocumentObject::enforceRecompute",
-    "App::Document::addObject",
-    "App::Document::removeObject",
-    "App::Document::breakDependency",
-    "App::PropertyLink::setValue",
-    "App::PropertyLinkList::setValues",
-]
+PROMPT_FILE = HERE / "prompt-v3.md"  # the current version; --prompt picks another
+KIND_OF = {  # mutation primitive -> the kind of change it makes
+    "App::DocumentObject::touch": "recompute-state",
+    "App::DocumentObject::purgeTouched": "recompute-state",
+    "App::DocumentObject::enforceRecompute": "recompute-state",
+    "App::Document::addObject": "objects",
+    "App::Document::removeObject": "objects",
+    "App::Document::breakDependency": "links",
+    "App::PropertyLink::setValue": "links",
+    "App::PropertyLinkList::setValues": "links",
+}
+PRIMITIVES = list(KIND_OF)
 KINDS = {"objects", "links", "recompute-state"}
 
 TARGETS = """
@@ -54,8 +55,9 @@ MATCH (c:Function {uid: $uid})-[r:CALLS]->(f:Function)
 WITH f, r, f.qname IN $primitives AS primitive
 OPTIONAL MATCH path = (f)-[:CALLS*1..2]->(p:Function {project: 'freecad'})
 WHERE p.qname IN $primitives
-WITH f, r, primitive, count(path) > 0 AS reaches
-RETURN f.qname AS qname, f.file AS file, f.line AS line, r.sites AS sites, primitive, reaches
+WITH f, r, primitive, collect(DISTINCT p.qname) AS reached
+RETURN f.qname AS qname, f.file AS file, f.line AS line, r.sites AS sites, primitive,
+       size(reached) > 0 AS reaches, reached
 ORDER BY primitive DESC, reaches DESC, f.qname
 LIMIT 40
 """
@@ -104,12 +106,15 @@ def pack(t: dict, callees: list[dict], source: str) -> str:
         "```",
         "",
         "Project functions it calls",
-        "(P = mutation primitive, R = reaches a primitive within 2 calls):",
+        "(P = mutation primitive, R = reaches a primitive within 2 calls, -> its kind):",
     ]
     for c in callees:
         mark = "P" if c["primitive"] else ("R" if c["reaches"] else "-")
         site = ", ".join((c["sites"] or [])[:3])
-        out.append(f"  [{mark}] {c['qname']}  (calls at {site or '?'})")
+        line = f"  [{mark}] {c['qname']}  (calls at {site or '?'}"
+        if c["reaches"] and not c["primitive"]:
+            line += "; reaches " + ", ".join(f"{q} -> {KIND_OF[q]}" for q in sorted(c["reached"]))
+        out.append(line + ")")
     if not callees:
         out.append("  (none recorded)")
     return "\n".join(out)
@@ -152,7 +157,7 @@ def check(answer: dict | None, t: dict) -> list[str]:
     if answer is None:
         return ["no_json"]
     problems = []
-    if not set(answer.get("mutates") or []) <= KINDS:
+    if not set(answer.get("mutates") or []) | set(answer.get("mutates_via") or []) <= KINDS:
         problems.append("bad_kind")
     if answer.get("directness") not in {"direct", "indirect", "none"}:
         problems.append("bad_directness")
@@ -174,6 +179,21 @@ def finished(records: list[dict]) -> set[str]:
     return {u for u, r in last.items() if r["answer"] is not None or r.get("escalate")}
 
 
+def only(path: Path | None, targets: list[dict]) -> list[dict]:
+    """The targets whose uids the file lists (all targets without a file)."""
+    if path is None:
+        return targets
+    want = {
+        line.split()[0]
+        for line in path.read_text().splitlines()
+        if line.strip()[:1] not in ("", "#")
+    }
+    missing = want - {t["uid"] for t in targets}
+    if missing:
+        sys.exit(f"{path}: {len(missing)} uids are not targets, e.g. {sorted(missing)[0]}")
+    return [t for t in targets if t["uid"] in want]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--limit", type=int, default=0, help="at most this many new targets")
@@ -186,6 +206,7 @@ def main() -> int:
         help="the server's context size ($LLM_CTX); caps the retry's token budget",
     )
     ap.add_argument("--prompt", default=PROMPT_FILE.name, help="prompt file in this folder")
+    ap.add_argument("--only", type=Path, help="file of target uids (one per line) to run alone")
     ap.add_argument(
         "--model",
         default=os.environ.get("LLM_MODEL"),
@@ -223,7 +244,7 @@ def main() -> int:
     with drv.session(database=s.database, default_access_mode="READ") as ses:
         rev = loaded_revision(ses)
         check_checkout(root, rev)
-        targets = [dict(r) for r in ses.run(TARGETS, primitives=PRIMITIVES)]
+        targets = only(args.only, [dict(r) for r in ses.run(TARGETS, primitives=PRIMITIVES)])
         todo = [t for t in targets if t["uid"] not in done]
         if args.limit:
             todo = todo[: args.limit]

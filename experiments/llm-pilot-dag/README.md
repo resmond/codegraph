@@ -36,11 +36,13 @@ says that each one calls a primitive. The model judges:
 ## Context pack (per target, ~1-4K tokens)
 - the target's signature, location and source at the loaded revision, with line numbers;
 - its project callees (up to 40), each marked if it is a primitive, or reaches one within two
-  calls;
+  calls (then with the primitives it reaches and their kinds);
 - its class, when it is a method.
 
 ## Output (one JSON object per target)
-`mutates` (list of kinds), `directness`, `conditional` (always / some-paths), `summary` (one
+`mutates` (list of kinds), from prompt v3 `mutates_via` (kinds that only a called [R] function
+changes, read from the primitives the pack lists for it; the review of 2026-12-07 in
+`results-2026-12-06.md` says why), `directness`, `conditional` (always / some-paths), `summary` (one
 line, at most 25 words), `evidence` (list of `file:line` inside the target), `confidence`
 (low / medium / high).
 
@@ -60,7 +62,9 @@ export LLM_URL=http://127.0.0.1:8080
 uv run python experiments/llm-pilot-dag/run.py --limit 3   # look at three first
 uv run python experiments/llm-pilot-dag/run.py             # all; resumable (skips done uids)
 ```
-The FreeCAD checkout must be clean and at the loaded run's revision.
+The FreeCAD checkout must be clean and at the loaded run's revision. `--only <file>` runs just
+the targets whose uids the file lists, one per line (e.g. `disputed-v2.txt`: the 23 where some
+model's prompt-v2 answer differs from Opus's); `claude_ref.py` takes it too.
 
 A reply with no JSON answer (so far always a thinking model that ran out of tokens) is asked
 again once, with twice `--max-tokens`. Give the server's context size (`--ctx` or `$LLM_CTX`,

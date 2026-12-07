@@ -33,6 +33,7 @@ from run import (  # the pilot's own target query, pack and checks
     excerpt,
     finished,
     loaded_revision,
+    only,
     pack,
     sha,
 )
@@ -60,6 +61,11 @@ SCHEMA = {
     "required": ["mutates", "directness", "conditional", "summary", "evidence", "confidence"],
     "additionalProperties": False,
 }
+SCHEMA_VIA = {  # prompt v3 on: kinds changed only through [R] callees
+    **SCHEMA,
+    "properties": {**SCHEMA["properties"], "mutates_via": SCHEMA["properties"]["mutates"]},
+    "required": [*SCHEMA["required"], "mutates_via"],
+}
 
 
 def cost(model: str, usage) -> float:
@@ -71,13 +77,13 @@ def cost(model: str, usage) -> float:
     ) / 1e6
 
 
-def ask(client, model: str, effort: str, max_tokens: int, system: str, user: str):
+def ask(client, model: str, effort: str, max_tokens: int, system: str, user: str, schema: dict):
     kwargs = dict(
         model=model,
         max_tokens=max_tokens,
         system=system,
         messages=[{"role": "user", "content": user}],
-        output_config={"effort": effort, "format": {"type": "json_schema", "schema": SCHEMA}},
+        output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
     )
     if model in FALLBACK_OK:
         kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
@@ -95,6 +101,7 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="at most this many new targets per model")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--prompt", default=PROMPT_FILE.name, help="prompt file in this folder")
+    ap.add_argument("--only", type=Path, help="file of target uids (one per line) to run alone")
     args = ap.parse_args()
 
     models = [m.strip() for m in args.models.split(",") if m.strip()]
@@ -106,13 +113,14 @@ def main() -> int:
     prompt = prompt_file.read_text()
     tag = "" if prompt_file.stem == "prompt-v1" else "-" + prompt_file.stem  # v1 dirs predate this
     system, user_tpl = prompt.split("\n## User\n")
+    schema = SCHEMA_VIA if '"mutates_via"' in prompt else SCHEMA
     root = load_project("freecad").root
     s = resolve()
     drv = GraphDatabase.driver(s.uri, auth=s.credentials())
     with drv.session(database=s.database, default_access_mode="READ") as ses:
         rev = loaded_revision(ses)
         check_checkout(root, rev)
-        targets = [dict(r) for r in ses.run(TARGETS, primitives=PRIMITIVES)]
+        targets = only(args.only, [dict(r) for r in ses.run(TARGETS, primitives=PRIMITIVES)])
         packs = {}
         for t in targets:
             callees = [dict(r) for r in ses.run(CALLEES, uid=t["uid"], primitives=PRIMITIVES)]
@@ -151,7 +159,13 @@ def main() -> int:
                     return None
             p = packs[t["uid"]]
             msg, wall = ask(
-                client, model, args.effort, args.max_tokens, system, user_tpl.replace("{pack}", p)
+                client,
+                model,
+                args.effort,
+                args.max_tokens,
+                system,
+                user_tpl.replace("{pack}", p),
+                schema,
             )
             text = next((b.text for b in msg.content if b.type == "text"), "")
             answer = None
