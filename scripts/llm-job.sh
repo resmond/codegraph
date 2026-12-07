@@ -45,7 +45,9 @@ h = (datetime.fromisoformat(s["to"]) - datetime.fromisoformat(s["from"])).total_
 devs = ", ".join(
     "%s %.0f W" % (d, v["power_w"]["mean"]) for d, v in s["devices"].items() if "power_w" in v
 )
-print("energy (this host): %.0f Wh over %.2f h; mean %s" % (s["energy_wh"], h, devs))
+seen = max((v["samples"] for v in s["devices"].values()), default=0) * 5 / 3600  # 5 s samples
+part = "" if seen >= 0.9 * h else " (hwlog covered only %.2f h of it)" % seen
+print("energy (this host): %.0f Wh over %.2f h%s; mean %s" % (s["energy_wh"], h, part, devs))
 EOF
 }
 
