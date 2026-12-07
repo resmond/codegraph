@@ -14,7 +14,11 @@
 # Job settings (optional): ~/.config/codegraph/llm.env, a 0600 file of VAR=value lines given to
 # every job (e.g. LLM_URL, LLM_MODEL, ANTHROPIC_API_KEY). Never commit it; never print it.
 # Records: whatever the job writes (the pilot: ~/.cache/codegraph/llm-runs/). State of each job:
-# ~/.cache/codegraph/llm-jobs/<unit>.{job,exit}.
+# ~/.cache/codegraph/llm-jobs/<unit>.{job,exit,energy}.
+# Energy: where the host runs hwlog (homelab tools/hwlog.py, the `hwlog` command), status shows
+# this host's GPU and CPU-package energy over the job's time, and <unit>.energy keeps it (JSON)
+# once the job ends. It is the whole host's draw, model server included; a model served by
+# another machine is not in it.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 STATE="$HOME/.cache/codegraph/llm-jobs"
@@ -22,7 +26,28 @@ TREES="$HOME/.cache/codegraph/worktrees"
 ENVFILE="$HOME/.config/codegraph/llm.env"
 export PATH="$HOME/.local/bin:$PATH"
 
-usage() { sed -n '2,19p' "$0"; exit 2; }
+usage() { sed -n '2,21p' "$0"; exit 2; }
+
+energy_json() {  # $1 from, $2 to (ISO; empty = now): hwlog's summary as JSON, or nothing
+  command -v hwlog >/dev/null || return 0
+  hwlog summary --from "$1" ${2:+--to "$2"} --json 2>/dev/null || true
+}
+
+energy_line() {  # JSON on stdin -> one line: total Wh, hours, mean power per device
+  local json
+  json=$(cat)
+  [[ -n $json ]] || return 0
+  python3 - "$json" <<'EOF' 2>/dev/null || true
+import json, sys
+from datetime import datetime
+s = json.loads(sys.argv[1])
+h = (datetime.fromisoformat(s["to"]) - datetime.fromisoformat(s["from"])).total_seconds() / 3600
+devs = ", ".join(
+    "%s %.0f W" % (d, v["power_w"]["mean"]) for d, v in s["devices"].items() if "power_w" in v
+)
+print("energy (this host): %.0f Wh over %.2f h; mean %s" % (s["energy_wh"], h, devs))
+EOF
+}
 
 graph_rev() {  # loaded revision of a project, from its :Run node
   (cd "$HERE" && uv run --quiet python - "$1" <<'EOF'
@@ -109,7 +134,12 @@ run_inner() {  # _run <state prefix> <command...>: run, then record the exit sta
   local prefix=$1; shift
   local rc=0
   "$@" || rc=$?
-  printf 'exit=%s\nended=%s\n' "$rc" "$(date -Is)" >"$prefix.exit"
+  local ended started
+  ended=$(date -Is)
+  printf 'exit=%s\nended=%s\n' "$rc" "$ended" >"$prefix.exit"
+  started=$(sed -n 's/^started=//p' "$prefix.job")
+  energy_json "$started" "$ended" >"$prefix.energy"
+  [[ -s $prefix.energy ]] || rm -f "$prefix.energy"
   exit "$rc"
 }
 
@@ -127,6 +157,11 @@ status() {
     fi
     echo "$unit: $state"
     echo "  $(sed -n 's/^command=//p' "$f" | cut -c1-110)"
+    if [[ -f ${f%.job}.energy ]]; then
+      energy_line <"${f%.job}.energy" | sed 's/^/  /'
+    elif [[ $state == running* ]]; then
+      energy_json "$(sed -n 's/^started=//p' "$f")" "" | energy_line | sed 's/^/  /'
+    fi
     journalctl --user -u "$unit" -n 2 -o cat --no-pager 2>/dev/null | cut -c1-110 | sed 's/^/  | /'
   done
 }
