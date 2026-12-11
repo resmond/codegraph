@@ -6,7 +6,8 @@ the tools, the facts we expect from each, what they cannot see, and the formats 
 they follow. It is meant to be the starting point for deciding what to add or change.
 How to build each project and what is parsed: [projects.md](projects.md). Why the tools and
 versions were chosen: [decisions.md](decisions.md) §3. How to query the result:
-[schema-guide.md](schema-guide.md). Missing facts that sessions have hit: [graph-gaps.md](graph-gaps.md).
+[schema-guide.md](schema-guide.md). Missing facts that sessions have hit: [graph-gaps.md](graph-gaps.md). Where code crosses
+between languages and programs: [boundaries.md](boundaries.md).
 
 ## 1. The pipeline at a glance
 
