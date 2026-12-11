@@ -185,6 +185,11 @@ by `staticCallback_fuse` (wrapper) and `TopoShapePy::fuse`, and used by 57 Pytho
 `translate`); `recompute` is ambiguous between `App.Document` and `App.DocumentObject`
 (`candidates: 2`). The full FreeCAD lift comes with the first schema-0.5 night run.
 
+**First use (2026-12-11): which Python changes the dependency graph.** With the lift, the
+dag-mutation question crosses this boundary as a graph query: Python `USES` a binding endpoint
+whose C++ implementation reaches a mutation primitive (starter query 25; the static answer
+for the C++ side scores 52/58 against the LLM pilot's reference: `experiments/static-dag/`).
+
 **What reasoning adds.** It resolves receivers that are dynamic (`getattr`, objects passed in
 from elsewhere), and narrows the `pattern` links to the right class. It also writes the
 contract text for each binding class.
