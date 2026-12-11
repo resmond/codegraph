@@ -11,6 +11,8 @@ Per project (schema 0.4): the compiler and the project/skip rules come from its 
   compiler's ``.cfg`` include setup, so we pass ``-nostdinc -nostdinc++`` and then ``-isystem``
   for every path the real ``clang++`` searches.
 - ``-ferror-limit=0``: never stop a TU early; errors are counted in the ``tu`` record instead.
+- C translation units (``.c``, e.g. LinuxCNC) get the compiler's C include search list
+  (``base_args("c")``); libclang picks the language from the file suffix.
 """
 
 from __future__ import annotations
@@ -76,10 +78,11 @@ class Toolchain:
         out = subprocess.run([str(self.clangxx), "--version"], capture_output=True, text=True)
         return out.stdout.splitlines()[0] if out.stdout else "unknown"
 
-    def base_args(self) -> list[str]:
-        """Flags that reproduce the compiler's own include search order."""
+    def base_args(self, lang: str = "c++") -> list[str]:
+        """Flags that reproduce the compiler's own include search order for ``lang`` ("c++" or
+        "c": a C translation unit must not see libstdc++'s directories first)."""
         out = subprocess.run(
-            [str(self.clangxx), "-E", "-x", "c++", "-", "-v"],
+            [str(self.clangxx), "-E", "-x", lang, "-", "-v"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
@@ -135,11 +138,20 @@ class Toolchain:
 
 
 def load_compile_db(tc: Toolchain) -> list[dict]:
-    """Entries with ``file`` and cleaned ``args`` (no compiler, -c, -o, or the source itself)."""
+    """Entries with ``file`` and cleaned ``args`` (no compiler, -c, -o, or the source itself).
+
+    Relative paths (autotools under bear, e.g. LinuxCNC: ``-I.``, ``hal/hal_lib.c``) are relative
+    to the entry's ``directory``: the source is matched there and ``-working-directory`` tells
+    libclang where to resolve the rest. CMake writes absolute paths, so FreeCAD is unaffected."""
+    import os
+
     entries = []
     for e in json.loads(tc.compile_db.read_text()):
         raw = e.get("arguments") or shlex.split(e["command"])
-        args, skip = [], False
+        d = e.get("directory", "")
+        src = os.path.normpath(os.path.join(d, e["file"]))
+        e = {**e, "file": src}
+        args, skip = ([f"-working-directory={d}"] if d else []), False
         for a in raw[1:]:
             if skip:
                 skip = False
@@ -147,7 +159,7 @@ def load_compile_db(tc: Toolchain) -> list[dict]:
             if a == "-o":
                 skip = True
                 continue
-            if a == "-c" or a == e["file"]:
+            if a == "-c" or a == src or os.path.normpath(os.path.join(d, a)) == src:
                 continue
             args.append(a)
         entries.append({"file": e["file"], "dir": e.get("directory", ""), "args": args})

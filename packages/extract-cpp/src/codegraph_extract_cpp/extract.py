@@ -113,15 +113,23 @@ class TuExtractor:
         self.tc = tc
         self.index = index
         self.base_args = base_args
+        self._c_args: list[str] | None = None  # C TUs: the compiler's C include list, on first use
         self.done_headers: set[str] = set()  # headers already walked by this process
         self.seen_syms: set[tuple] = set()
+
+    def _base_for(self, main: str) -> list[str]:
+        if main.endswith(".c"):
+            if self._c_args is None:
+                self._c_args = self.tc.base_args("c")
+            return self._c_args
+        return self.base_args
 
     def run(self, entry: dict, out_path: Path) -> dict:
         main = entry["file"]
         t0 = time.perf_counter()
         tu = self.index.parse(
             main,
-            args=self.base_args + entry["args"],
+            args=self._base_for(main) + entry["args"],
             options=ci.TranslationUnit.PARSE_DETAILED_PROCESSING_RECORD,
         )
         parse_s = time.perf_counter() - t0

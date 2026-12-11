@@ -1,0 +1,32 @@
+# LinuxCNC: C and C++ (HAL, motion, task, interpreter, NML) plus Python (QtVcp, GladeVCP, the
+# linuxcnc module's users). Autotools build in src/ with system clang-21 (matches libclang 21),
+# run under bear; configure once and what is parsed: docs/projects.md.
+name = "linuxcnc"
+root = "~/src/linuxcnc"
+module_rule = "depth:3"            # src/emc/task/x.cc -> src/emc/task; src/hal/components; lib/python/qtvcp
+
+[cpp]
+build = "build/analytics"          # only compile_commands.json (bear output); objects stay in src/
+compiler = "/usr/bin/clang++-21"
+project_dirs = ["src", "include"]  # src/objects holds the C that halcompile makes from .comp files
+exclude = []
+skip_tu = []
+skip_tu_names = ["qrc_", "moc_"]
+
+[python]
+paths = ["lib/python/*.py", "src/*.py", "share/qtvcp/*.py"]   # git pathspecs
+exclude = []
+strip_prefix = "lib/python/"       # lib/python/qtvcp/core.py -> qtvcp.core (its import name)
+
+[git]
+paths = ["src", "lib/python", "share/qtvcp", "docs/src"]
+suffixes = [".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".comp", ".py", ".ui", ".adoc"]
+
+[build]
+# incremental, in the checkout; bear --append keeps entries for files make did not rebuild, and
+# entries for files that no longer exist are dropped
+command = "mkdir -p build/analytics && cd src && nice -n 10 bear --append --output ../build/analytics/compile_commands.json -- make -j12 && python3 -c 'import json,os,sys; p=\"../build/analytics/compile_commands.json\"; d=json.load(open(p)); k=[e for e in d if os.path.exists(os.path.join(e[\"directory\"], e[\"file\"]))]; json.dump(k, open(p, \"w\"), indent=1); print(len(k), \"of\", len(d), \"compile commands kept\")'"
+
+[sync]
+policy = "follow"
+branch = "master"

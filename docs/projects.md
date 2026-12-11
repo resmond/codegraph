@@ -12,6 +12,7 @@ expect. The night run (`scripts/nightly.sh`) then syncs, builds, extracts and lo
 | FreeCAD | `~/src/FreeCAD` | C++ + Python | pixi `build-release` -> `build/release/compile_commands.json` | follow `main` (clean checkout only) |
 | OpenSCAD | `~/src/openscad` | C++17 | CMake + Ninja with clang-21 -> `build/release/compile_commands.json` | follow `master` |
 | NodeGraphQt | `~/src/NodeGraphQt` | Python | none (pure Python) | pin `v0.6.44` |
+| LinuxCNC | `~/src/linuxcnc` | C + C++ + Python | autotools in `src/` with clang-21 under `bear` -> `build/analytics/compile_commands.json` | follow `master` |
 
 All checkouts need full history: `cg-extract-git` reads churn, authors and co-change from it.
 
@@ -71,6 +72,58 @@ What gets parsed (counts at `master` edbc49b3e, 2026-11-30): `compile_commands.j
 Pure Python: nothing to build. The profile pins the tag `v0.6.44`, the release qt-graphkit runs,
 so the graph describes the code actually in use; `master` was `v0.6.44` + 4 commits
 (db8a1d1, 2026-03-12) when it was added. Move the pin when qt-graphkit moves.
+
+## LinuxCNC
+
+Added 2026-12-11. C (HAL, components, drivers, motion, trajectory planner), C++ (task,
+interpreter, NML, tool data) and Python (QtVcp, GladeVCP, the screens' handlers). Clone with full
+history (`git clone https://github.com/LinuxCNC/linuxcnc.git ~/src/linuxcnc`), then install the
+build dependencies the way LinuxCNC's CI does (`.github/scripts/install-deps.sh`; needs `sudo`):
+
+```bash
+cd ~/src/linuxcnc
+debian/configure no-docs
+sudo apt-get install --yes --no-install-recommends devscripts equivs bear
+sudo apt-get build-dep --yes --no-install-recommends .
+```
+
+Configure once, in-tree (autotools; `uspace` keeps real-time kernel modules out). Run it with a
+plain `PATH`: configure records the first `python3` it finds, and a project venv on `PATH`
+(e.g. another repository's `.venv`) ends up in `halcompile`'s shebang, without `yapps`:
+
+```bash
+cd ~/src/linuxcnc/src
+./autogen.sh
+env PATH=/usr/local/bin:/usr/bin:/bin CC=clang-21 CXX=clang++-21 \
+  ./configure --with-realtime=uspace --disable-check-runtime-deps
+```
+
+The profile's `[build]` command then runs `make -j12` under `bear --append`, writing
+`build/analytics/compile_commands.json` (only that file lives there; objects stay in `src/`, so
+`module_of` does not file the sources under "build") and dropping entries for files that no
+longer exist. The first build took under 2 minutes on 14 cores (2026-12-11). The build writes only ignored
+or untracked files, so the night run's clean-checkout sync still works. `sudo make setuid` is
+not needed: nothing is run.
+
+Two extractor changes came with it: C translation units get the compiler's C include list
+(`Toolchain.base_args("c")`), and relative paths in a compile entry (autotools under bear) are
+resolved against its `directory` (`-working-directory`). A source compiled twice (HAL code is
+built for user space, `-DULAPI`, and for real time, `-DRTAPI`) is parsed once, from the entry
+with more arguments, which is the real-time one.
+
+What gets parsed (counts at `master` 5ffa28c87b, 2026-12-11): `compile_commands.json` lists
+533 entries for 493 source files (405 C, 128 C++ entries):
+
+| Part | Files | Treatment |
+|---|---:|---|
+| `src/hal` (drivers 52, classicladder 40, components 25, user_comps 22, utils 15, ...) and `src/objects/hal` (140: C that `halcompile` makes from the `.comp` files) | 293 | parsed; a test run of all of them took 0.4 minutes on 4 workers with 0 errors |
+| `src/emc` (tp 48, kinematics 36, rs274ngc 33, motion 17, usr_intf 12, tooldata 8, task, ...) | about 180 | parsed |
+| `src/libnml`, `src/libposemath`, `src/rtapi` | the rest | parsed |
+
+The generated component C is parsed as project code; its source of truth is the `.comp` file
+beside it in `src/hal/components/` (git history is read from the `.comp`). Python: 407 files
+(`lib/python`, `src`, `share/qtvcp`), all parsed; `lib/python/` is stripped from module names, so
+`lib/python/qtvcp/core.py` is `qtvcp.core`, its import name.
 
 ## Adding a project
 

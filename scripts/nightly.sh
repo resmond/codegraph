@@ -10,7 +10,7 @@
 #   scripts/nightly.sh run --dry-run    walk the steps and decisions; run and change nothing
 #
 # A run, in order (a failed step skips only what depends on it). Steps 1-4 run per project
-# ($NIGHTLY_PROJECTS, default "freecad openscad nodegraphqt"; profiles in
+# ($NIGHTLY_PROJECTS, default "freecad openscad nodegraphqt linuxcnc"; profiles in
 # packages/schema/src/codegraph_schema/projects/*.toml, read with `uv run cg-project`):
 #   1. sync-<p>     follow: fast-forward the profile's branch - only if clean and on it;
 #                   pin: check out the profile's tag/commit - only if clean
@@ -35,7 +35,7 @@
 # a run with its own NIGHTLY_OUT, e.g. a pipeline.sh run, leaves nightly-latest alone).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
+PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
 STEPS=" ${NIGHTLY_STEPS:-sync build extract load hooks queue baseline} "
 want() { [[ $STEPS == *" $1 "* ]]; }
 HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"

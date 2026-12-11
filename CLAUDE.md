@@ -1,6 +1,6 @@
 # codegraph
 
-codegraph turns source trees - FreeCAD, plus OpenSCAD and NodeGraphQt (schema 0.4, one project
+codegraph turns source trees - FreeCAD, plus OpenSCAD, NodeGraphQt and LinuxCNC (schema 0.4, one project
 per profile in `packages/schema/src/codegraph_schema/projects/`) - into a queryable graph in Neo4j. Extractors parse
 FreeCAD's C++ with libclang (via the build's `compile_commands.json`), its Python with `ast`,
 and its git history, writing regenerable JSONL fact records; a loader puts them into Neo4j,

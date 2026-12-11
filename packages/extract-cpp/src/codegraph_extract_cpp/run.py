@@ -86,6 +86,16 @@ def main(argv: list[str] | None = None) -> int:
 
     all_entries = load_compile_db(tc)
     entries = [e for e in all_entries if a.match in e["file"] and not tc.skip_tu(e["file"])]
+    # One TU per source file: a file compiled twice (LinuxCNC builds HAL sources for user space
+    # and for real time, -DULAPI / -DRTAPI) would write the same output file twice. Keep the
+    # entry with the most arguments (the more specific configuration); ties keep the first.
+    by_file: dict[str, dict] = {}
+    for e in entries:
+        if e["file"] not in by_file or len(e["args"]) > len(by_file[e["file"]]["args"]):
+            by_file[e["file"]] = e
+    if len(by_file) < len(entries):
+        print(f"{len(entries) - len(by_file)} duplicate compile entries dropped (one TU per file)")
+    entries = list(by_file.values())
     skipped = len(all_entries) - len([e for e in all_entries if not tc.skip_tu(e["file"])])
     # Largest sources first: better load balance at the end of the run.
     entries.sort(

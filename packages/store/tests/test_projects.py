@@ -12,7 +12,7 @@ from codegraph_store.model import build_graph, run_project
 
 
 def test_profiles_exist():
-    assert {"freecad", "openscad", "nodegraphqt"} <= set(names())
+    assert {"freecad", "openscad", "nodegraphqt", "linuxcnc"} <= set(names())
     with pytest.raises(KeyError):
         load_project("nope")
 
@@ -53,6 +53,20 @@ def test_openscad_rules(tmp_path):
     assert p.module_of("src/core/node.cc") == "src/core"
     assert p.module_of("src/openscad.cc") == "src"
     assert p.module_of("build/release/objects/parser.cxx") == "build"
+    assert str(p.compiler) == "/usr/bin/clang++-21"
+
+
+def test_linuxcnc_rules(tmp_path):
+    p = load_project("linuxcnc", tmp_path)
+    r = str(tmp_path)
+    assert p.is_project_file(f"{r}/src/hal/hal_lib.c")
+    assert p.is_project_file(f"{r}/src/objects/hal/components/and2.c")  # halcompile output
+    assert p.is_project_file(f"{r}/include/rtapi.h")
+    assert not p.is_project_file("/usr/include/stdio.h")
+    assert p.module_of("src/emc/task/emctaskmain.cc") == "src/emc/task"
+    assert p.module_of("src/hal/hal_lib.c") == "src/hal"  # not "build": objects stay in src/
+    assert p.module_of("lib/python/qtvcp/core.py") == "lib/python/qtvcp"
+    assert p.python_strip_prefix == "lib/python/" and p.sync["branch"] == "master"
     assert str(p.compiler) == "/usr/bin/clang++-21"
 
 

@@ -21,7 +21,7 @@
 #       or SSH session and blocks sleep while it runs; follow: journalctl --user -fu pipeline-<time>
 #
 # Settings (optional): ~/.config/codegraph/pipeline.env, a shell file of variables:
-#   NIGHTLY_PROJECTS  projects (default: freecad openscad nodegraphqt)
+#   NIGHTLY_PROJECTS  projects (default: freecad openscad nodegraphqt linuxcnc)
 #   NIGHTLY_WORKERS   cg-extract-cpp workers (default 6)
 #   PIPELINE_LOAD     no = never run load on this machine (default yes); see "One writer at a time"
 # Results: ~/.cache/codegraph/pipeline-<time>/ (summary.txt, one log per step); a --bg run's
@@ -32,7 +32,7 @@ CACHE="$HOME/.cache/codegraph"
 CONF="${CODEGRAPH_PIPELINE_ENV:-$HOME/.config/codegraph/pipeline.env}"
 # shellcheck source=/dev/null
 [[ -f $CONF ]] && source "$CONF"
-PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt}"
+PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
 WORKERS="${NIGHTLY_WORKERS:-6}"
 LOAD="${PIPELINE_LOAD:-yes}"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
