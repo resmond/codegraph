@@ -7,10 +7,11 @@ entries of 2026-12-07 in [graph-gaps.md](graph-gaps.md), the Python half of the 
 pilot (`experiments/llm-pilot-dag/`), and Coin3D, which shows up only as nameless `External`
 stubs.
 
-**Status (2026-12-11): boundaries A and B are lifted; C is not yet.** `cg-lift-boundaries`
+**Status (2026-12-11): boundaries A, B and C are lifted** (C on a scratch run: LinuxCNC's
+first load is tonight's night run). `cg-lift-boundaries`
 (`packages/boundaries`) writes `:Boundary`, `:Endpoint`, `DECLARES`, `IMPLEMENTS`, `USES` and
 `GENERATES` for FreeCAD's Python/C++ boundary (§3, "The lift") and for the CSG format between
-FreeCAD and OpenSCAD (§4, "The lift"). The night run runs it after the
+FreeCAD and OpenSCAD (§4, "The lift") and for LinuxCNC's Python and C/C++ (§5, "The lift"). The night run runs it after the
 loads. `:BuildTarget`, `BUILT_FROM`, `LINKS` and `MATCHES` are still `planned` in the schema.
 What each extractor reads today: [extraction-tools.md](extraction-tools.md).
 
@@ -279,7 +280,7 @@ Our Python extractor records `import linuxcnc` as an unresolved `PyExternal` tod
 |---|---|---|
 | `linuxcnc` | `src/emc/usr_intf/axis/extensions/emcmodule.cc` | CPython `PyModuleDef` (line 3354), types whose attributes are `PyMemberDef` / `PyGetSetDef` tables over the status structures (`Stat_members`, line 1136; `Stat_getsetlist`, line 1614) |
 | `_hal` (wrapped by `hal.py`) | `src/hal/halmodule.cc` | CPython `PyModuleDef` |
-| `gcode` | `src/emc/rs274ngc/gcodemodule.cc` | CPython; runs the interpreter for previews |
+| `gcode` | `src/emc/rs274ngc/gcodemodule.cc` | pybind11 (`PYBIND11_MODULE`; corrected 2026-12-11, was listed as CPython); runs the interpreter for previews |
 | `_togl`, `tkdar` | `src/emc/usr_intf/axis/extensions/` | CPython (C) |
 | `interpreter`, `emccanon` | `src/emc/rs274ngc/interpmodule.cc`, `canonmodule.cc` | Boost.Python, **embedded**: registered as built-ins (`rs274ngc_pre.cc:121`) for the interpreter's Python plugins |
 | `lineardeltakins`, `rotarydeltakins` | `src/emc/kinematics/` | Boost.Python |
@@ -310,6 +311,39 @@ belongs to the program it is linked into (open item 3).
 - `BOOST_PYTHON_MODULE` bodies are `def("name", &fn)` and `class_<T>("Name").def(...)` call
   chains: an AST match as well.
 - `forward*("name", ...)` and `python_plugin->call(...)`: string literals at the call sites.
+
+**The lift (`cg-lift-boundaries`, 2026-12-11; rules in `rules.py` and `cppbind.py`).**
+- *CPython tables:* the rules of boundary A, unchanged: `linuxcnc`, `_hal` (types
+  `hal.component`, `hal.item`, ...), `_togl`, `tkdar`. `PyMemberDef` attributes are
+  `IMPLEMENTS`-ed by the status-structure field (66 of `linuxcnc.stat`'s 99 attributes; the
+  rest are `PyGetSetDef` functions such as `Stat_position`).
+- *Boost.Python:* in `init_module_<name>()`, `def("f", &fn)`, `class_<T>("Name")` and its
+  `.def` / `.add_property` (getter and setter). 163 functions (`emccanon.CHANGE_TOOL`), 9
+  methods and 108 properties of `interpreter.Interp`. `enum_` values are not lifted.
+- *pybind11:* `m.def("f", ...)` in `pybind11_init_<name>()`: `gcode.parse` and four more;
+  lambdas have no function to implement them, so they are declared only.
+- *Calls back into Python:* in `gcodemodule.cc` (listed in `boundaries.toml`), the names given
+  to `forward*`, `attr` and `hasattr` are `py-callback:gcode.canon.<name>` endpoints used by the
+  C++ canon function; Python methods of that name implement them (`pattern`): `straight_feed`
+  -> `rs274.interpret.Translated.straight_feed` and `PrintCanon.straight_feed`. 58 uses, 28
+  names implemented.
+- *Python uses:* as in boundary A. Two refinements made here, applied to every boundary: names
+  of Python's built-in, Qt-signal and logging methods (`get`, `connect`, `debug`) are never
+  linked by name (they were `hal.item.get` 540 times and `_hal.connect` 418 times), and each
+  pattern link carries `py_candidates`, the project's own Python methods of the same name.
+
+On a scratch run of LinuxCNC master: 590 endpoints; 179 exact Python uses (`hal.component`,
+`linuxcnc.stat`, `linuxcnc.ini`, `linuxcnc.command`), about 4,100 by name; QtVcp uses 43 of the
+endpoints (`stat.poll`, `command.wait_complete`, `command.mdi`, ...). Starter query 24.
+
+Not lifted yet, and why:
+- *Attribute reads* (`s.position` after `s.poll()`): Python's side records calls only, so the
+  first competency question has its C side (field and getter) but not its readers. Needs
+  attribute-read records in `cg-extract-py`.
+- *Which C++ writes a status field:* C++ writes to fields are not facts yet (only types used).
+- *Remaps and oword plugins:* `python_plugin->call(module, name, ...)` takes names from
+  variables and the INI file, so there is nothing static to join; a job for reasoning.
+- *The three canon programs:* still one merged node per canon function (open item 3).
 
 **What reasoning adds.** It works out which Python object a forwarded call reaches (the
 callback object passed to `gcode.parse`). It also writes the contract text for the status

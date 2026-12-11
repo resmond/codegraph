@@ -17,9 +17,17 @@ from pathlib import Path
 from codegraph_schema.projects import load_project
 from neo4j import Driver
 
-from . import csg, rules
+from . import cppbind, csg, rules
 
 RUNS_ROOT = Path("~/.cache/codegraph/runs").expanduser()
+# callargs every lift reads: PyCXX, OpenSCAD's toString, Boost.Python and pybind11 modules
+CALLARG_KEYS = (
+    "ExtensionModule",
+    "_method#",
+    "@F@toString#",
+    "@F@init_module_",
+    "@F@pybind11_init_",
+)
 # What write() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
 WRITES_LABELS = {"Boundary", "Endpoint"}
 WRITES_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
@@ -36,6 +44,7 @@ class RunFacts:
     py_labels: dict[str, str] = field(default_factory=dict)
     py_files: dict[str, str] = field(default_factory=dict)
     rets: list[dict] = field(default_factory=list)  # only from name() functions
+    py_methods: dict[str, list[str]] = field(default_factory=dict)  # name -> method ids
 
 
 def boundary_records() -> list[dict]:
@@ -60,13 +69,19 @@ def run_project(run: Path) -> str:
 def read_run(run: Path) -> RunFacts:
     project, rev = _run_info(run)
     f = RunFacts(project, rev)
+    keep = {  # callargs kept from these files whatever they call
+        f'"site":"{path}:'
+        for b in boundary_records()
+        if project in b["projects"]
+        for path in (b.get(project, {}).get("callbacks") or {})
+    }
     for p in sorted((run / "tus").glob("*.jsonl")):
         with p.open(encoding="utf-8") as fh:
             for line in fh:
                 if '"t":"init"' in line:
                     f.inits.append(json.loads(line))
                 elif '"t":"callarg"' in line and (
-                    "ExtensionModule" in line or "_method#" in line or "@F@toString#" in line
+                    any(k in line for k in CALLARG_KEYS) or any(f in line for f in keep)
                 ):
                     f.callargs.append(json.loads(line))
                 elif '"t":"ret"' in line and "@F@name#" in line:
@@ -88,6 +103,8 @@ def read_run(run: Path) -> RunFacts:
                 if t in labels:
                     f.py_labels[r["id"]] = labels[t]
                     f.py_files[r["id"]] = r["file"]
+                    if t == "pyfunc" and r.get("method"):
+                        f.py_methods.setdefault(r["name"], []).append(r["id"])
                 elif t == "pycall" and r["tier"] in ("import", "name"):
                     f.pycalls.append(r)
     return f
@@ -125,7 +142,7 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
     generated = {i["file"] for i in f.inits if i["file"].startswith("build/")}
     class_stubs = {p: t for p, t in pyi.items() if not p.endswith(".module.pyi")}
     rules.stub_declarations(lift, class_stubs, generated)
-    rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files)
+    rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods)
 
 
 def _lift_freecad_openscad(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) -> None:
@@ -151,7 +168,19 @@ def _lift_freecad_openscad(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) 
             lift.notes["csg_file_missing"] += 1
 
 
+def _lift_linuxcnc_python_c(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) -> None:
+    bid = b["id"]
+    rules.cpython_tables(lift, f.inits, bid)
+    cppbind.boost_python_modules(lift, f.callargs, bid)
+    cppbind.pybind11_modules(lift, f.callargs, bid)
+    cppbind.python_callbacks(
+        lift, f.callargs, b.get(f.project, {}).get("callbacks") or {}, f.py_methods, bid
+    )
+    rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods)
+
+
 LIFTS = {
+    "linuxcnc-python-c": _lift_linuxcnc_python_c,
     "freecad-python-cpp": _lift_freecad_python_cpp,
     "freecad-openscad": _lift_freecad_openscad,
 }

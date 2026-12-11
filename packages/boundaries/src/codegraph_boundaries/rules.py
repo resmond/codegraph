@@ -324,13 +324,52 @@ def stub_declarations(lift: Lift, stub_texts: dict[str, str], generated_files: s
 # ---- Python side ------------------------------------------------------------------------------
 
 
+# Method names of Python's own types and files, and of the libraries every screen uses (Qt
+# signals and widgets, logging): `d.get(k)`, `sig.connect(f)`, `log.debug(s)` say nothing about
+# which extension type the receiver is, so a by-name call with one of these names is not linked.
+BUILTIN_METHODS = frozenset(
+    name for t in (dict, list, str, bytes, set, tuple, object, int, float) for name in dir(t)
+) | {
+    "read",
+    "write",
+    "close",
+    "flush",
+    "seek",
+    "readline",
+    "readlines",
+    "start",
+    "join",
+    "run",
+    "connect",
+    "disconnect",
+    "emit",
+    "show",
+    "hide",
+    "update",
+    "debug",
+    "info",
+    "warning",
+    "error",
+    "critical",
+    "exception",
+}
+
+
 def python_uses(
-    lift: Lift, pycalls: list[dict], labels: dict[str, str], files: dict[str, str]
+    lift: Lift,
+    pycalls: list[dict],
+    labels: dict[str, str],
+    files: dict[str, str],
+    py_methods: dict[str, list[str]] | None = None,
 ) -> None:
     """Calls that did not resolve inside the project, joined to the endpoints:
     an import target equal to an endpoint key is ``exact``; a call by attribute name links to
     every method endpoint of that name when there are at most MAX_NAME_CANDIDATES (``pattern``,
-    with ``candidates``)."""
+    with ``candidates``). ``py_candidates`` counts the project's own Python methods of that
+    name (``py_methods``), which the receiver may be instead: filter on it for precision.
+    Names in BUILTIN_METHODS are never linked by name."""
+    py_methods = py_methods or {}
+    py_also: dict[str, int] = {}
     keys = {ep.key: uid for uid, ep in lift.endpoints.items() if ep.scheme == "py"}
     by_name: dict[str, list[str]] = defaultdict(list)
     for uid, ep in lift.endpoints.items():
@@ -356,9 +395,12 @@ def python_uses(
             lift.notes["uses_exact_calls"] += 1
         elif c["tier"] == "name":
             hits = by_name.get(c["name"], [])
-            if 0 < len(hits) <= MAX_NAME_CANDIDATES:
+            if hits and c["name"] in BUILTIN_METHODS:
+                lift.notes["uses_name_builtin"] += 1
+            elif 0 < len(hits) <= MAX_NAME_CANDIDATES:
                 for uid in hits:
                     add(src, uid, site, "pattern", len(hits))
+                py_also[c["name"]] = len(py_methods.get(c["name"], []))
                 lift.notes["uses_pattern_calls"] += 1
             elif hits:
                 lift.notes["uses_name_too_many_candidates"] += 1
@@ -374,4 +416,7 @@ def python_uses(
             trust=a["trust"],
             n=a["n"],
             candidates=a["candidates"],
+            py_candidates=py_also.get(lift.endpoints[uid].key.rsplit(".", 1)[-1], 0)
+            if a["trust"] == "pattern"
+            else 0,
         )

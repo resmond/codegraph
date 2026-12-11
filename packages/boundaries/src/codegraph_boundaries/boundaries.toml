@@ -26,3 +26,17 @@ parameters."""
 tokens = "src/Mod/OpenSCAD/tokrules.py"
 grammar = ["src/Mod/OpenSCAD/importCSG.py"]
 writers = ["src/Mod/OpenSCAD/exportCSG.py"]
+
+[[boundary]]
+id = "linuxcnc-python-c"
+title = "LinuxCNC: Python and C/C++"
+projects = ["linuxcnc"]
+mechanisms = ["binding-table", "callback", "link-time"]
+description = """LinuxCNC's Python (screens, hal.py, remap and oword plugins) uses extension
+modules written in C and C++: CPython tables (linuxcnc, _hal, _togl, tkdar), Boost.Python
+(interpreter, emccanon, the delta kinematics) and pybind11 (gcode). gcode.parse calls the
+canon object it is given back by method name. The interpreter's canonical interface is linked
+three times (task, preview, sai): one node in the graph until build targets exist."""
+
+[boundary.linuxcnc.callbacks]
+"src/emc/rs274ngc/gcodemodule.cc" = "gcode.canon"
