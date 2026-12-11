@@ -11,6 +11,8 @@ Schema 0.5 adds the facts that boundaries are built from (docs/boundaries.md):
   (``add_varargs_method("makeBox", &Module::makeBox, ...)``, ``StatusBits.set(Touch)``);
 - ``init``: a namespace-scope variable initialised with a brace list that holds strings or
   functions (``PyMethodDef``, ``PyMemberDef`` with ``offsetof`` field paths, ``PyModuleDef``).
+- ``ret``: a function returns a string literal (``std::string name() const { return "cube"; }``),
+  the names a program writes out (OpenSCAD's CSG node names).
 """
 
 from __future__ import annotations
@@ -133,6 +135,12 @@ def _value(c: ci.Cursor) -> dict | None:
             return v | {"at": kids[0].spelling} if v else None
         if kind == K.STRING_LITERAL:
             return {"s": _str(c.spelling)}
+        if kind == K.CALL_EXPR:
+            inner = _implicit_conversion(c)  # Builtins::init("cube", ...) takes a std::string
+            if inner is None:
+                return None
+            c = inner
+            continue
         if kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
             ref = c.referenced
             rk = _kind(ref) if ref is not None else None
@@ -140,7 +148,7 @@ def _value(c: ci.Cursor) -> dict | None:
                 return {"enum": _qname(ref)}
             if rk in FUNCTION_KINDS and ref.get_usr():
                 return {"fn": ref.get_usr(), "name": _qname(ref)}
-            if rk == K.VAR_DECL and ref.get_usr():
+            if rk == K.VAR_DECL and ref.get_usr() and _named_table(ref):
                 return {"var": ref.get_usr(), "name": _qname(ref)}
             return None
         children = [ch for ch in c.get_children() if _kind(ch) not in _NOT_VALUE]
@@ -154,6 +162,54 @@ def _value(c: ci.Cursor) -> dict | None:
         if kind not in _THROUGH or len(children) != 1:
             return None
         c = children[0]
+    return None
+
+
+def _implicit_conversion(c: ci.Cursor) -> ci.Cursor | None:
+    """For a constructor call that spans exactly its first argument (an implicit conversion,
+    e.g. "text" -> std::string, other arguments defaulted), that argument; None otherwise."""
+    ref = c.referenced
+    if ref is None or _kind(ref) != K.CONSTRUCTOR:
+        return None
+    try:
+        raw = [a for a in c.get_arguments() if a is not None]
+    except Exception:
+        return None
+    if not raw:
+        return None
+    a, x = raw[0].extent, c.extent
+    if (a.start.offset, a.end.offset) == (x.start.offset, x.end.offset):
+        return raw[0]
+    return None
+
+
+def _named_table(var: ci.Cursor) -> bool:
+    """A variable worth naming in a record: namespace or class scope, or a function's static
+    (a method table); not a local or a parameter."""
+    parent = var.semantic_parent
+    return parent is None or _kind(parent) not in FUNCTION_KINDS or (
+        var.storage_class == ci.StorageClass.STATIC
+    )
+
+
+def _returned_string(c: ci.Cursor) -> str | None:
+    """The string literal a return statement returns, through casts and the implicit
+    construction of a std::string; None for anything else."""
+    for _ in range(10):
+        kids = [ch for ch in c.get_children() if _kind(ch) not in _NOT_VALUE]
+        ctor = _kind(c) == K.CALL_EXPR  # std::string("x", allocator): the first argument
+        if not kids or (len(kids) != 1 and not ctor):
+            return None
+        c = kids[0]
+        kind = _kind(c)
+        if kind == K.STRING_LITERAL:
+            return _str(c.spelling)
+        if kind not in _THROUGH and kind != K.CALL_EXPR:
+            return None
+        if kind == K.CALL_EXPR:
+            ref = c.referenced
+            if ref is None or _kind(ref) != K.CONSTRUCTOR:
+                return None
     return None
 
 
@@ -366,6 +422,12 @@ class TuExtractor:
                                     if cr.referenced.get_usr() == rusr:
                                         self.callee_refs.add(cr.hash)
                             self._callarg(c, ctx["usr"], rusr, site)
+                elif kind == K.RETURN_STMT:
+                    text = _returned_string(c)
+                    if text is not None:  # std::string name() const { return "cylinder"; }
+                        rec = {"t": "ret", "src": ctx["usr"], "site": self._site(c), "s": text}
+                        self.w.write(rec)
+                        self.counts["ret"] += 1
                 elif kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
                     if c.hash not in self.callee_refs:
                         ref = c.referenced
@@ -393,10 +455,8 @@ class TuExtractor:
             raw = [a for a in c.get_arguments() if a is not None]
         except Exception:  # some call kinds expose no argument list
             return
-        if len(raw) == 1 and _kind(c.referenced) == K.CONSTRUCTOR:
-            a, x = raw[0].extent, c.extent  # an implicit conversion, e.g. "text" -> std::string
-            if (a.start.offset, a.end.offset) == (x.start.offset, x.end.offset):
-                return
+        if _implicit_conversion(c) is not None:  # "text" -> std::string: the caller's argument
+            return
         args = [_value(a) for a in raw]
         if any(args):
             self.w.write({"t": "callarg", "src": src, "callee": callee, "site": site, "args": args})

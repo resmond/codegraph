@@ -57,8 +57,8 @@ def main(argv: list[str] | None = None) -> int:
         wanted = {p for b in io.boundary_records() for p in b["projects"]}
         runs = [r for r in runs if io.run_project(r) in wanted]  # read only what is lifted
         facts = [io.read_run(r) for r in runs]
-        stubs = {f.project: io.stubs_at(f.project, f.rev) for f in facts if f.project == "freecad"}
-        lifts = io.build(facts, stubs)
+        texts = {f.project: io.texts_at(f.project, f.rev) for f in facts}
+        lifts = io.build(facts, texts)
         print(f"lifted {len(runs)} runs in {time.time() - t:.0f} s")
         report(lifts)
         if a.dry_run:

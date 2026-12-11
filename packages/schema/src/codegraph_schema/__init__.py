@@ -18,7 +18,9 @@ Record types (schema 0.5):
             callee, site, args (each {"s"}, {"enum"}, {"fn", "name"} or null) (0.5)
   init      a namespace-scope variable with a brace initialiser holding strings or functions:
             var, type, file, line, rows (lists of values as in callarg, plus {"field", "path"}
-            for offsetof) (0.5). callarg and init are facts for the boundary lift, not loaded
+            for offsetof) (0.5)
+  ret       a function returns a string literal: src, site, s (0.5). callarg, init and ret are
+            facts for the boundary lift, not loaded
   pymod / pyclass / pyfunc   Python module, class (with base_ids, 0.5), function
   pycall    a Python call: src, callee text, line, col, tier (local | import | self | name),
             target (local / import) or cls (self), name (0.5)

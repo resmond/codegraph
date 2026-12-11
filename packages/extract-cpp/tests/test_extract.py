@@ -132,3 +132,30 @@ def test_compile_db_drops_internal_cc1_entries(tmp_path):
 
     (entry,) = load_compile_db(Db())
     assert entry["args"] == [f"-working-directory={tmp_path}", "-I."]
+
+
+CPP_NAMES = """
+namespace std { template <class T> struct allocator {};
+  struct string { string(const char *s, const allocator<char> &a = allocator<char>()); }; }
+struct Builtins { static void init(const std::string &name, void *m); };
+struct Node { std::string name() const { return "cylinder"; } };
+static void reg() {
+    int local = 1;
+    Builtins::init("cylinder", 0);
+    Builtins::init(std::string("cube"), &local);
+}
+"""
+
+
+def test_returned_strings_and_implicit_std_string(tmp_path):
+    recs = _run(tmp_path, "n.cpp", CPP_NAMES)
+    rets = [r for r in recs if r["t"] == "ret"]
+    assert [(r["s"], r["site"]) for r in rets] == [("cylinder", "n.cpp:5:42")]
+    inits = [r for r in recs if r["t"] == "callarg" and "@S@Builtins@F@init#" in r["callee"]]
+    # the literal through std::string's converting constructor; an explicit std::string(...)
+    # and a local variable are not values, so the second call has no record
+    assert [r["args"] for r in inits] == [[{"s": "cylinder"}, None]]
+    ctors = [
+        r["site"] for r in recs if r["t"] == "callarg" and "@S@string@F@string#" in r["callee"]
+    ]
+    assert ctors == ["n.cpp:9:20"]  # the explicit one only; the implicit one is not a call

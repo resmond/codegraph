@@ -11,3 +11,18 @@ description = """FreeCAD's Python API is C++ behind binding tables: classes gene
 *PyImp.cpp), module functions generated from *.module.pyi stubs (*ModulePy::Methods), and PyCXX
 extension modules (Py::ExtensionModule + add_*_method). Python code uses them by import or by
 attribute name."""
+
+[[boundary]]
+id = "freecad-openscad"
+title = "FreeCAD and OpenSCAD: the CSG format"
+projects = ["freecad", "openscad"]
+mechanisms = ["process-format"]
+description = """FreeCAD's OpenSCAD workbench runs the openscad binary and reads the CSG file
+it writes (a PLY grammar in importCSG.py); exportCSG.py writes CSG for OpenSCAD. OpenSCAD writes
+each node with its class's toString() / name(). Endpoints are the CSG node names and their
+parameters."""
+
+[boundary.freecad]
+tokens = "src/Mod/OpenSCAD/tokrules.py"
+grammar = ["src/Mod/OpenSCAD/importCSG.py"]
+writers = ["src/Mod/OpenSCAD/exportCSG.py"]

@@ -17,7 +17,7 @@ from pathlib import Path
 from codegraph_schema.projects import load_project
 from neo4j import Driver
 
-from . import rules
+from . import csg, rules
 
 RUNS_ROOT = Path("~/.cache/codegraph/runs").expanduser()
 # What write() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
@@ -35,6 +35,7 @@ class RunFacts:
     pycalls: list[dict] = field(default_factory=list)  # only import / name tiers
     py_labels: dict[str, str] = field(default_factory=dict)
     py_files: dict[str, str] = field(default_factory=dict)
+    rets: list[dict] = field(default_factory=list)  # only from name() functions
 
 
 def boundary_records() -> list[dict]:
@@ -64,12 +65,19 @@ def read_run(run: Path) -> RunFacts:
             for line in fh:
                 if '"t":"init"' in line:
                     f.inits.append(json.loads(line))
-                elif '"t":"callarg"' in line and ("ExtensionModule" in line or "_method#" in line):
+                elif '"t":"callarg"' in line and (
+                    "ExtensionModule" in line or "_method#" in line or "@F@toString#" in line
+                ):
                     f.callargs.append(json.loads(line))
+                elif '"t":"ret"' in line and "@F@name#" in line:
+                    f.rets.append(json.loads(line))
                 elif '"k":"calls"' in line and "@F@staticCallback_" in line:
                     f.calls.append(json.loads(line))
     seen = set()
     f.inits = [i for i in f.inits if not (i["var"] in seen or seen.add(i["var"]))]
+    for name in ("callargs", "calls", "rets"):  # a header's records repeat in every TU
+        rows = {json.dumps(r, sort_keys=True): r for r in getattr(f, name)}
+        setattr(f, name, list(rows.values()))
     py = run / "python.jsonl"
     if py.exists():
         labels = {"pymod": "PyModule", "pyclass": "PyClass", "pyfunc": "PyFunc"}
@@ -85,8 +93,11 @@ def read_run(run: Path) -> RunFacts:
     return f
 
 
-def stubs_at(project: str, rev: str, root: Path | None = None) -> dict[str, str]:
-    """Every tracked ``*.pyi`` of the checkout, as it was at ``rev``."""
+def texts_at(project: str, rev: str, root: Path | None = None) -> dict[str, str]:
+    """The source text the lift needs (``wanted_files``), as it was at ``rev``."""
+    pyi, paths = wanted_files(project)
+    if not pyi and not paths:
+        return {}
     root = root or load_project(project).root
     sha = rev.rsplit("-g", 1)[-1]
 
@@ -95,32 +106,83 @@ def stubs_at(project: str, rev: str, root: Path | None = None) -> dict[str, str]
             ["git", "-C", str(root), *args], capture_output=True, text=True, check=True
         ).stdout
 
-    paths = git("ls-tree", "-r", "--name-only", sha).split()
+    tracked = git("ls-tree", "-r", "--name-only", sha).split()
     out = {}
-    for p in (p for p in paths if p.endswith(".pyi")):
-        out[p] = git("show", f"{sha}:{p}")
+    for p in tracked:
+        if (pyi and p.endswith(".pyi")) or p in paths:
+            out[p] = git("show", f"{sha}:{p}")
     return out
 
 
-def build(facts: list[RunFacts], stubs: dict[str, dict[str, str]]) -> dict[str, rules.Lift]:
-    """One Lift per project; boundary ids come from boundaries.toml by project."""
-    by_project = {p: b["id"] for b in boundary_records() for p in b["projects"]}
+def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) -> None:
+    bid = b["id"]
+    pyi = {p: t for p, t in texts.items() if p.endswith(".pyi")}
+    rules.cpython_tables(lift, f.inits, bid)
+    module_stubs = [p for p in pyi if p.endswith(".module.pyi")]
+    rules.freecad_module_stubs(lift, f.inits, module_stubs, bid)
+    rules.pycxx_modules(lift, f.callargs, bid)
+    rules.static_callbacks(lift, f.calls)
+    generated = {i["file"] for i in f.inits if i["file"].startswith("build/")}
+    class_stubs = {p: t for p, t in pyi.items() if not p.endswith(".module.pyi")}
+    rules.stub_declarations(lift, class_stubs, generated)
+    rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files)
+
+
+def _lift_freecad_openscad(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) -> None:
+    bid = b["id"]
+    if f.project == "openscad":
+        csg.openscad_writers(lift, f.rets, f.callargs, bid)
+        return
+    files = b.get(f.project, {})
+    modules = {path: mid for mid, path in f.py_files.items() if f.py_labels.get(mid) == "PyModule"}
+    reserved = (
+        csg.reserved_tokens(texts[files["tokens"]]) if files.get("tokens") in texts else set()
+    )
+    nodes: set[str] = set()
+    for path in files.get("grammar", []):
+        if path in texts and path in modules:
+            nodes |= csg.ply_grammar(lift, path, modules[path], texts[path], reserved, bid)
+        else:
+            lift.notes["csg_file_missing"] += 1
+    for path in files.get("writers", []):
+        if path in texts and path in modules:
+            csg.csg_emitters(lift, path, modules[path], texts[path], nodes, bid)
+        else:
+            lift.notes["csg_file_missing"] += 1
+
+
+LIFTS = {
+    "freecad-python-cpp": _lift_freecad_python_cpp,
+    "freecad-openscad": _lift_freecad_openscad,
+}
+
+
+def wanted_files(project: str) -> tuple[bool, set[str]]:
+    """What source text the lift needs at a run's revision: (all *.pyi, these paths)."""
+    pyi, paths = False, set()
+    for b in boundary_records():
+        if project not in b["projects"]:
+            continue
+        pyi |= b["id"] == "freecad-python-cpp"
+        files = b.get(project, {})
+        paths |= {p for k in ("tokens", "grammar", "writers") for p in _list(files.get(k))}
+    return pyi, paths
+
+
+def _list(v) -> list[str]:
+    return [] if v is None else [v] if isinstance(v, str) else list(v)
+
+
+def build(facts: list[RunFacts], texts: dict[str, dict[str, str]]) -> dict[str, rules.Lift]:
+    """One Lift per project, over every boundary in boundaries.toml that lists the project."""
     lifts = {}
     for f in facts:
-        boundary = by_project.get(f.project)
-        if boundary is None:
+        bs = [b for b in boundary_records() if f.project in b["projects"]]
+        if not bs:
             continue
         lift = rules.Lift()
-        rules.cpython_tables(lift, f.inits, boundary)
-        pyi = stubs.get(f.project, {})
-        module_stubs = [p for p in pyi if p.endswith(".module.pyi")]
-        rules.freecad_module_stubs(lift, f.inits, module_stubs, boundary)
-        rules.pycxx_modules(lift, f.callargs, boundary)
-        rules.static_callbacks(lift, f.calls)
-        generated = {i["file"] for i in f.inits if i["file"].startswith("build/")}
-        class_stubs = {p: t for p, t in pyi.items() if not p.endswith(".module.pyi")}
-        rules.stub_declarations(lift, class_stubs, generated)
-        rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files)
+        for b in bs:
+            LIFTS[b["id"]](lift, f, texts.get(f.project, {}), b)
         lifts[f.project] = lift
     return lifts
 

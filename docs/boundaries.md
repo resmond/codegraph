@@ -7,9 +7,10 @@ entries of 2026-12-07 in [graph-gaps.md](graph-gaps.md), the Python half of the 
 pilot (`experiments/llm-pilot-dag/`), and Coin3D, which shows up only as nameless `External`
 stubs.
 
-**Status (2026-12-11): boundary A is lifted; B and C are not yet.** `cg-lift-boundaries`
+**Status (2026-12-11): boundaries A and B are lifted; C is not yet.** `cg-lift-boundaries`
 (`packages/boundaries`) writes `:Boundary`, `:Endpoint`, `DECLARES`, `IMPLEMENTS`, `USES` and
-`GENERATES` for FreeCAD's Python/C++ boundary (§3, "The lift"). The night run runs it after the
+`GENERATES` for FreeCAD's Python/C++ boundary (§3, "The lift") and for the CSG format between
+FreeCAD and OpenSCAD (§4, "The lift"). The night run runs it after the
 loads. `:BuildTarget`, `BUILT_FROM`, `LINKS` and `MATCHES` are still `planned` in the schema.
 What each extractor reads today: [extraction-tools.md](extraction-tools.md).
 
@@ -225,6 +226,37 @@ contract text for each binding class.
   calls in the handlers are string literals.
 - The command line: `argv` literals in `callopenscad*`, matched against OpenSCAD's option
   table.
+
+**The lift (`cg-lift-boundaries`, 2026-12-11; rules in `packages/boundaries/.../csg.py`).**
+The CSG part only; the command line (item 1) is not lifted yet.
+- *Endpoints:* `csg-node:<name>` and `csg-param:<name>.<param>`, shared by both projects.
+- *OpenSCAD writes* (`USES {role: emits}` from the function, `DECLARES` from the node class):
+  a class's `toString()` that starts with `"cylinder("` names the node; otherwise its `name()`
+  does (the extractor's `ret` records: `return "union";`). The parameters are the `"..., h = "`
+  literals in `toString()`. The `Builtins::init` registrations are not used: they name the
+  language's modules (`translate`), not the nodes it writes (`multmatrix`).
+- *FreeCAD reads* (`USES {role: parses}` from the `p_*` handler): a reserved token of
+  `tokrules.py` followed by `LPAREN` in the handler's docstring production, as PLY reads it.
+  `params` are the keys it reads (`p[3]['h']`, `p[3].get('center')`); `creates` the types of
+  its direct `addObject("Part::Cylinder")` calls, which join the type lift's
+  `:DocumentObjectType` nodes (starter query 23).
+- *FreeCAD writes* (`exportCSG.py`, `USES {role: emits}`): string constants that start with a
+  node name and `(`, with the `name = ` parameters after them.
+- The files are data in `boundaries.toml`, read with `git show` at the run's revision.
+
+First results (dev runs: OpenSCAD `src/core`, FreeCAD `bee2c38680`), answering the competency
+questions below:
+- *OpenSCAD writes, FreeCAD cannot import:* `roof` and `fill` (and `root`, `list`, which do not
+  appear in CSG files).
+- *FreeCAD reads, OpenSCAD no longer writes:* `glide` and `subdiv`, both only in
+  `p_not_supported`.
+- *Parameters FreeCAD reads that OpenSCAD's `toString()` does not name:* `rotate_extrude.file`
+  and `.layer` (an older form), and some the lift misses: `$fn` / `$fa` / `$fs` are written by
+  `CurveDiscretizer`'s `operator<<`, `offset`'s `r` / `delta` come from a conditional
+  (`auto var = isRadius ? "(r = " : "(delta = "`).
+- *What each node becomes:* `cylinder` -> `Part::Cylinder`, `Part::Cone`, `Part::Prism`, ...;
+  `difference` -> `Part::Cut`. Nodes whose handlers build objects through helpers (`union`,
+  `hull`) have no `creates` yet: that needs Python CALLS, so it is a follow-up.
 
 **What reasoning adds.** It describes how a parameter maps when the conversion is not one to one
 (e.g. `multmatrix` to a FreeCAD placement), and it checks the versions the boundary
