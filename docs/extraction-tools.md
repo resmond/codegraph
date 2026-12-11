@@ -121,12 +121,25 @@ It parses every git-tracked file matching the profile's `[python]` paths. It rec
 - `pyclass`: bases as source text
 - `pyfunc`: method or not, argument count, `cc`, decorators as text, nesting
 - `edge imports`: module -> imported name, with the `from` names and the line
+- `pycall` (0.5): every call, from the enclosing function, class body or module, with `callee`
+  text, line, column and a tier:
+  - `local`: a name defined in the module;
+  - `import`: through the module's imports, with the dotted `target`;
+  - `self`: `self.m()` / `cls.m()`, with the class;
+  - `name`: by attribute name only.
+
+  Builtins are skipped. `pyclass.base_ids` holds the bases resolved the same way. The loader
+  turns calls that resolve inside the project into `CALLS {n, sites, tier}`. On FreeCAD
+  (bee2c38680), of 366,524 calls: local 99% resolved, import 30%, self 49%, name (273,073) 0%.
+  About 194k of the name calls are `addNode` / `addVolume` / `addFace` in FEM test meshes.
 - `pyerror`: files that do not parse
 
-What it does not record: calls, attribute use, types and inheritance as edges (`bases` is a
-list of strings). The open brief `2026-12-07-python-calls-and-self-describing-graph` covers
-this. It also does not record the boundary between Python and C++: FreeCAD's `*Py` bindings,
-`.pyi` stubs, and LinuxCNC's `linuxcnc` and `hal` modules.
+What it does not record: attribute use, types, and inheritance as edges (`bases` is a list of
+strings). Calls that resolve outside the project are kept in `python.jsonl` but not loaded:
+FreeCAD's C++ modules (`FreeCAD.Vector`, `Part.*`, `Path.Command`), PySide, the standard
+library, and calls by attribute name. They are the boundary between Python and C++
+([boundaries.md](boundaries.md)), together with FreeCAD's `*Py` bindings, the `.pyi` stubs, and
+LinuxCNC's `linuxcnc` and `hal` modules.
 
 ## 5. History: `cg-extract-git`
 

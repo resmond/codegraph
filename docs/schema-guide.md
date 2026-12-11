@@ -42,7 +42,7 @@ names in line with them.
 | `:Symbol:External` | a call, type or base target outside the project (Qt, OpenCASCADE, std, Boost): only `usr`, `name` (usually qualified), `external` - **no `qname`, no `kind`, no `file`** |
 | `:File` | `path`, `module`, `lang`, `test`, `generated`, `external`, `tu` (is a translation unit), git: `commits`, `authors`, `top_authors`, `added`, `deleted`, `first`, `last` |
 | `:Module` | `name` - a workbench or area (FreeCAD: `Mod/PartDesign`, `App`, `Gui`, ...) |
-| `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc` |
+| `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc`; `test` on `:PyClass` and `:PyFunc` (schema 0.5) |
 | `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
 | `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
 | `:Workbench` | `name`, `menu_text`, `module`, `gui_class_name` |
@@ -53,7 +53,7 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 ## Relationships (direction as written)
 | Relationship | From -> to | Properties |
 |---|---|---|
-| `[:CALLS]` | `:Function` -> `:Symbol` (callee) - about two thirds of FreeCAD's calls go to `:External` stubs (Qt, std, ...), which have no `qname`: match the callee as `:Function` to stay inside the project | `n` (call count), `sites` (list of `file:line:col`) |
+| `[:CALLS]` | C++: `:Function` -> `:Symbol` (callee) - about two thirds of FreeCAD's calls go to `:External` stubs (Qt, std, ...), which have no `qname`: match the callee as `:Function` to stay inside the project. Python (schema 0.5): `:PyFunc` / `:PyClass` / `:PyModule` -> the `:PyFunc` / `:PyClass` / `:PyModule` called, **only for calls that resolve inside the project**. Calls into FreeCAD's C++ modules (`FreeCAD.Vector`, `Part.makeBox`), PySide or the standard library, and calls by attribute name alone (`obj.recompute()`), are not edges: they are the boundary work in `docs/boundaries.md` | `n` (call count), `sites` (list of `file:line:col`); Python also `tier`: `local`, `import`, `self` |
 | `[:OVERRIDES]` | overriding `:Function` -> overridden `:Function` (one step; use `*1..6` for chains) | - |
 | `[:REFERENCES]` | `:Function` or `:Variable` -> `:Function` it names **without calling** it: callbacks, `&Class::method` passed to a registration call, function-pointer tables (`PyMethodDef` -> the C function). Schema 0.5: runs before it have none | `n`, `sites` (as on `CALLS`) |
 | `[:INHERITS]` | derived `:Class` -> base (`:Class`, `:External` for Qt and other libraries, or a `:Type` alias) | `access` |
@@ -107,7 +107,7 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 - Overloads (and the constructors of a class) share a `qname`: count distinct `usr` for "methods",
   distinct `qname` for "method names", and say which one you report.
 - `CALLS` is one edge per caller and callee; `n` counts the calls within that caller.
-- `test: true` (on `:Function` and `:File`) means "in test code": test cases, but also fixtures
+- `test: true` (on `:Function`, `:File`, and from schema 0.5 `:PyFunc` and `:PyClass`) means "in test code": test cases, but also fixtures
   and helpers (`SetUp`, test-helper classes). FreeCAD's gtest cases are `*_Test::TestBody`;
   filter on that when the question is about test cases only.
 
@@ -116,3 +116,7 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
   `:Function` nodes whose `locs` point at the macro line.
 - A run's `rev` is the revision of the whole run; re-parsed subsets are not tracked per file
   (graph-gaps 2026-11-30).
+- Python `CALLS` (schema 0.5) cover about a tenth of FreeCAD's Python calls: on bee2c38680,
+  local 99% resolved, import 30%, self 49%, and none of the 273k calls made by attribute name
+  alone. No edge from a Python function is not proof that it calls nothing in C++ or through an
+  object. Framework dispatch (PLY grammar rules, Qt signals, command registration) has no edges.

@@ -40,6 +40,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: none. `:PyFunc` has only `CONTAINS` in and out (checked on both Python projects: 23,687 `freecad` and 1,003 `nodegraphqt` functions); `CALLS` exists only between C++ `:Function`/`:Symbol` nodes
 - Missing or misleading fact: Python call edges. The extractor (`extract-py`) records modules, classes, functions and imports, but never visits `ast.Call`
 - Would be fixed by: new: Python `CALLS` from `ast.Call`, resolved in tiers (same module, imported name, `self.` method in the class, unresolved attribute by name) with the tier on the edge; later a type-aware indexer (e.g. scip-python) for attribute calls. Answered this time by `grep -n`
+- *Fixed 2026-12-11 (schema 0.5, codegraph step 3 of the boundaries plan):* Python `CALLS` with `tier`. On bee2c38680 the callers of `checkObjShape` match `grep`: 9 sites in 6 functions (`p_group_action1`, `p_offset_action`, `fuse`, `p_difference_action`, `p_intersection_action`, `p_linear_extrude_with_transform`). Starter query 21
 
 ## 2026-12-07 Which PLY actions does the importCSG parser call? (same session)
 - Asked: what calls the `p_*_action` functions
@@ -58,6 +59,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: none. Python test files are `:File {test: true}` but test functions have no edges to what they call (tool-tasks B4)
 - Missing or misleading fact: Python CALLS (first entry); then tests-for-function works for Python as it does for C++
 - Would be fixed by: the Python CALLS edges, plus `test` on `:PyFunc`
+- *Partly fixed 2026-12-11 (schema 0.5):* Python `CALLS` and `test` on `:PyFunc` / `:PyClass` (the Python test rule now also counts `OpenSCADTest/`, `CAMTests/`, `test_*.py`). Three test functions call `importCSG.open` (starter query 22), but nothing below it is reached: the grammar actions run by PLY dispatch (the entry above)
 
 ## 2026-12-07 Who changed checkObjShape recently? (same session)
 - Asked: the recent history of one function

@@ -22,6 +22,8 @@ within one project):
   (File)-[:CO_CHANGED {n}]->(File)      git co-change, a < b
   (PyModule|PyClass)-[:CONTAINS]->(PyClass|PyFunc)   (PyModule)-[:DECLARED_IN]->(File)
   (PyModule)-[:IMPORTS {names, how}]->(PyModule|PyExternal)
+  (PyFunc|PyClass|PyModule)-[:CALLS {n, sites, tier}]->(PyFunc|PyClass|PyModule)   calls that
+        resolve inside the project; tier = local | import | self (0.5)
 
 Dedup: a C++ symbol repeats once per worker that walked its header; one node per USR. Its
 location is the definition if there is one (else the first declaration, by path), and
@@ -33,6 +35,7 @@ the same count) and ``calls.sites`` the union of positions (capped at MAX_SITES)
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -89,6 +92,21 @@ class Graph:
         return c
 
 
+_PY_TEST_DIR = re.compile(r"(^|/)[^/]*[Tt]ests?/")
+
+
+def _is_test(path: str) -> bool:
+    """Test code by path. Python test packages are named in many ways in FreeCAD
+    (OpenSCADTest/, CAMTests/, femtest/, drafttests/, test_*.py), so Python files also count
+    when a directory ends in test/tests or the file name starts with test_ / Test."""
+    if path.startswith("tests/") or "/tests/" in path or "/Test" in path:
+        return True
+    if path.endswith((".py", ".pyi")):
+        name = path.rsplit("/", 1)[-1]
+        return bool(_PY_TEST_DIR.search(path)) or name.startswith(("test_", "Test"))
+    return False
+
+
 def _file(g: Graph, path: str) -> dict:
     f = g.files.get(path)
     if f is None:
@@ -101,7 +119,7 @@ def _file(g: Graph, path: str) -> dict:
             else "cpp"
             if path.endswith(CPP_SUFFIXES)
             else "other",
-            "test": path.startswith("tests/") or "/tests/" in path or "/Test" in path,
+            "test": _is_test(path),
             "generated": not external and g.project.is_generated(path),
             "external": external,
         }
@@ -219,7 +237,7 @@ def read_python(g: Graph, path: Path) -> None:
     if not path.exists():
         g.notes["python_missing"] += 1
         return
-    imports = []
+    imports, pycalls, bases = [], [], {}
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             r = json.loads(line)
@@ -230,11 +248,15 @@ def read_python(g: Graph, path: Path) -> None:
                 g.rels["PY_DECLARED_IN"].append({"a": r["id"], "b": r["file"]})
             elif t in ("pyclass", "pyfunc"):
                 label = "PyClass" if t == "pyclass" else "PyFunc"
-                props = {k: v for k, v in r.items() if k not in ("t", "parent")}
+                props = {k: v for k, v in r.items() if k not in ("t", "parent", "base_ids")}
+                if "base_ids" in r:
+                    bases[r["id"]] = r["base_ids"]
                 g.py[label][r["id"]] = props
                 g.rels["PY_CONTAINS"].append({"a": r["parent"], "b": r["id"]})
             elif t == "edge" and r["k"] == "imports":
                 imports.append(r)
+            elif t == "pycall":
+                pycalls.append(r)
             elif t == "pyerror":
                 g.notes["py_parse_errors"] += 1
 
@@ -266,6 +288,14 @@ def read_python(g: Graph, path: Path) -> None:
         seen[key] = {"a": src, "b": target, "how": how, "names": sorted(set(r.get("names", [])))}
     g.rels["IMPORTS"] = list(seen.values())
 
+    _py_calls(g, pycalls, bases)
+
+    # Python nodes in test code (same rule as File.test), so "tests for a function" works.
+    for label in ("PyClass", "PyFunc"):
+        for node in g.py[label].values():
+            if _file(g, node["file"])["test"]:
+                node["test"] = True
+
     # Label each Python endpoint so the loader can match it by an indexed label.
     label_of = {i: label for label, nodes in g.py.items() for i in nodes}
     rows = []
@@ -278,6 +308,65 @@ def read_python(g: Graph, path: Path) -> None:
     g.rels["PY_CONTAINS"] = rows
     for r in g.rels["IMPORTS"]:
         r["la"], r["lb"] = "PyModule", label_of[r["b"]]
+    for r in g.rels["PY_CALLS"]:
+        r["la"], r["lb"] = label_of[r["a"]], label_of[r["b"]]
+
+
+def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> None:
+    """Resolve ``pycall`` records to project functions, classes and modules (schema 0.5).
+
+    ``local`` / ``import`` targets match a Python id exactly, else by a unique dotted suffix
+    (FreeCAD imports workbench modules by their short name: ``importCSG`` is
+    ``Mod.OpenSCAD.importCSG``). ``self`` calls look the method up in the class, then in its
+    bases (``base_ids``, resolved the same way), breadth first. Calls that resolve outside the
+    project, and ``name`` calls, are not loaded: the boundary lift joins them to endpoints."""
+    ids = {i for label in ("PyModule", "PyClass", "PyFunc") for i in g.py[label]}
+    by_suffix: dict[str, list[str]] = defaultdict(list)
+    for i in ids:
+        parts = i.split(".")
+        for k in range(1, len(parts)):
+            by_suffix[".".join(parts[k:])].append(i)
+
+    def find(dotted: str) -> str | None:
+        if dotted in ids:
+            return dotted
+        hits = by_suffix.get(dotted, [])
+        return hits[0] if len(hits) == 1 else None
+
+    def method(cls: str, name: str) -> str | None:
+        queue, seen = [cls], set()
+        while queue and len(seen) < 20:
+            c = queue.pop(0)
+            if c in seen or c not in g.py["PyClass"]:
+                continue
+            seen.add(c)
+            if f"{c}.{name}" in g.py["PyFunc"]:
+                return f"{c}.{name}"
+            queue += [b for b in map(find, bases.get(c, [])) if b]
+        return None
+
+    edges: dict[tuple[str, str], dict] = {}
+    for r in pycalls:
+        tier = r["tier"]
+        if tier == "self":
+            dst = method(r["cls"], r["name"])
+        elif tier in ("local", "import"):
+            dst = find(r["target"])
+        else:
+            dst = None
+        g.notes[f"pycall_{tier}"] += 1
+        if dst is None or r["src"] not in ids:
+            g.notes[f"pycall_{tier}_unresolved"] += 1
+            continue
+        file = g.py["PyFunc"].get(r["src"], g.py["PyClass"].get(r["src"], {})).get("file")
+        file = file or g.py["PyModule"].get(r["src"], {}).get("file", "?")
+        e = edges.setdefault(
+            (r["src"], dst), {"a": r["src"], "b": dst, "n": 0, "sites": [], "tier": tier}
+        )
+        e["n"] += 1
+        if len(e["sites"]) < MAX_SITES:
+            e["sites"].append(f"{file}:{r['line']}:{r['col'] + 1}")
+    g.rels["PY_CALLS"] = list(edges.values())
 
 
 def read_git(g: Graph, path: Path) -> None:

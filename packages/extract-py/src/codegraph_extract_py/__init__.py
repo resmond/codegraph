@@ -4,12 +4,23 @@ uv run cg-extract-py --out ~/.cache/codegraph/runs/<run> [--project freecad|node
 
 Which files, and how a path becomes a module id, come from the project profile
 (codegraph_schema/projects/<name>.toml, [python]).
+
+Calls (schema 0.5, brief 2026-12-07-python-calls Part A): every ``ast.Call`` becomes a ``pycall``
+record from the enclosing function (or class body, or module) with a resolution tier:
+- ``local``: a name defined at the top of the same module (``f()``, ``C()``, ``C.m()``);
+- ``import``: a name bound by an import anywhere in the module (``x.f()``, ``f()`` after
+  ``from x import f``); ``target`` is the dotted name, resolved against the project by the loader;
+- ``self``: ``self.m()`` / ``cls.m()`` in a method; the loader finds ``m`` in the class or its
+  bases (``pyclass.base_ids``);
+- ``name``: anything else (``obj.recompute()``), kept by name for the boundary lift.
+Calls to builtins (``len``, ``print``) that no import or definition shadows are not recorded.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import builtins
 import subprocess
 import sys
 from pathlib import Path
@@ -34,8 +45,109 @@ def _module_name(rel: str, strip_prefix: str = "src/") -> str:
     return rel.removeprefix(strip_prefix).removesuffix(".py").replace("/", ".")
 
 
+BUILTINS = frozenset(dir(builtins))
+MAX_CALLEE = 120
+
+
+def _relative(mod: str, dotted: str) -> str:
+    """``from .x import y`` in module ``mod`` -> absolute dotted name (same rule as the loader)."""
+    level = len(dotted) - len(dotted.lstrip("."))
+    if not level:
+        return dotted
+    base = mod.split(".")[:-level]
+    rest = dotted.lstrip(".")
+    return ".".join([*base, rest] if rest else base)
+
+
+def _import_table(mod: str, tree: ast.Module) -> dict[str, str]:
+    """Names bound by imports anywhere in the module -> the dotted name they stand for."""
+    table: dict[str, str] = {}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.asname:
+                    table[a.asname] = a.name
+                else:
+                    head = a.name.split(".")[0]
+                    table[head] = head
+        elif isinstance(n, ast.ImportFrom):
+            base = _relative(mod, "." * n.level + (n.module or ""))
+            for a in n.names:
+                if a.name != "*":
+                    table[a.asname or a.name] = f"{base}.{a.name}" if base else a.name
+    return table
+
+
+def _dotted(node: ast.expr) -> list[str] | None:
+    """``a.b.c`` -> ["a", "b", "c"]; None if the chain does not start with a plain name."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if not isinstance(node, ast.Name):
+        return None
+    parts.append(node.id)
+    return parts[::-1]
+
+
+def _calls(body):
+    """The ast.Call nodes in ``body``, not descending into nested functions or classes."""
+    stack = list(body)
+    while stack:
+        n = stack.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            for d in n.decorator_list:  # decorators run in the enclosing scope
+                stack.append(d)
+            continue
+        if isinstance(n, ast.Call):
+            yield n
+        stack.extend(ast.iter_child_nodes(n))
+
+
 def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "src/") -> None:
     mod = _module_name(rel, strip_prefix)
+    imports = _import_table(mod, tree)
+    local = {
+        n.name
+        for n in tree.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+    }
+
+    def resolve(parts: list[str]) -> tuple[str, str] | None:
+        head, rest = parts[0], parts[1:]
+        if head in local:
+            return "local", ".".join([mod, head, *rest])
+        if head in imports:
+            return "import", ".".join([imports[head], *rest])
+        return None
+
+    def calls(body, src: str, cls: str | None) -> None:
+        for c in _calls(body):
+            parts = _dotted(c.func)
+            rec = {
+                "t": "pycall",
+                "src": src,
+                "line": c.lineno,
+                "col": c.col_offset,
+                "callee": ast.unparse(c.func)[:MAX_CALLEE],
+            }
+            if parts is None:  # f()(), x[0](), "".join(): by name only
+                name = c.func.attr if isinstance(c.func, ast.Attribute) else ""
+                if not name:
+                    continue
+                w.write(rec | {"tier": "name", "name": name})
+                continue
+            if cls and len(parts) == 2 and parts[0] in ("self", "cls"):
+                w.write(rec | {"tier": "self", "cls": cls, "name": parts[1]})
+                continue
+            res = resolve(parts)
+            if res:
+                w.write(rec | {"tier": res[0], "target": res[1], "name": parts[-1]})
+            elif len(parts) == 1 and parts[0] in BUILTINS:
+                continue
+            else:
+                w.write(rec | {"tier": "name", "name": parts[-1]})
+
     w.write(
         {
             "t": "pymod",
@@ -60,8 +172,12 @@ def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "sr
                         "line": n.lineno,
                         "end": n.end_lineno,
                         "bases": [ast.unparse(b) for b in n.bases],
+                        "base_ids": [
+                            r[1] for b in n.bases if (p := _dotted(b)) and (r := resolve(p))
+                        ],
                     }
                 )
+                calls(n.body, cid, None)  # class-body statements run once, at class creation
                 visit(n, cid, True)
             elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fid = f"{parent_id}.{n.name}"
@@ -97,6 +213,7 @@ def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "sr
                         "decorators": [ast.unparse(d) for d in n.decorator_list],
                     }
                 )
+                calls(n.body, fid, parent_id if in_class else None)
                 visit(n, fid, False)
             elif isinstance(n, ast.Import):
                 for a in n.names:
@@ -118,6 +235,7 @@ def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "sr
             else:
                 visit(n, parent_id, in_class)
 
+    calls(tree.body, mod, None)
     visit(tree, mod, False)
 
 

@@ -49,6 +49,24 @@ read_first:
 6. Later, decide: a type-aware indexer (scip-python, pyright, jedi) for the `name` tier. Measure
    how many unresolved calls it resolves on one module before adopting it.
 
+### Part A result (2026-12-11, schema 0.5; step 3 of the boundaries plan)
+Done as written, with one decision taken: calls that resolve outside the project, and
+`name`-tier calls, are **not** loaded as edges. They stay in `python.jsonl`, and the boundary
+lift (`docs/boundaries.md`) joins them to endpoints (`ep:py:FreeCAD.Vector`, ...). No ad hoc
+stub nodes. Items:
+1. Done: `pycall` records with the four tiers, plus `pyclass.base_ids` for `self` lookups
+   through bases.
+2. Done: `CALLS {n, sites, tier}` between `:PyFunc`, `:PyClass` and `:PyModule`.
+3. Done: `test` on `:PyFunc` and `:PyClass`. The Python test rule was widened (`*Test/`,
+   `*tests/`, `test_*.py`): 6,438 of 23,869 FreeCAD functions.
+4. Done: schema, schema guide, starter queries 21 and 22.
+5. Proved: the callers of `checkObjShape` match `grep` (9 sites in 6 functions). On FreeCAD
+   (bee2c38680), 366,524 calls: local 9,166 (99% resolved), import 57,426 (30%), self 26,859
+   (49%), name 273,073 (stays by name; about 194k are FEM test-mesh `addNode`/`addVolume`/
+   `addFace`). 27,736 `CALLS` edges.
+6. Still open: a type-aware indexer for the `name` tier, now weighed against the boundary lift,
+   which resolves the C++ side by endpoints.
+
 ## Part B - FreeCAD-aware Python edges (after A)
 - `(:PyFunc)-[:CREATES_OBJECT {line}]->(:DocumentObjectType)` from `addObject('<literal>')` in
   the type scan, which already reads `addProperty` calls. This links Python code to the type

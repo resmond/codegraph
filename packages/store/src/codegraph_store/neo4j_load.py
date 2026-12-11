@@ -67,6 +67,7 @@ REL_SPECS = {
     # {la}/{lb}: the endpoint labels the model put on each row (Python ids span labels)
     "PY_CONTAINS": ("CONTAINS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
     "IMPORTS": ("IMPORTS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    "PY_CALLS": ("CALLS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
 }
 REL_PROPS = {
     "CALLS": ["n", "sites"],
@@ -74,6 +75,7 @@ REL_PROPS = {
     "INHERITS": ["access"],
     "CO_CHANGED": ["n"],
     "IMPORTS": ["how", "names"],
+    "PY_CALLS": ["n", "sites", "tier"],
 }
 
 Log = Callable[[str], None]

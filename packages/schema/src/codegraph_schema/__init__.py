@@ -19,7 +19,9 @@ Record types (schema 0.5):
   init      a namespace-scope variable with a brace initialiser holding strings or functions:
             var, type, file, line, rows (lists of values as in callarg, plus {"field", "path"}
             for offsetof) (0.5). callarg and init are facts for the boundary lift, not loaded
-  pymod / pyclass / pyfunc   Python module, class, function
+  pymod / pyclass / pyfunc   Python module, class (with base_ids, 0.5), function
+  pycall    a Python call: src, callee text, line, col, tier (local | import | self | name),
+            target (local / import) or cls (self), name (0.5)
   churn     per-file git statistics; cochange: file pair changed together
 """
 
