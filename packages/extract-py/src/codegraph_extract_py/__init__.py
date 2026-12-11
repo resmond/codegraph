@@ -24,9 +24,10 @@ State access (schema 0.7): ``pyattr`` records, one per function, base, attribute
 with ``ops`` and ``lines``. Attributes of ``self`` / ``cls`` in a method are written
 (``assign``, ``augment``, ``del``; ``item`` for ``self.x[k] = v`` or ``self.x.y = v``; ``call``
 for a call of a mutating container method, ``self.x.append(v)``, by name: MUTATING) or read; a
-class body's own assignments are ``define`` writes. Writes to any other object's attribute
-(``obj.Label = "x"``) are kept with ``base`` as source text, without reads. ``self.m()`` is a
-call (``pycall``), not an attribute read. The loader finds each field's class.
+class body's own assignments are ``define`` writes. Writes and reads of any other object's
+attribute (``obj.Label = "x"``) are kept with ``base`` as source text; the boundary lift joins
+them to the C++ side by name. ``self.m()`` and ``obj.m()`` are calls (``pycall``), not attribute
+reads. The loader finds each field's class.
 """
 
 from __future__ import annotations
@@ -167,10 +168,12 @@ def _attrs(body, src: str, cls: str | None) -> list[dict]:
                     continue  # recorded when the walk reaches self.x (parent is n)
                 add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, True, op, n.lineno)
             continue
-        if not own:
-            continue
         if isinstance(parent, ast.Call) and parent.func is n:
-            continue  # self.m(): a call
+            continue  # self.m(), obj.m(): a call
+        if not own:
+            if not isinstance(n.value, ast.Constant):
+                add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, False, None, n.lineno)
+            continue
         if isinstance(parent, ast.Subscript) and parent.value is n:
             if isinstance(parent.ctx, (ast.Store, ast.Del)):
                 add(n.value.id, n.attr, True, "item", n.lineno)

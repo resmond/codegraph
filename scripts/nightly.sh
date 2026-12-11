@@ -42,7 +42,7 @@ want() { [[ $STEPS == *" $1 "* ]]; }
 HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
 CACHE="$HOME/.cache/codegraph"
 QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
-STATE="$CACHE/nightly.state"        # FreeCAD: "<rev> <schema>" loaded by a night run
+STATE="$CACHE/nightly.state"        # FreeCAD: "<rev> <schema> [flow:...]" loaded by a night run
 state_file() { [[ $1 == freecad ]] && echo "$STATE" || echo "$CACHE/nightly-$1.state"; }
 UNITS="$HOME/.config/systemd/user"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the login PATH
@@ -150,7 +150,10 @@ for P in $PROJECTS; do
   # database by a run here; EX = the same, extracted here (loaded or not), so a machine that
   # only extracts (PIPELINE_LOAD=no) does not parse the same revision again on every run.
   RUN="$CACHE/runs/$(date +%F)-$P-$REV"
-  ST=$(state_file "$P"); EX="$ST.extracted"; NOW="$REV $SCHEMA"
+  ST=$(state_file "$P"); EX="$ST.extracted"
+  # the flow settings are part of the state: a wider [flow] means a new extraction and load
+  FLOW=$(echo "$(prof "$P" flow) $(prof "$P" flow.cpp_paths)" | xargs)
+  NOW="$REV $SCHEMA${FLOW:+ flow:${FLOW// /,}}"
   # newest complete extraction of this revision (a folder with INCOMPLETE is a failed or
   # interrupted extraction: never loaded, since a load replaces the project in the database)
   newest_run() {

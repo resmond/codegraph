@@ -438,7 +438,7 @@ def _py_attrs(g: Graph, attrs: list[dict], bases: dict[str, list[str]]) -> None:
     A class *sets* a name when its methods write ``self.name`` / ``cls.name`` or its body
     assigns it. A field belongs to the most basic class among the class and its project bases
     that sets it, so a subclass writing a base's field writes the same node. Names that are
-    methods of the class or a base (properties, method references) are not fields. Writes to
+    methods of the class or a base (properties, method references) are not fields. Accesses of
     other objects (``obj.Label = x``) are counted in the notes, not loaded."""
     _, find = _finder(g)
     classes, funcs = g.py["PyClass"], g.py["PyFunc"]
@@ -473,7 +473,7 @@ def _py_attrs(g: Graph, attrs: list[dict], bases: dict[str, list[str]]) -> None:
     edges: dict[tuple[str, str, str], dict] = {}
     for r in attrs:
         if r["base"] not in ("self", "cls", "class") or not r.get("cls"):
-            g.notes["pyattr_other_object_writes"] += 1
+            g.notes[f"pyattr_other_object_{'writes' if r['write'] else 'reads'}"] += 1
             continue
         src = r["src"]
         if src not in funcs and src not in classes:

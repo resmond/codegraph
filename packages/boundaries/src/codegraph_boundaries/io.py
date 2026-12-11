@@ -17,7 +17,7 @@ from pathlib import Path
 from codegraph_schema.projects import load_project
 from neo4j import Driver
 
-from . import cppbind, csg, rules
+from . import cppbind, csg, freecad, rules
 
 RUNS_ROOT = Path("~/.cache/codegraph/runs").expanduser()
 # callargs every lift reads: PyCXX, OpenSCAD's toString, Boost.Python and pybind11 modules
@@ -45,6 +45,10 @@ class RunFacts:
     py_files: dict[str, str] = field(default_factory=dict)
     rets: list[dict] = field(default_factory=list)  # only from name() functions
     py_methods: dict[str, list[str]] = field(default_factory=dict)  # name -> method ids
+    fields: list[dict] = field(default_factory=list)  # C++ members of a Property type
+    proxy_syms: dict[str, dict] = field(default_factory=dict)  # FeaturePythonImp methods, by usr
+    pyattrs: list[dict] = field(default_factory=list)  # of objects other than self / cls
+    py_bases: dict[str, list[str]] = field(default_factory=dict)  # class -> base class ids
 
 
 def boundary_records() -> list[dict]:
@@ -75,19 +79,31 @@ def read_run(run: Path) -> RunFacts:
         if project in b["projects"]
         for path in (b.get(project, {}).get("callbacks") or {})
     }
+    syms: dict[str, dict] = {}
     for p in sorted((run / "tus").glob("*.jsonl")):
         with p.open(encoding="utf-8") as fh:
             for line in fh:
                 if '"t":"init"' in line:
                     f.inits.append(json.loads(line))
+                elif '"t":"sym"' in line:
+                    if '"kind":"FIELD_DECL"' in line and "Property" in line:
+                        r = json.loads(line)
+                        if "Property" in (r.get("type") or ""):
+                            syms[r["usr"]] = r
+                    elif "FeaturePythonImp@F@" in line and '"def":true' in line:
+                        r = json.loads(line)
+                        f.proxy_syms[r["usr"]] = r
                 elif '"t":"callarg"' in line and (
-                    any(k in line for k in CALLARG_KEYS) or any(f in line for f in keep)
+                    any(k in line for k in CALLARG_KEYS)
+                    or any(f in line for f in keep)
+                    or freecad.CODE_CALLEE.search(line)
                 ):
                     f.callargs.append(json.loads(line))
                 elif '"t":"ret"' in line and "@F@name#" in line:
                     f.rets.append(json.loads(line))
                 elif '"k":"calls"' in line and "@F@staticCallback_" in line:
                     f.calls.append(json.loads(line))
+    f.fields = list(syms.values())
     seen = set()
     f.inits = [i for i in f.inits if not (i["var"] in seen or seen.add(i["var"]))]
     for name in ("callargs", "calls", "rets"):  # a header's records repeat in every TU
@@ -105,6 +121,11 @@ def read_run(run: Path) -> RunFacts:
                     f.py_files[r["id"]] = r["file"]
                     if t == "pyfunc" and r.get("method"):
                         f.py_methods.setdefault(r["name"], []).append(r["id"])
+                    elif t == "pyclass":
+                        f.py_bases[r["id"]] = r.get("base_ids") or []
+                elif t == "pyattr":
+                    if r["base"] not in ("self", "cls", "class"):
+                        f.pyattrs.append(r)
                 elif t == "pycall" and r["tier"] in ("import", "name"):
                     f.pycalls.append(r)
     return f
@@ -143,6 +164,24 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
     class_stubs = {p: t for p, t in pyi.items() if not p.endswith(".module.pyi")}
     rules.stub_declarations(lift, class_stubs, generated)
     rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods)
+    freecad.property_endpoints(lift, f.fields, bid)
+    freecad.attribute_uses(lift, f.pyattrs, f.py_labels, f.py_files)
+    proxies = b.get(f.project, {}).get("proxies") or {}
+    callers = {
+        f"{prefix}.{s['name']}": s
+        for prefix in proxies
+        for s in f.proxy_syms.values()
+        if s["qname"].replace("::", ".").startswith(f"{prefix}Imp.")
+    }
+    freecad.proxy_callbacks(
+        lift,
+        {prefix: texts[path] for prefix, path in proxies.items() if path in texts},
+        callers,
+        freecad.proxy_classes(f.pyattrs, f.py_bases),
+        f.py_methods,
+        bid,
+    )
+    freecad.code_strings(lift, f.callargs)
 
 
 def _lift_freecad_openscad(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) -> None:
@@ -195,6 +234,7 @@ def wanted_files(project: str) -> tuple[bool, set[str]]:
         pyi |= b["id"] == "freecad-python-cpp"
         files = b.get(project, {})
         paths |= {p for k in ("tokens", "grammar", "writers") for p in _list(files.get(k))}
+        paths |= set((files.get("proxies") or {}).values())
     return pyi, paths
 
 

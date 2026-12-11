@@ -34,6 +34,19 @@ def _out_name(tc: Toolchain, file: str) -> str:
     return f"{rel.replace('/', '__')}.{h}.jsonl"
 
 
+def _settings_changed(out: Path, flow_paths: list[str]) -> bool:
+    """Were the files in ``out`` written with other flow paths or another schema? Resuming
+    would then mix two kinds of run. A run folder without a record is taken as it is."""
+    runs = out / "runs.jsonl"
+    if not runs.exists():
+        return False
+    recs = [json.loads(x) for x in runs.read_text().splitlines() if x.strip()]
+    if not recs:
+        return False
+    last = recs[-1]
+    return last.get("flow_paths", []) != flow_paths or last.get("schema") != SCHEMA_VERSION
+
+
 def _init_worker(project: str, root: str, build: str, flow_paths: tuple[str, ...]) -> None:
     import clang.cindex as ci
 
@@ -114,6 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     if a.limit:
         entries = entries[: a.limit]
     jobs = [(e, str(tus_dir / _out_name(tc, e["file"]))) for e in entries]
+    if _settings_changed(out, list(flow_paths)):
+        old = list(tus_dir.glob("*.jsonl"))
+        for f in old:  # removed, not skipped, so an interrupted run still resumes correctly
+            f.unlink()
+        print(f"other flow paths or schema than the run in {out}: {len(old)} TUs done again")
     todo = [j for j in jobs if not Path(j[1]).exists()]
 
     libv, ccv = tc.check_versions()  # refuses to run on a libclang/compiler mismatch

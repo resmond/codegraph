@@ -10,7 +10,13 @@ description = """FreeCAD's Python API is C++ behind binding tables: classes gene
 .pyi stubs (PyTypeObject + Methods + GetterSetter in build/.../*Py.cpp, written by hand in
 *PyImp.cpp), module functions generated from *.module.pyi stubs (*ModulePy::Methods), and PyCXX
 extension modules (Py::ExtensionModule + add_*_method). Python code uses them by import or by
-attribute name."""
+attribute name. C++ members of a Property type are attributes of the Python object (fc-prop). The
+other way, C++ runs Python source held in strings (doCommand, runString) and calls the methods of
+a feature's Python proxy by name (py-callback)."""
+
+[boundary.freecad.proxies]
+"App.FeaturePython" = "src/App/FeaturePython.h"
+"Gui.ViewProviderFeaturePython" = "src/Gui/ViewProviderFeaturePython.h"
 
 [[boundary]]
 id = "freecad-openscad"
