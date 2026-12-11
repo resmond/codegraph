@@ -120,7 +120,8 @@ What gets parsed (counts at `master` 5ffa28c87b, 2026-12-11): `compile_commands.
 | `src/emc` (tp 48, kinematics 36, rs274ngc 33, motion 17, usr_intf 12, tooldata 8, task, ...) | about 180 | parsed |
 | `src/libnml`, `src/libposemath`, `src/rtapi` | the rest | parsed |
 
-The generated component C is parsed as project code; its source of truth is the `.comp` file
+The generated component C is parsed as project code and loaded with `generated: true`
+(profile `[cpp] generated`); its source of truth is the `.comp` file
 beside it in `src/hal/components/` (git history is read from the `.comp`). Python: 407 files
 (`lib/python`, `src`, `share/qtvcp`), all parsed; `lib/python/` is stripped from module names, so
 `lib/python/qtvcp/core.py` is `qtvcp.core`, its import name.

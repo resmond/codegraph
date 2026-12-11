@@ -68,6 +68,40 @@ def test_linuxcnc_rules(tmp_path):
     assert p.module_of("lib/python/qtvcp/core.py") == "lib/python/qtvcp"
     assert p.python_strip_prefix == "lib/python/" and p.sync["branch"] == "master"
     assert str(p.compiler) == "/usr/bin/clang++-21"
+    assert p.is_generated("src/objects/hal/components/and2.c")
+    assert not p.is_generated("src/hal/components/and2.comp")
+    assert not p.is_generated("src/hal/hal_lib.c")
+
+
+def test_generated_and_lang_in_the_loader(tmp_path):
+    run = tmp_path / "run"
+    (run / "tus").mkdir(parents=True)
+    _write(
+        run / "runs.jsonl",
+        {"t": "run", "tool": "extract-cpp", "project": "linuxcnc", "rev": "x"},
+    )
+    _write(
+        run / "tus" / "a.jsonl",
+        {"t": "tu", "file": "src/objects/hal/components/and2.c", "errors": 0, "parse_s": 0.1},
+        {
+            "t": "edge",
+            "k": "includes",
+            "src": "src/emc/task/task.cc",
+            "dst": "src/emc/nml_intf/emc.hh",
+            "line": 1,
+            "project": True,
+        },
+    )
+    g = build_graph(run)
+    assert g.files["src/objects/hal/components/and2.c"]["generated"] is True
+    assert g.files["src/emc/task/task.cc"]["generated"] is False
+    assert g.files["src/emc/nml_intf/emc.hh"]["lang"] == "cpp"
+
+
+def test_freecad_and_openscad_generated_as_before():
+    assert load_project("freecad").is_generated("build/release/src/Gui/ui_x.h")
+    assert not load_project("freecad").is_generated("src/App/Document.cpp")
+    assert load_project("openscad").is_generated("build/release/objects/parser.cxx")
 
 
 def test_nodegraphqt_has_no_cpp():

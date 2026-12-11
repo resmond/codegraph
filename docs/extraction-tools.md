@@ -146,7 +146,8 @@ in one load and checks the counts.
   Edges are merged on (kind, src, dst). `calls.n` is the maximum over TUs and `sites` is the
   union.
 - **Files.** `lang` is `py` or `cpp` from the suffix (C counts as `cpp`), otherwise `other`.
-  `test` comes from path patterns. `generated` means the path starts with `build/`. `external`
+  `test` comes from path patterns. `generated` means the path is under `build/` or the build
+  dir, or matches the profile's `[cpp] generated` prefixes (LinuxCNC: `src/objects/`). `external`
   means the path is absolute.
 - **Modules.** The profile's `module_rule` sets them: `freecad` (`src/Mod/X` -> `Mod/X`) or
   `depth:N`.
@@ -177,10 +178,11 @@ messages; and the link from `.comp` to C. None of them is designed yet.
 
 ## 9. Found while writing this page
 
-1. `store/model.py` `CPP_SUFFIXES` has no `.hh`, so LinuxCNC's 87 `.hh` headers will load with
-   `lang: other`. The git suffixes of the LinuxCNC profile do include `.hh`.
-2. `generated` is true only under `build/`, so LinuxCNC's `src/objects/` (C generated from the
-   132 `.comp` files) loads as hand-written code.
+1. *Fixed 2026-12-11:* the loader's C++ suffixes had no `.hh`, so LinuxCNC's 87 `.hh` headers
+   would have loaded with `lang: other`.
+2. *Fixed 2026-12-11:* `generated` was true only under `build/`, so LinuxCNC's `src/objects/`
+   (C generated from the 132 `.comp` files) would have loaded as hand-written code. Profiles now
+   list such prefixes in `[cpp] generated`.
 3. `lang` does not tell C from C++.
 4. The C extractor's module docstring and record list in `codegraph_schema/__init__.py` still
    say "schema 0.3" and "FreeCAD". The stage tables in [tool-tasks.md](tool-tasks.md) §1 still

@@ -12,6 +12,7 @@ project_dirs = ["src", "include"]  # src/objects holds the C that halcompile mak
 exclude = []
 skip_tu = []
 skip_tu_names = ["qrc_", "moc_"]
+generated = ["src/objects/"]      # File.generated: halcompile output (C from src/hal/components/*.comp)
 
 [python]
 paths = ["lib/python/*.py", "src/*.py", "share/qtvcp/*.py"]   # git pathspecs

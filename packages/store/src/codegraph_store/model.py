@@ -57,7 +57,7 @@ KIND_LABEL = {
     "TYPE_ALIAS_DECL": "Type",
     "ENUM_DECL": "Enum",
 }
-CPP_SUFFIXES = (".cpp", ".cxx", ".cc", ".c", ".h", ".hpp", ".hxx", ".inl")
+CPP_SUFFIXES = (".cpp", ".cxx", ".cc", ".c", ".h", ".hh", ".hpp", ".hxx", ".inl")
 MAX_SITES = 200
 SYM_PROPS = ("kind", "name", "qname", "file", "line", "end", "def", "access", "sig", "type")
 
@@ -100,7 +100,7 @@ def _file(g: Graph, path: str) -> dict:
             if path.endswith(CPP_SUFFIXES)
             else "other",
             "test": path.startswith("tests/") or "/tests/" in path or "/Test" in path,
-            "generated": path.startswith("build/"),
+            "generated": not external and g.project.is_generated(path),
             "external": external,
         }
         g.files[path] = f

@@ -71,7 +71,7 @@ classes:
       module: {}
       lang: {range: FileLang}
       test: {range: boolean}
-      generated: {range: boolean}
+      generated: {range: boolean, description: "Generated source: under build/ or the build dir, or a profile's [cpp] generated prefix (LinuxCNC src/objects/)."}
       external: {range: boolean}
       tu: {range: boolean, description: Parsed as a C++ translation unit.}
       errors: {range: integer, description: Parse diagnostics for the translation unit.}

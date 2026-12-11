@@ -30,6 +30,7 @@ class CppProfile:
     exclude: tuple[str, ...] = ()
     skip_tu: tuple[str, ...] = ()
     skip_tu_names: tuple[str, ...] = ()
+    generated: tuple[str, ...] = ()  # path prefixes (relative) of generated sources outside build
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,16 @@ class Project:
             return False
         return not any(x in path[len(str(self.root)) :] for x in self.cpp.exclude)
 
+    def is_generated(self, rel: str) -> bool:
+        """Generated source, by path relative to the checkout: anything under ``build/`` or the
+        C++ build dir, plus the profile's ``[cpp] generated`` prefixes (LinuxCNC's
+        ``src/objects/``, where halcompile writes C from the ``.comp`` files)."""
+        if rel.startswith("build/"):
+            return True
+        if self.cpp is None:
+            return False
+        return rel.startswith((self.cpp.build + "/", *self.cpp.generated))
+
     def skip_tu(self, path: str) -> bool:
         if self.cpp is None:
             return True
@@ -116,6 +127,7 @@ def from_dict(d: dict, root: str | Path | None = None) -> Project:
             exclude=_tuple(cpp.get("exclude")),
             skip_tu=_tuple(cpp.get("skip_tu")),
             skip_tu_names=_tuple(cpp.get("skip_tu_names")),
+            generated=_tuple(cpp.get("generated")),
         )
         if cpp
         else None,
