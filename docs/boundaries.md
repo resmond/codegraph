@@ -7,9 +7,8 @@ entries of 2026-12-07 in [graph-gaps.md](graph-gaps.md), the Python half of the 
 pilot (`experiments/llm-pilot-dag/`), and Coin3D, which shows up only as nameless `External`
 stubs.
 
-**Status: text only.** No boundary below is in the graph yet. The graph model (the edge and
-property definitions) is open item 1 in §6. Until it is decided, this page uses a working
-vocabulary (*endpoint*, *namespace*, `DEFINES` / `USES`), not schema names. What each extractor
+**Status: not in the graph yet.** The graph model is proposed in §2 and is in the LinkML fact
+schema as `status: planned` (2026-12-11). Nothing writes it yet. What each extractor
 reads today: [extraction-tools.md](extraction-tools.md).
 
 ## 1. The mechanisms
@@ -29,24 +28,92 @@ boundary promises.
 | 6 | Events and callbacks | a member-function pointer, a signal name | Qt signals and slots, boost signals between App and Gui, HAL functions |
 | 7 | Link-time polymorphism | the same C symbol, defined once per program | LinuxCNC's canonical machining interface (§5) |
 
-## 2. The working shape: endpoints in namespaces
+## 2. The graph model (proposed 2026-12-11; `status: planned` in `code_analysis.yaml`)
 
-- An **endpoint** is keyed by (namespace, key), e.g. `py:Part.Shape.fuse`,
-  `csg-node:multmatrix`, `py-module:linuxcnc`. The FreeCAD type lift already works this way:
-  a `DocumentObjectType` is keyed by its `type_name` and stands between C++ classes, Python
-  proxies and `addObject` strings.
-- Each side links to the endpoint. The side that provides it `DEFINES`, `IMPLEMENTS` or
-  `REGISTERS` it. The side that uses it `USES`, `CALLS`, `READS` or `WRITES` it. Every link
-  carries its mechanism, its evidence (`file:line`) and its trust: *exact*, *pattern* or
-  *asserted*, as for passage anchors in cadcam-kg's research plan, topic (a).
-- A **pattern endpoint** stands for keys built at run time, such as
-  `snprintf("%s.%d.pos-cmd", ...)`. It joins to concrete keys by a stated rule.
-- Each boundary below gets a **boundary record**: its mechanism, its sides, its namespaces, the
-  extractor that fills it, its trust, and a contract description. The description is a passage
-  anchored to the endpoints, with a concept in the subject-matter concept scheme.
+### 2.1 What the standards already define
 
-Once a boundary is in the graph, crossing it is an ordinary Cypher path: from a C++ function,
-over `IMPLEMENTS` to the endpoint, to a Python function that `USES` it.
+Checked on 2026-12-11 against `scip.proto`, the LSIF 0.6.0 specification, Kythe's schema page
+and SPDX 3.0.1's `RelationshipType`.
+
+| Our need | SCIP | LSIF | Kythe | SPDX 3.0 |
+|---|---|---|---|---|
+| A name in a namespace that both sides share | `Symbol` (scheme, package, descriptors) | `Moniker` (`scheme`, `identifier`, `unique`; `kind` export / import) | `VName`; the `named` edge | - |
+| The providing side | `Definition` role, `is_implementation` | an export moniker | `defines/binding`, `defines` | - |
+| The using side | `is_reference`, `ReadAccess` / `WriteAccess` / `Import` roles | an import moniker, `referenceLinks` | `ref`, `ref/call`, `ref/imports` | - |
+| Generated code and its source | `Generated` role: a flag, no link | - | `generates` (source to output), `imputes` | `generates` |
+| Which program a file is linked into | `Package` | `packageInformation` | `depends`, `exports` (process nodes) | `hasStaticLink`, `hasDynamicLink`, `contains` |
+
+None of the four has a concept for a binding table or for crossing between languages. The
+moniker idea (LSIF, and SCIP's symbol string) is the closest: one string key, exported on one
+side and imported on the other, joined when both are loaded together. That is our endpoint.
+
+### 2.2 The model
+
+| Element | Kind | Key and properties | Maps to |
+|---|---|---|---|
+| `:Boundary` | node | `id` (e.g. `freecad-python-cpp`), `title`, `mechanisms`, `description` | added: no standard has it |
+| `:Endpoint` | node | `uid` = `ep:<scheme>:<key>`, `scheme` (e.g. `py`, `csg-node`, `py-module`), `key`, `endpoint_kind`, `pattern`. No `project`: an endpoint can be shared by two projects, like the FreeCAD type nodes | specialised from the LSIF moniker and SCIP's symbol string |
+| `:BuildTarget` | node | `uid`, `name`, `target_kind` (executable, shared library, Python extension), `project` | specialised from SPDX's software package |
+| `HAS_ENDPOINT` | Boundary -> Endpoint | - | added |
+| `DECLARES` | the declaring code or file -> Endpoint | link properties (below) | Kythe `defines/binding`; an export moniker |
+| `IMPLEMENTS` | the code that runs -> Endpoint | link properties | SCIP `is_implementation`; Kythe `defines` |
+| `USES` | the using code or file -> Endpoint | link properties, plus `role`: `calls`, `reads`, `writes`, `imports`, `emits`, `parses`, `runs` | SCIP `is_reference` and access roles; Kythe `ref`, `ref/call`; an import moniker |
+| `MATCHES` | pattern Endpoint -> Endpoint | `rule`, `trust` | added |
+| `GENERATES` | File -> File (source to generated) | `tool` (e.g. FreeCAD's bindings generator, `halcompile`) | Kythe `generates`; SPDX `generates` (same direction) |
+| `BUILT_FROM` | BuildTarget -> File | - | SPDX `hasInput` (close) |
+| `LINKS` | BuildTarget -> BuildTarget | `link`: `static` or `dynamic` | SPDX `hasStaticLink` / `hasDynamicLink` |
+
+**Link properties** on `DECLARES`, `IMPLEMENTS` and `USES`:
+- `mechanism`: one of §1's seven;
+- `evidence`: a list of `file:line`, like `CALLS.sites`;
+- `trust`: `exact`, `pattern` or `asserted`;
+- `derived_by`: the extractor or job that made the link. This is PROV's `wasGeneratedBy`.
+
+The evidence anchor becomes R27's Web Annotation shape once that is decided.
+
+### 2.3 Example: one crossing
+
+`Part.Shape.fuse`, called from importCSG. This is the real code at the loaded revision: the
+stub is `TopoShape.pyi:246`, the implementation is `TopoShapePyImp.cpp:778`, and the call is
+`importCSG.py:595` (`myfuse.Base.Shape.fuse(...)`).
+
+```
+(:File {path:'src/Mod/Part/App/TopoShape.pyi'})
+  -[:DECLARES {mechanism:'binding-table', evidence:['src/Mod/Part/App/TopoShape.pyi:246']}]->
+(:Endpoint {uid:'ep:py:Part.Shape.fuse', scheme:'py', key:'Part.Shape.fuse', endpoint_kind:'method'})
+  <-[:IMPLEMENTS {mechanism:'binding-table', evidence:['src/Mod/Part/App/TopoShapePyImp.cpp:778']}]-
+(:Function {qname:'Part::TopoShapePy::fuse'})
+
+(:PyFunc {id:'Mod.OpenSCAD.importCSG.fuse'})
+  -[:USES {role:'calls', trust:'pattern', evidence:['src/Mod/OpenSCAD/importCSG.py:595']}]->
+(:Endpoint {uid:'ep:py:Part.Shape.fuse'})
+
+(:Boundary {id:'freecad-python-cpp'})-[:HAS_ENDPOINT]->(:Endpoint {uid:'ep:py:Part.Shape.fuse'})
+```
+
+The use is `pattern` and not `exact`: `myfuse.Base.Shape` is typed only through the declared
+type of the `Shape` property (`Part::PropertyPartShape`), not by Python itself.
+
+### 2.4 Lifecycle
+
+`cg-load` replaces one project's fact nodes. That deletes the links into endpoints, but not the
+endpoints themselves, which belong to no project. A post-load step, the *boundary lift*, would
+therefore rebuild all endpoints and their links after any load, from the facts of every loaded
+project. This is the same pattern as the FreeCAD type lift. Boundary records (id, title,
+mechanisms, the extractor for each scheme) would be data files in this repository, made from
+§3-§5 of this page.
+
+### 2.5 Open questions on this model
+
+1. Should `IMPLEMENTS` and `DECLARES` be separate? A PyCXX table entry both declares and binds,
+   while for the `.pyi` stubs the stub declares and the `*PyImp.cpp` method implements. The
+   proposal keeps them separate, so that "where is it declared" and "what runs" are both one
+   hop away.
+2. Should key schemes be namespaced by project? The proposal says no for `py` (Python names are
+   global per interpreter), and yes where a key is only unique inside a program, e.g.
+   `linuxcnc:canon:STRAIGHT_FEED` together with a build target.
+3. The canon merge (§5, mechanism 7) needs `BuildTarget` plus a definition-per-target link. The
+   proposal leaves that link for open item 3.
 
 ## 3. A - FreeCAD: Python and C++
 
@@ -190,7 +257,8 @@ structures (units, which process writes them, how often).
 
 ## 6. Open items
 
-1. **The graph model for boundaries.** Turn the working shape of §2 into proper edge and
+1. **The graph model for boundaries.** *Proposed 2026-12-11 (§2), `planned` in the schema; open
+   questions in §2.5.* Turn the working shape of §2 into proper edge and
    property definitions in the LinkML fact schema, to be imported into Neo4j as key
    relationships for Cypher and for reasoning queries. First check what the standards
    already define (*verify* each):

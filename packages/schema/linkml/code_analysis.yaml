@@ -25,6 +25,7 @@ prefixes:
   prov: http://www.w3.org/ns/prov#
   schema: http://schema.org/
   codemeta: https://codemeta.github.io/terms/
+  spdx: https://spdx.org/rdf/3.0.1/terms/Core/
 default_prefix: code
 default_range: string
 imports:
@@ -233,6 +234,44 @@ classes:
       reviewer: {}
     annotations: {neo4j_label: RefactorProposal, neo4j_key: uid, profile: dev, provenance: added, status: active}
 
+  # ---- planned: boundaries (docs/boundaries.md section 2, proposed 2026-12-11) ----------
+  Boundary:
+    description: >-
+      A place where code crosses between languages, programs or projects (e.g.
+      freecad-python-cpp, freecad-openscad, linuxcnc-python-c). Recorded as data in codegraph and
+      rebuilt by the boundary lift after every load. No standard models this (checked against
+      SCIP, LSIF, Kythe, SPDX 3.0 on 2026-12-11).
+    attributes:
+      id: {identifier: true}
+      title: {}
+      mechanisms: {range: BoundaryMechanism, multivalued: true}
+      description: {}
+    annotations: {neo4j_label: Boundary, neo4j_key: id, profile: dev, provenance: added, status: planned}
+  Endpoint:
+    description: >-
+      A key that both sides of a boundary name: a Python name bound to C++, a CSG node name,
+      an extension module. Specialised from LSIF's moniker (scheme + identifier, exported on one
+      side, imported on the other) and SCIP's symbol string. Has no project: an endpoint can be
+      shared by two projects (like the FreeCAD type nodes).
+    attributes:
+      uid: {identifier: true, description: "ep:<scheme>:<key>"}
+      scheme: {description: "Key namespace, e.g. py, py-module, csg-node, csg-param, cli-option."}
+      key: {description: "The key within its scheme, e.g. Part.Shape.fuse, multmatrix."}
+      endpoint_kind: {range: EndpointKind}
+      pattern: {range: boolean, description: "A template for keys built at run time; joined by MATCHES."}
+    annotations: {neo4j_label: Endpoint, neo4j_key: uid, profile: dev, provenance: specialised, status: planned}
+  BuildTarget:
+    description: >-
+      A program or library a project's build produces, with the files it is built from. Needed
+      where one symbol is defined once per program (LinuxCNC's canonical interface).
+    close_mappings: [spdx:Element]
+    attributes:
+      uid: {identifier: true}
+      project: {}
+      name: {}
+      target_kind: {range: TargetKind}
+    annotations: {neo4j_label: BuildTarget, neo4j_key: uid, profile: dev, provenance: specialised, status: planned}
+
 slots:
   # Slot names follow codegraph's internal relationship keys (model.py `g.rels`).
   module_contains:
@@ -301,11 +340,29 @@ slots:
   has_commit:       {domain: Repository, range: Commit, multivalued: true, annotations: {neo4j_rel: HAS_COMMIT, profile: dev, provenance: added, status: planned}}
   # run_of: the commit a run indexed (proposed, not scheduled).
   run_of:           {domain: Run, range: Commit, annotations: {neo4j_rel: RUN_OF, profile: dev, provenance: specialised, status: planned}, exact_mappings: [prov:used]}
+  # planned: boundaries (docs/boundaries.md section 2). DECLARES / IMPLEMENTS / USES come from
+  # Symbol, PyModule, PyClass, PyFunc or File; their props: mechanism (BoundaryMechanism),
+  # evidence (list of file:line), trust (exact|pattern|asserted), derived_by (prov:wasGeneratedBy).
+  has_endpoint:     {domain: Boundary, range: Endpoint, multivalued: true, annotations: {neo4j_rel: HAS_ENDPOINT, profile: dev, provenance: added, status: planned}}
+  declares:         {range: Endpoint, multivalued: true, description: "The declaration that names the endpoint (Kythe defines/binding; an LSIF export moniker).", annotations: {neo4j_rel: DECLARES, neo4j_rel_props: "mechanism; evidence: list; trust; derived_by", profile: dev, provenance: specialised, status: planned}}
+  implements:       {range: Endpoint, multivalued: true, description: "The code that runs for the endpoint (SCIP is_implementation; Kythe defines).", annotations: {neo4j_rel: IMPLEMENTS, neo4j_rel_props: "mechanism; evidence: list; trust; derived_by", profile: dev, provenance: specialised, status: planned}}
+  uses_endpoint:    {range: Endpoint, multivalued: true, description: "Code or a file that uses the endpoint (SCIP is_reference and access roles; Kythe ref, ref/call; an LSIF import moniker).", annotations: {neo4j_rel: USES, neo4j_rel_props: "role: calls|reads|writes|imports|emits|parses|runs; mechanism; evidence: list; trust; derived_by", profile: dev, provenance: specialised, status: planned}}
+  matches:          {domain: Endpoint, range: Endpoint, multivalued: true, description: "A pattern endpoint to a concrete key it matches.", annotations: {neo4j_rel: MATCHES, neo4j_rel_props: "rule; trust", profile: dev, provenance: added, status: planned}}
+  generates:        {domain: File, range: File, multivalued: true, description: "Source file to the file generated from it (e.g. .pyi to *Py.cpp, .comp to .c).", exact_mappings: [spdx:generates], annotations: {neo4j_rel: GENERATES, neo4j_rel_props: "tool", profile: dev, provenance: reused, status: planned}}
+  built_from:       {domain: BuildTarget, range: File, multivalued: true, close_mappings: [spdx:hasInput], annotations: {neo4j_rel: BUILT_FROM, profile: dev, provenance: specialised, status: planned}}
+  links_target:     {domain: BuildTarget, range: BuildTarget, multivalued: true, close_mappings: [spdx:hasStaticLink, spdx:hasDynamicLink], annotations: {neo4j_rel: LINKS, neo4j_rel_props: "link: static|dynamic", profile: dev, provenance: specialised, status: planned}}
   proposal_targets: {domain: RefactorProposal, range: Symbol, multivalued: true, annotations: {neo4j_rel: PROPOSAL_TARGETS, profile: dev, provenance: added, status: active}}
 
 enums:
   FileLang:
     description: File.lang as codegraph sets it; c and tcl reserved for LinuxCNC.
     permissible_values: {cpp: {}, py: {}, other: {}, c: {}, tcl: {}}
+  BoundaryMechanism:
+    description: How code crosses a boundary (docs/boundaries.md section 1).
+    permissible_values: {binding-table: {}, code-string: {}, name-registry: {}, unparsed-library: {}, process-format: {}, callback: {}, link-time: {}}
+  EndpointKind:
+    permissible_values: {module: {}, function: {}, method: {}, attribute: {}, type: {}, format-node: {}, format-param: {}, option: {}, message: {}, pin: {}, symbol: {}}
+  TargetKind:
+    permissible_values: {executable: {}, shared-library: {}, static-library: {}, python-extension: {}}
   ProposalStatus:
     permissible_values: {proposed: {}, under-review: {}, accepted: {}, rejected: {}, applied: {}, merged-upstream: {}}
