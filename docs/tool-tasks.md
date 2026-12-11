@@ -8,6 +8,8 @@ plans and checks FreeCAD changes from the graph while you decide each step. Back
 
 ## 1. What is installed
 
+What each extractor records, its blind spots and the formats it follows: [extraction-tools.md](extraction-tools.md).
+
 ### Building the graph (NUC, `~/projects/codegraph`, run with `uv run`)
 
 | Tool | Purpose |

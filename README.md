@@ -41,6 +41,7 @@ Before a full run, build the project for analytics as described in
 - [docs/schema-guide.md](docs/schema-guide.md) - read before writing Cypher: names, directions, pitfalls
 - [docs/decisions.md](docs/decisions.md) - structure, dependencies and why (plan of record)
 - [docs/projects.md](docs/projects.md) - checkouts, builds, what is parsed
+- [docs/extraction-tools.md](docs/extraction-tools.md) - the extractors: what each reads and records, blind spots, formats and standards
 - [docs/running-the-pipeline.md](docs/running-the-pipeline.md) - what a machine needs, one writer at a time
 - [docs/explore-and-refactor.md](docs/explore-and-refactor.md), [docs/tool-tasks.md](docs/tool-tasks.md) - using the graph
 - [docs/freecad-type-system.md](docs/freecad-type-system.md) - FreeCAD's types in the graph
