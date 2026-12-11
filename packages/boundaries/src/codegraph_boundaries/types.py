@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from .rules import Lift
 
 DOCUMENT_OBJECT = "App::DocumentObject"
+VIEW_PROVIDER = "Gui::ViewProviderDocumentObject"
 EXTENSION = "App::Extension"
 # property classes whose getPyObject hands on an object made elsewhere
 PROPERTY_VALUES = {"Part::PropertyPartShape": "Part.Shape"}
@@ -421,7 +422,7 @@ class TypeModel:
             uid = f"ep:py:{self.key.get(c)}.{name}"
             if uid in self.lift.endpoints:
                 return "typed", [uid]
-        if name == "Proxy" and t.cpp and "ep:fc-prop:Proxy" in self.lift.endpoints:
+        if name == "Proxy" and "ep:fc-prop:Proxy" in self.lift.endpoints and self._has_proxy(t):
             return "typed", ["ep:fc-prop:Proxy"]  # a member of the FeaturePythonT template
         cpps, pys = self._derived_classes(t)
         found = {
@@ -432,6 +433,12 @@ class TypeModel:
         if any(name in self.prop.get(c, {}) for c in cpps):
             found.add(f"ep:fc-prop:{name}")
         return ("narrowed", sorted(found)) if found else ("none", [])
+
+    def _has_proxy(self, t: Inst) -> bool:
+        return any(
+            self.qnames.get(c) in (DOCUMENT_OBJECT, VIEW_PROVIDER)
+            for c in (self.lineage(t.cpp) if t.cpp else [])
+        )
 
     def _derived_classes(self, t: Inst) -> tuple[set[str], set[str]]:
         """What the object may be beyond its known type: (C++ classes, binding classes) that

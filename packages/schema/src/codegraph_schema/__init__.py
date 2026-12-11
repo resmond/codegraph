@@ -34,7 +34,8 @@ Record types (schema 0.5):
             compound | incdec | init | call | part) (0.7)
   pyattr    Python attribute access in one scope: src, cls, base (self | cls | class | source
             text of another object), name, write, ops (assign | augment | del | item | call |
-            define), lines (0.7)
+            define), lines, recv (origins of another object: extract-py's receivers.py) (0.7)
+  pyret     What a Python function returns: src, recv (origins) (0.7)
 """
 
 from __future__ import annotations
