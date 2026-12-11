@@ -1,0 +1,11 @@
+id: tp-decfa108
+kind: trace-point
+name: inputs-checked
+key: graphkit_core.work_items.materials.Materials.add
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/work_items/materials.py
+  line: 326
+  quote: label = check_label(label)
+note: title and type are valid; label and format are checked next
+status: active

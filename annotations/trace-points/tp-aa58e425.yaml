@@ -1,0 +1,13 @@
+id: tp-aa58e425
+kind: trace-point
+name: bytes-written
+key: graphkit_core.work_items.materials.Materials.add
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/work_items/materials.py
+  line: 346
+  quote: write_exclusive_bytes(d / content, data)
+note: 'native formats: the content is bytes'
+watch:
+- content
+status: active

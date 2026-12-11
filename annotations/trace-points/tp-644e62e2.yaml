@@ -1,0 +1,13 @@
+id: tp-644e62e2
+kind: trace-point
+name: private-gitignore
+key: graphkit_core.work_items.materials.Materials.add
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/work_items/materials.py
+  line: 339
+  quote: self.ensure_gitignore()
+note: 'only for a private material: the private folder is kept out of git'
+watch:
+- parent
+status: active

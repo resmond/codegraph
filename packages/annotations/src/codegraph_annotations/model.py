@@ -19,6 +19,22 @@ A refactor proposal is one YAML file, ``annotations/proposals/<id>.yaml``:
 
 Humans own ``status``, ``reviewer`` and ``review_note``; generators may only create new
 files or refresh ``anchor`` of a proposal still in status ``proposed``.
+
+A trace-point (schema 0.6) is a named place inside a function, written by hand or by a session,
+``annotations/trace-points/<id>.yaml``:
+
+    id: tp-1a2b3c4d                       # stable: hash of project, key and name
+    kind: trace-point
+    name: before-save                     # unique within the function; address = key#name
+    key: graphkit_core.store.Store.save   # the function's id (Python, schema 0.6)
+    project: graphkit-core
+    anchor: {file: src/graphkit_core/store.py, line: 42, quote: "self._lock()"}
+    note: the lock is held from here on   # optional
+    watch: [self._dirty]                  # optional: expressions worth looking at here
+    status: active                        # active | retired
+
+The overlay links it ``AT`` the basic block of that function holding ``anchor.line``; when the
+code moves, ``quote`` is what a re-anchoring step will search for.
 """
 
 from __future__ import annotations
@@ -32,6 +48,12 @@ import yaml
 STATUSES = ("proposed", "under-review", "accepted", "rejected", "applied", "merged-upstream")
 REQUIRED = ("id", "kind", "proposal", "key", "symbol", "anchor", "rationale", "status")
 HUMAN_FIELDS = ("status", "reviewer", "review_note")
+TRACE_STATUSES = ("active", "retired")
+TRACE_REQUIRED = ("id", "kind", "name", "key", "project", "anchor", "status")
+KINDS = {
+    "refactor-proposal": (REQUIRED, STATUSES),
+    "trace-point": (TRACE_REQUIRED, TRACE_STATUSES),
+}
 
 
 class AnnotationError(ValueError):
@@ -40,6 +62,10 @@ class AnnotationError(ValueError):
 
 def proposal_id(proposal: str, key: str) -> str:
     return f"rp-{proposal}-{hashlib.sha1(key.encode()).hexdigest()[:8]}"
+
+
+def trace_point_id(project: str, key: str, name: str) -> str:
+    return f"tp-{hashlib.sha1(f'{project}:{key}#{name}'.encode()).hexdigest()[:8]}"
 
 
 def snippet_sha(text: str) -> str:
@@ -61,15 +87,22 @@ class Annotation:
 
 
 def validate(data: dict, where: str = "") -> None:
-    missing = [k for k in REQUIRED if not data.get(k)]
+    if data.get("kind") not in KINDS:
+        raise AnnotationError(f"{where}: unknown kind {data.get('kind')!r}")
+    required, statuses = KINDS[data["kind"]]
+    missing = [k for k in required if not data.get(k)]
     if missing:
         raise AnnotationError(f"{where}: missing {missing}")
-    if data["status"] not in STATUSES:
-        raise AnnotationError(f"{where}: status {data['status']!r} not in {STATUSES}")
-    if data["kind"] != "refactor-proposal":
-        raise AnnotationError(f"{where}: unknown kind {data['kind']!r}")
+    if data["status"] not in statuses:
+        raise AnnotationError(f"{where}: status {data['status']!r} not in {statuses}")
     if not {"file", "line"} <= set(data["anchor"]):
         raise AnnotationError(f"{where}: anchor needs file and line")
+    if data["kind"] == "trace-point":
+        want = trace_point_id(data["project"], data["key"], data["name"])
+        if data["id"] != want:
+            raise AnnotationError(f"{where}: id must be {want} (from project, key and name)")
+        if not isinstance(data.get("watch", []), list):
+            raise AnnotationError(f"{where}: watch must be a list")
 
 
 def read_all(root: Path) -> list[Annotation]:

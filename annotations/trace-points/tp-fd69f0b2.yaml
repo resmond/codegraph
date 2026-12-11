@@ -1,0 +1,13 @@
+id: tp-fd69f0b2
+kind: trace-point
+name: meta-written
+key: graphkit_core.work_items.materials.Materials.add
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/work_items/materials.py
+  line: 372
+  quote: write_new(d, 1, "yaml", _dump(meta))
+note: version 1 of the metadata; the material is complete after this
+watch:
+- meta
+status: active

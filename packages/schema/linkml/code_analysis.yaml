@@ -209,6 +209,8 @@ classes:
       end: {range: integer, description: Last line of the block's statements and of the test or header it ends with.}
       stmts: {range: integer}
       idom: {description: "Immediate dominator: the last block every path from entry passes before this one."}
+      doms: {multivalued: true, description: "Keys of every block on every path from entry to this one (strict dominators, nearest first): always before."}
+      pdoms: {multivalued: true, description: "Keys of every block on every normal path from this one to exit (strict post-dominators, raising exits ignored): always after."}
       every_path: {range: boolean, description: "On every path from entry to a normal exit (return, or the end of the body)."}
       every_exit: {range: boolean, description: "On every path from entry to any exit, raising ones included."}
       reachable: {range: boolean, description: From the entry block.}
@@ -260,6 +262,26 @@ classes:
       evidence_query: {description: Cypher query that reproduces the evidence for a proposal.}
       reviewer: {}
     annotations: {neo4j_label: RefactorProposal, neo4j_key: uid, profile: dev, provenance: added, status: active}
+  TracePoint:
+    description: >-
+      A named place inside a function (schema 0.6), recorded as a file in codegraph's
+      annotations/trace-points/ and overlaid as :Annotation:TracePoint after each load, AT the
+      basic block holding its anchor line; orphan when no block holds it. Addressed as
+      <function id>#<name>. A static place to reason about code-paths between, and later to
+      watch at run time.
+    attributes:
+      id: {identifier: true, description: "tp-<hash of project, key and name>"}
+      name: {description: "Unique within the function."}
+      key: {description: "The function's id (PyFunc.id)."}
+      address: {description: "<key>#<name>"}
+      note: {}
+      watch: {multivalued: true, description: "Expressions worth looking at here."}
+      anchor_file: {}
+      anchor_line: {range: integer}
+      anchor_quote: {description: "Text on the anchor line, for re-anchoring when code moves."}
+      trace_status: {range: TraceStatus}
+      orphan: {range: boolean}
+    annotations: {neo4j_label: TracePoint, neo4j_key: id, profile: dev, provenance: added, status: active}
 
   # ---- boundaries (docs/boundaries.md section 2): Boundary and Endpoint written by -----
   # cg-lift-boundaries since 2026-12-11; BuildTarget still planned
@@ -422,6 +444,7 @@ slots:
   generates:        {domain: File, range: File, multivalued: true, description: "Source file to the file generated from it (e.g. .pyi to *Py.cpp, .comp to .c).", exact_mappings: [spdx:generates], annotations: {neo4j_rel: GENERATES, neo4j_rel_props: "tool; derived_by", profile: dev, provenance: reused, status: active}}
   built_from:       {domain: BuildTarget, range: File, multivalued: true, close_mappings: [spdx:hasInput], annotations: {neo4j_rel: BUILT_FROM, profile: dev, provenance: specialised, status: planned}}
   links_target:     {domain: BuildTarget, range: BuildTarget, multivalued: true, close_mappings: [spdx:hasStaticLink, spdx:hasDynamicLink], annotations: {neo4j_rel: LINKS, neo4j_rel_props: "link: static|dynamic", profile: dev, provenance: specialised, status: planned}}
+  trace_at:         {domain: TracePoint, range: BasicBlock, annotations: {neo4j_rel: AT, profile: dev, provenance: added, status: active}}
   proposal_targets: {domain: RefactorProposal, range: Symbol, multivalued: true, annotations: {neo4j_rel: PROPOSAL_TARGETS, profile: dev, provenance: added, status: active}}
 
 enums:
@@ -435,5 +458,7 @@ enums:
     permissible_values: {module: {}, function: {}, method: {}, attribute: {}, type: {}, format-node: {}, format-param: {}, option: {}, message: {}, pin: {}, symbol: {}}
   TargetKind:
     permissible_values: {executable: {}, shared-library: {}, static-library: {}, python-extension: {}}
+  TraceStatus:
+    permissible_values: {active: {}, retired: {}}
   ProposalStatus:
     permissible_values: {proposed: {}, under-review: {}, accepted: {}, rejected: {}, applied: {}, merged-upstream: {}}

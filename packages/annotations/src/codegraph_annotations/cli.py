@@ -40,16 +40,17 @@ def main(argv: list[str] | None = None) -> int:
             print(load_overlay(driver, conn.database, root))
         return 0
 
+    proposals = [x for x in read_all(root) if x.data["kind"] == "refactor-proposal"]
     items = [
         x
-        for x in read_all(root)
+        for x in proposals
         if (not a.status or x.data["status"] == a.status)
         and (not a.proposal or x.data["proposal"] == a.proposal)
     ]
     print(
         "status: "
         + ", ".join(
-            f"{k} {v}" for k, v in sorted(Counter(x.data["status"] for x in read_all(root)).items())
+            f"{k} {v}" for k, v in sorted(Counter(x.data["status"] for x in proposals).items())
         )
     )
     print("\n| id | status | symbol | anchor |\n|---|---|---|---|")

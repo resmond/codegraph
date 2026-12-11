@@ -51,6 +51,10 @@ def test_if_else_branches_and_joins():
     assert {("body.1.body.0", "body.2", "fall"), ("body.1.orelse.0", "body.2", "fall")} <= edges(f)
     assert p["body.2"]["every_path"] and p["body.2"]["idom"] == "body.0"
     assert not p["body.1.body.0"]["every_path"]
+    # always before / always after: dominators and post-dominators
+    assert p["body.2"]["doms"] == ["body.0", "entry"]
+    assert p["body.1.body.0"]["pdoms"] == ["body.2", "exit"]
+    assert "body.1.body.0" not in p["body.2"]["doms"]  # a() is not always before the return
 
 
 def test_guard_with_return_or_raise():
@@ -180,3 +184,18 @@ def test_records_carry_ids_with_the_function():
         ("m.f#entry", "m.f#body.0", "fall"),
         ("m.f#body.0", "m.f#exit", "return"),
     }
+
+
+def test_a_nested_def_block_starts_at_its_decorators():
+    f, _ = flow(
+        """
+        def f():
+            @wrap(
+                1,
+            )
+            def g():
+                pass
+            return g
+        """
+    )
+    assert f.blocks["body.0"].line == 3  # the decorator, not the def on line 6

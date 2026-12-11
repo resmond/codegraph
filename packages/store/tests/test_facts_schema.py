@@ -14,8 +14,8 @@ from codegraph_store.neo4j_load import FACT_LABELS, REL_SPECS
 SCHEMA = Path(__file__).resolve().parents[2] / "schema" / "linkml" / "code_analysis.yaml"
 
 # Written outside store: the annotation overlay (packages/annotations).
-OVERLAY_LABELS = {"Annotation", "RefactorProposal"}
-OVERLAY_RELS = {"PROPOSAL_TARGETS"}
+OVERLAY_LABELS = {"Annotation", "RefactorProposal", "TracePoint"}
+OVERLAY_RELS = {"PROPOSAL_TARGETS", "AT"}
 # Written by the boundary lift (packages/boundaries, io.WRITES_*; checked there too).
 LIFT_LABELS = {"Boundary", "Endpoint"}
 LIFT_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}

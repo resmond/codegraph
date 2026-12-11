@@ -393,6 +393,10 @@ def read_flow(g: Graph, path: Path) -> None:
         for line in fh:
             r = json.loads(line)
             if r["t"] == "pyblock" and r["fn"] in g.py["PyFunc"]:
+                if r["key"] == "entry" and r["id"] in g.blocks:
+                    # a function defined twice under one name (e.g. a repeated test method):
+                    # the later one's blocks overwrite the earlier one's, edges are a union
+                    g.notes["flow_function_defined_twice"] += 1
                 g.blocks[r["id"]] = {k: v for k, v in r.items() if k != "t" and v is not None}
             elif r["t"] == "pyflow":
                 edges.append(r)
@@ -413,7 +417,10 @@ def read_flow(g: Graph, path: Path) -> None:
         target = f"{dst}#entry"
         if target not in g.blocks:
             continue
-        hits = [(e - s, i) for s, e, i in spans.get(src, ()) if s <= line <= e]
+        if src not in spans:  # a call from a module or class body: no blocks there
+            g.notes["flow_call_outside_functions"] += 1
+            continue
+        hits = [(e - s, i) for s, e, i in spans[src] if s <= line <= e]
         if not hits:
             g.notes["flow_call_outside_blocks"] += 1
             continue

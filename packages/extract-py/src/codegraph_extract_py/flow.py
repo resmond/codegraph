@@ -153,7 +153,8 @@ class _Builder:
             return outs
         # simple statements (a nested def or class is one statement here)
         b = self._code(p, preds)
-        b.take(s.lineno, end)
+        decorators = getattr(s, "decorator_list", None)  # run before the def, in this block
+        b.take(min([s.lineno] + [d.lineno for d in decorators or []]), end)
         if isinstance(s, ast.Return):
             self._link(b.key, "exit", "return")
         elif isinstance(s, ast.Raise):
@@ -278,29 +279,41 @@ def _dominators(nodes: list[str], start: str, preds) -> dict[str, str | None]:
     return idom
 
 
-def _on_every_path(f: Flow, skip: tuple[str, ...]) -> set[str]:
-    """Blocks every path from entry to exit passes through (ignoring edges of kinds ``skip``):
-    the post-dominators of entry."""
-    nodes = list(f.blocks)
-    ipdom = _dominators(nodes, "exit", lambda n: f.succ(n, skip))
-    out, n = set(), "entry"
-    if n not in ipdom:
-        return out  # entry cannot reach exit (e.g. ``while True`` without break)
+def _chain(tree: dict[str, str | None], n: str) -> list[str]:
+    """The strict ancestors of ``n`` in a dominator tree, nearest first."""
+    out, n = [], tree.get(n)
     while n is not None:
-        out.add(n)
-        n = ipdom.get(n)
+        out.append(n)
+        n = tree.get(n)
     return out
 
 
+def _post_dominators(f: Flow, skip: tuple[str, ...]) -> dict[str, str | None]:
+    """Immediate post-dominators towards exit, ignoring edges of kinds ``skip``; blocks that
+    cannot reach exit that way are missing."""
+    return _dominators(list(f.blocks), "exit", lambda n: f.succ(n, skip))
+
+
+def _on_every_path(ipdom: dict[str, str | None]) -> set[str]:
+    """Blocks every path from entry to exit passes through: the post-dominators of entry."""
+    if "entry" not in ipdom:
+        return set()  # entry cannot reach exit (e.g. ``while True`` without break)
+    return {"entry", *_chain(ipdom, "entry")}
+
+
 def build(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[Flow, dict[str, dict]]:
-    """A function's flow, plus per block: idom, every_path, every_exit."""
+    """A function's flow, plus per block: idom, doms (every block on every path from entry to
+    it), pdoms (every block on every normal path from it to exit), every_path, every_exit."""
     f = _Builder(fn).flow
     idom = _dominators(list(f.blocks), "entry", f.pred)
-    normal = _on_every_path(f, ("raise",))
-    every = _on_every_path(f, ())
+    ipdom = _post_dominators(f, ("raise",))
+    normal = _on_every_path(ipdom)
+    every = _on_every_path(_post_dominators(f, ()))
     props = {
         k: {
             "idom": idom.get(k),
+            "doms": _chain(idom, k) if k in idom else [],
+            "pdoms": _chain(ipdom, k) if k in ipdom else [],
             "every_path": k in normal,
             "every_exit": k in every,
             "reachable": k in idom,
@@ -327,6 +340,8 @@ def records(fid: str, fn: ast.FunctionDef | ast.AsyncFunctionDef) -> list[dict]:
                 "end": b.end,
                 "stmts": b.stmts,
                 "idom": f"{fid}#{p['idom']}" if p["idom"] else None,
+                "doms": p["doms"],
+                "pdoms": p["pdoms"],
                 "every_path": p["every_path"],
                 "every_exit": p["every_exit"],
                 "reachable": p["reachable"],

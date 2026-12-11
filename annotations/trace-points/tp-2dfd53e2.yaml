@@ -1,0 +1,14 @@
+id: tp-2dfd53e2
+kind: trace-point
+name: id-chosen
+key: graphkit_core.work_items.materials.Materials.add
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/work_items/materials.py
+  line: 342
+  quote: mid = unique_id(parent, f"{today}-{slug(title, default='material')}")
+note: the material's folder exists from here on (unique_id made it)
+watch:
+- mid
+- parent
+status: active

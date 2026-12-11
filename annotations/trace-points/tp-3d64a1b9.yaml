@@ -1,0 +1,13 @@
+id: tp-3d64a1b9
+kind: trace-point
+name: dir-claimed
+key: graphkit_core.versioned.unique_id
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/versioned.py
+  line: 86
+  quote: return name
+note: 'mkdir succeeded: no one else can take this name'
+watch:
+- name
+status: active

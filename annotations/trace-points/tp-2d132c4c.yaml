@@ -1,0 +1,13 @@
+id: tp-2d132c4c
+kind: trace-point
+name: text-written
+key: graphkit_core.work_items.materials.Materials.add
+project: graphkit-core
+anchor:
+  file: src/graphkit_core/work_items/materials.py
+  line: 348
+  quote: write_exclusive(d / content, text)
+note: text formats
+watch:
+- content
+status: active
