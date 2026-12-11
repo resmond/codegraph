@@ -11,6 +11,9 @@ strip_prefix = ""                  # NodeGraphQt/base/node.py -> NodeGraphQt.bas
 paths = ["NodeGraphQt"]
 suffixes = [".py"]
 
+[flow]
+load = true                        # control flow (schema 0.6): small (5.7k blocks); decided 2026-12-11
+
 [build]
 command = ""                       # pure Python: nothing to build
 
