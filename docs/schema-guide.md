@@ -44,7 +44,7 @@ names in line with them.
 | `:Module` | `name` - a workbench or area (FreeCAD: `Mod/PartDesign`, `App`, `Gui`, ...) |
 | `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc`; `test` on `:PyClass` and `:PyFunc` (schema 0.5) |
 | `:PyField` | a Python class's attribute (schema 0.7): `id` = `<class id>.<name>`, `name`, `cls`; set through `self`/`cls` in the class's methods or assigned in its body (dataclass fields too), on the most basic project class that sets it; methods and properties are not fields |
-| `:BasicBlock` | Python control flow (schema 0.6, only for projects whose profile sets `[flow] load = true`, today graphkit-core): `id` = `<function id>#<key>`, `fn` (the `:PyFunc` id), `key` (a structural path such as `body.1.orelse.0`, stable when code further down changes; `entry` and `exit` are the function's two ends), `kind` (`entry`, `exit`, `code`, `loop`, `handler`, `with`), `line`/`end`, `stmts`, `idom` (the id of the block every path from entry passes through just before this one), `doms` (keys of all blocks every path from entry to here passes: always before), `pdoms` (keys of all blocks every normal path from here to the exit passes: always after), `every_path` (true when every normal run of the function passes through it; raising exits do not count), `every_exit` (also counting raising exits), `reachable` |
+| `:BasicBlock` | control flow: Python (schema 0.6, for projects whose profile sets `[flow] load = true`: graphkit-core, NodeGraphQt) and C++ (0.7, for functions in files under the profile's `[flow] cpp_paths`; `fn` is the function's USR): `id` = `<function id>#<key>`, `fn` (the `:PyFunc` id), `key` (a structural path such as `body.1.orelse.0`, stable when code further down changes; `entry` and `exit` are the function's two ends), `kind` (`entry`, `exit`, `code`, `loop`, `handler`, `with`), `line`/`end`, `stmts`, `idom` (the id of the block every path from entry passes through just before this one), `doms` (keys of all blocks every path from entry to here passes: always before), `pdoms` (keys of all blocks every normal path from here to the exit passes: always after), `every_path` (true when every normal run of the function passes through it; raising exits do not count), `every_valid_path` (the same, with argument-check returns not counted either: the function doing its job), `every_exit` (also counting raising exits), `reachable` |
 | `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
 | `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
 | `:Workbench` | `name`, `menu_text`, `module`, `gui_class_name` |
@@ -66,8 +66,8 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 | `[:INHERITS]` | derived `:Class` -> base (`:Class`, `:External` for Qt and other libraries, or a `:Type` alias) | `access` |
 | `[:USES_TYPE]` | `:Symbol` -> type `:Symbol` it uses | - |
 | `[:CONTAINS]` | `:Module` -> `:File`; `:Class` -> member (`:Function`, `:Field`, `:Variable`, nested `:Class`, `:Type`); `:Namespace` -> `:Class`/`:Function`; `:PyModule` -> `:PyClass`/`:PyFunc`, `:PyClass` -> `:PyFunc`, `:PyFunc` -> nested `:PyFunc`; `:PyFunc` -> its `:BasicBlock`s (schema 0.6) | - |
-| `[:NEXT]` | `:BasicBlock` -> the block control can go to next, within one function | `kind`: `fall`, `true`/`false` (an `if` or `while` test), `loop`/`done` (a `for` header), `back`, `break`, `continue`, `return`, `raise`, `except` (into a handler), `case`/`nomatch` |
-| `[:INTO]` | `:BasicBlock` holding a call -> the `entry` block of the `:PyFunc` called (a class call goes to its `__init__`); only for calls that resolve, as on Python `CALLS` | `lines` (the call lines in the block) |
+| `[:NEXT]` | `:BasicBlock` -> the block control can go to next, within one function | `kind`: `fall`, `true`/`false` (an `if` or `while` test), `loop`/`done` (a `for` header), `back`, `break`, `continue`, `return`, `raise` (C++: also `return NULL` from a `PyObject*` function, the Python C API's way to raise), `guard` (a `return` from an argument check at the top: `if (!obj) return;`), `except` (into a handler), `case`/`nomatch`, `goto` |
+| `[:INTO]` | `:BasicBlock` holding a call -> the `entry` block of the function called (Python: a class call goes to its `__init__`; only calls that resolve, as on Python `CALLS`. C++: the `CALLS` target, from the call sites; a virtual call goes to the method named, not its overriders) | `lines` (the call lines in the block) |
 | `[:DECLARED_IN]` | `:Symbol` -> `:File`; `:PyModule` -> `:File` | - |
 | `[:INCLUDES]` | `:File` -> included `:File` | - |
 | `[:CO_CHANGED]` | `:File` -> `:File` changed in the same commits | `n` (commits) |
@@ -119,6 +119,13 @@ MATCH (f:PyFunc {project: 'graphkit-core', id: $fn})-[:CONTAINS]->(b:BasicBlock)
 OPTIONAL MATCH (b)-[n:NEXT]->(c:BasicBlock)
 RETURN b.key, b.line, b.end, b.every_path, collect(n.kind + ' ' + c.key) AS next ORDER BY b.line
 
+// on every valid path, one of these calls? (a path that avoids them is the counterexample)
+MATCH (entry:BasicBlock {project: 'graphkit-core', fn: $fn, key: 'entry'}), (exit:BasicBlock {project: 'graphkit-core', fn: $fn, key: 'exit'})
+OPTIONAL MATCH (b:BasicBlock {fn: $fn})-[:INTO]->(e:BasicBlock {key: 'entry'}) WHERE e.fn IN $calls
+WITH entry, exit, collect(b) AS doing
+OPTIONAL MATCH p = SHORTEST 1 (entry) ((x)-[n:NEXT WHERE NOT n.kind IN ['raise', 'guard']]->(y) WHERE NOT y IN doing)+ (exit)
+RETURN p IS NULL AS on_every_valid_path
+
 // which revision is loaded
 MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 ```
@@ -145,6 +152,11 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
   a `with` block is assumed not to swallow exceptions; a `return` or `break` inside `try` goes
   straight out, not through `finally`; `yield` is not a branch. `INTO` has the same reach as
   Python `CALLS`.
+- C++ control flow (schema 0.7) is built from statement cursors: `&&`, `||` and `?:` do not
+  branch; only a `throw` statement raises (not the calls that throw); `abort()` and
+  `[[noreturn]]` calls fall through; macros that hide control flow (`Q_ASSERT`, `PY_TRY`) are
+  one statement. "On every path" for a set of calls: use the cut (query 31), not one block's
+  flag, when the calls sit in different branches.
 - Field writes and reads (schema 0.7) are syntactic. C++: a non-const method called on a field
   counts as a write even if it changes nothing; writes through references or pointers to a
   field (`auto& l = _list; l.push_back(x)`) are not seen; template code is seen only where

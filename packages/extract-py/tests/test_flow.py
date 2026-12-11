@@ -67,6 +67,7 @@ def test_guard_with_return_or_raise():
         """
     )
     assert not p["body.1"]["every_path"]  # the early return skips it
+    assert p["body.1"]["every_valid_path"]  # but it is an argument check: a guard
 
     _, p = flow(
         """
@@ -199,3 +200,17 @@ def test_a_nested_def_block_starts_at_its_decorators():
         """
     )
     assert f.blocks["body.0"].line == 3  # the decorator, not the def on line 6
+
+
+def test_a_return_after_work_is_not_a_guard():
+    f, p = flow(
+        """
+        def f(x):
+            y = g()
+            if not y:
+                return None
+            work(x)
+        """
+    )
+    assert ("body.1.body.0", "exit", "return") in {(a, b, k) for a, b, k in f.edges}
+    assert not p["body.2"]["every_valid_path"]  # y is not a parameter, and not at the top

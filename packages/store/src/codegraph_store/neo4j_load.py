@@ -88,6 +88,10 @@ REL_SPECS = {
     "PY_READS": ("READS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
     "FLOW_WRITES": ("WRITES", "(a:BasicBlock {uid: r.a})", "(b:PyField {uid: r.b})"),
     "FLOW_READS": ("READS", "(a:BasicBlock {uid: r.a})", "(b:PyField {uid: r.b})"),
+    # C++ control flow (schema 0.7)
+    "CPP_FLOW_CONTAINS": ("CONTAINS", "(a:Symbol {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
+    "CPP_FLOW_WRITES": ("WRITES", "(a:BasicBlock {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "CPP_FLOW_READS": ("READS", "(a:BasicBlock {uid: r.a})", "(b:Symbol {uid: r.b})"),
     # control flow (schema 0.6)
     "FLOW_CONTAINS": ("CONTAINS", "(a:PyFunc {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
     "NEXT": ("NEXT", "(a:BasicBlock {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
@@ -106,6 +110,8 @@ REL_PROPS = {
     "PY_READS": ["n", "lines"],
     "FLOW_WRITES": ["lines", "ops"],
     "FLOW_READS": ["lines"],
+    "CPP_FLOW_WRITES": ["lines", "ops"],
+    "CPP_FLOW_READS": ["lines"],
     "NEXT": ["kind"],
     "INTO": ["lines"],
 }

@@ -74,6 +74,27 @@ not a model job, once the lift runs on the whole of FreeCAD. Nearly all of these
 attribute name (`doc.addObject(...)`): `pattern` links, whose `py_candidates` shows when the
 project's own Python defines a method with the same name (e.g. `BuildingPart.addObject`).
 
+## With control flow (2026-12-11, schema 0.7)
+The `conditional` field from the C++ flow layer instead of the syntax-tree walk: a primitive
+call is "always" when no path from entry to exit avoids every block that makes one, not counting
+raising exits (`throw`, and `return NULL` from a `PyObject*` function: the Python C API's raise)
+or returns from argument checks at the top (`guard`). The same question as starter query 31.
+Two general rules, nothing tuned on these targets:
+
+| Rule | agrees with Opus on `conditional` |
+|---|---|
+| one call's block `every_path` | 50 / 58 |
+| one call's block `every_valid_path` | 51 / 58 |
+| **the cut (any call's block, every valid path)** | **54 / 58** |
+| the static walk above (tuned on these 58) | 53 / 58 |
+
+Left: the three changes made without a primitive call (`Document::_removeObject`,
+`PropertyLinkList::setValues`, `PropertyXLink::restoreLink`; the new `WRITES` facts see the
+last one's `_pcLink = ...`), and `DocumentPy::addObject`'s type dispatch. The cut agrees with
+Opus on `DocumentObjectPy::touch`, where the walk did not. Script: a scratch comparison over a
+`--flow-path src/App/` extract; to be folded into `classify.py` once FreeCAD's profile carries
+C++ flow.
+
 ## Next
 1. Score the rules on targets they were not tuned on: the same question for `src/Mod/*/App`
    (hundreds of functions), with Opus on a random 30 and a hand check of the disagreements.

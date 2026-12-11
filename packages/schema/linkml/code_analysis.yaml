@@ -205,7 +205,8 @@ classes:
     annotations: {neo4j_label: PyField, neo4j_key: id, profile: dev, provenance: added, status: active}
   BasicBlock:
     description: >-
-      A basic block of a Python function's control flow (schema 0.6; brief
+      A basic block of a Python function's (schema 0.6) or a C++ function's (0.7; fn is its USR)
+      control flow (brief
       2026-12-11-code-paths-and-trace-points): a run of statements that always execute together.
       Each function has an entry and an exit block without statements. The key is the structural
       path of the block's first statement in the function (body.2, body.1.orelse.0), so edits
@@ -419,6 +420,23 @@ slots:
     range: PyField
     multivalued: true
     annotations: {neo4j_rel: WRITES, neo4j_rel_props: "lines: list; ops: list", profile: dev, provenance: added, status: active}
+  cpp_flow_contains:
+    description: A C++ function -> its basic blocks (schema 0.7; for files under the profile's [flow] cpp_paths).
+    domain: Function
+    range: BasicBlock
+    multivalued: true
+    annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  cpp_flow_writes:
+    description: The block of a C++ function that writes a field or variable (schema 0.7; with C++ flow).
+    domain: BasicBlock
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "lines: list; ops: list", profile: dev, provenance: added, status: active}
+  cpp_flow_reads:
+    domain: BasicBlock
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: READS, neo4j_rel_props: "lines: list", profile: dev, provenance: added, status: active}
   flow_reads:
     domain: BasicBlock
     range: PyField

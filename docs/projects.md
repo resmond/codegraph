@@ -137,6 +137,14 @@ beside it in `src/hal/components/` (git history is read from the `.comp`). Pytho
 (`lib/python`, `src`, `share/qtvcp`), all parsed; `lib/python/` is stripped from module names, so
 `lib/python/qtvcp/core.py` is `qtvcp.core`, its import name.
 
+## Control flow in a profile
+
+`[flow] load = true` loads a project's Python control flow (`flow.jsonl`, which every run
+writes); `[flow] cpp_paths = ["src/App/"]` makes `cg-extract-cpp` build C++ control flow for
+functions in files under those paths, which `cg-load` then loads (`--no-flow` skips both).
+Python flow is on for graphkit-core and NodeGraphQt; no profile sets `cpp_paths` yet
+(`cg-extract-cpp --flow-path src/App/` for a one-off; sizes in `extraction-tools.md` section 3).
+
 ## Adding a project
 
 1. Clone it with full history under the profile's `root`.

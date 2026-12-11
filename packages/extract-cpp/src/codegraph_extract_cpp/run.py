@@ -34,7 +34,7 @@ def _out_name(tc: Toolchain, file: str) -> str:
     return f"{rel.replace('/', '__')}.{h}.jsonl"
 
 
-def _init_worker(project: str, root: str, build: str) -> None:
+def _init_worker(project: str, root: str, build: str, flow_paths: tuple[str, ...]) -> None:
     import clang.cindex as ci
 
     from .extract import TuExtractor
@@ -42,7 +42,7 @@ def _init_worker(project: str, root: str, build: str) -> None:
     tc = Toolchain.for_project(project, root, build)
     ci.Config.set_library_file(str(tc.libclang))
     _W["tc"] = tc
-    _W["ex"] = TuExtractor(tc, ci.Index.create(), tc.base_args())
+    _W["ex"] = TuExtractor(tc, ci.Index.create(), tc.base_args(), flow_paths)
 
 
 def _work(job: tuple[dict, str]) -> dict:
@@ -77,9 +77,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="only the first N TUs (testing)")
     ap.add_argument("--match", default="", help="only TUs whose path contains this text")
     ap.add_argument("--maxtasks", type=int, default=40, help="TUs per worker before restart")
+    ap.add_argument(
+        "--flow-path",
+        action="append",
+        default=None,
+        help="control flow (schema 0.7) for functions in files under this path; repeatable "
+        "(default: the profile's [flow] cpp_paths; '' for none)",
+    )
     a = ap.parse_args(argv)
 
     tc = Toolchain.for_project(a.project, a.root, a.build)
+    flow_paths = tuple(
+        x for x in (a.flow_path if a.flow_path is not None else tc.project.flow_cpp) if x
+    )
     out = Path(a.out).expanduser()
     tus_dir = out / "tus"
     tus_dir.mkdir(parents=True, exist_ok=True)
@@ -126,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         "tus_todo": len(todo),
         "tus_skipped_not_project": skipped,
         "workers": a.workers,
+        **({"flow_paths": list(flow_paths)} if flow_paths else {}),
     }
     with (out / "runs.jsonl").open("a") as fh:
         fh.write(dumps(run_rec) + "\n")
@@ -141,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     with ctx.Pool(
         a.workers,
         initializer=_init_worker,
-        initargs=(tc.project.name, str(tc.root), str(tc.build)),
+        initargs=(tc.project.name, str(tc.root), str(tc.build), flow_paths),
         maxtasksperchild=a.maxtasks,
     ) as pool:
         for res in pool.imap_unordered(_work, todo, chunksize=1):

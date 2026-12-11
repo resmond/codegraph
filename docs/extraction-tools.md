@@ -88,6 +88,16 @@ today. §8 lists them for the discussion.
   `compound`, `incdec`, `init`, `call`, `item`, `part`; schema guide). On FreeCAD's `src/App`
   (129 TUs): 6.6k write and 13.8k read edges beside 50k call edges; about 4% more walk time.
 
+- `cppblock` / `cppflow` (0.7): control flow of each function in files under the profile's
+  `[flow] cpp_paths` (or `--flow-path`), built from statement cursors (`flow.py`) on the core
+  shared with Python (`codegraph_schema.cfg`): structural keys, dominators, `every_path`,
+  `every_valid_path`, edge kinds as in Python plus `guard`, `case` and `goto`. The loader adds
+  `INTO` from call sites and `WRITES` / `READS` by block. On FreeCAD's `src/App` (129 TUs,
+  10,087 functions): 34k blocks, 40k `NEXT`, 9.3k `INTO`; the TU files grow from 64 to 101 MB;
+  walk time unchanged within noise. On the dag-mutation pilot's 58 targets, "a primitive call
+  on every valid path" (the cut, query 31) agrees with Opus on 54, the hand-tuned static walk
+  on 53 (`experiments/static-dag`).
+
 ### What it does not record (known blind spots)
 
 1. **The preprocessor.** One configuration per file: code under `#if` branches that are not

@@ -167,7 +167,10 @@ def _usr_name(usr: str) -> str:
     return usr
 
 
-def read_cpp(g: Graph, run: Path) -> None:
+def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
+    """C++ facts from ``tus/*.jsonl``; with ``flow``, also C++ control flow (schema 0.7)."""
+    cblocks: dict[str, dict] = {}
+    cedges: set[tuple[str, str, str]] = set()
     best: dict[str, dict] = {}
     locs: dict[str, set[str]] = defaultdict(set)
     metric: dict[str, dict] = {}
@@ -201,6 +204,14 @@ def read_cpp(g: Graph, run: Path) -> None:
                             e["sites"] = list(dict.fromkeys([*e.get("sites", []), *r["sites"]]))
                         if r.get("ops"):
                             e["ops"] = sorted({*e.get("ops", []), *r["ops"]})
+                elif t == "cppblock":
+                    if flow:
+                        cblocks[r["id"]] = {
+                            k: v for k, v in r.items() if k != "t" and v is not None
+                        }
+                elif t == "cppflow":
+                    if flow:
+                        cedges.add((r["a"], r["b"], r["kind"]))
                 elif t == "metric":
                     m = metric.get(r["usr"])
                     if m is None or r["lines"] > m["lines"]:
@@ -264,6 +275,60 @@ def read_cpp(g: Graph, run: Path) -> None:
         _file(g, src)
         _file(g, dst)
         g.rels["INCLUDES"].append({"a": src, "b": dst})
+    if cblocks:
+        _cpp_flow(g, cblocks, cedges)
+
+
+def _spans(g: Graph, fns) -> dict[str, list[tuple[int, int, str]]]:
+    """Per function: (line, end, block id) of its code blocks, for placing lines in blocks."""
+    out: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for i, b in g.blocks.items():
+        if b["fn"] in fns and b["kind"] not in ("entry", "exit"):
+            out[b["fn"]].append((b["line"], b["end"], i))
+    return out
+
+
+def _block_at(spans: list[tuple[int, int, str]], line: int) -> str | None:
+    hits = [(e - s, i) for s, e, i in spans if s <= line <= e]
+    return min(hits)[1] if hits else None
+
+
+def _cpp_flow(g: Graph, cblocks: dict[str, dict], cedges: set) -> None:
+    """C++ blocks of the project's functions, NEXT, INTO from the block holding each call site
+    to the callee's entry, and WRITES / READS by block (schema 0.7)."""
+    fns = set()
+    for i, b in cblocks.items():
+        if b["fn"] in g.symbols:
+            g.blocks[i] = b
+            fns.add(b["fn"])
+            g.rels["CPP_FLOW_CONTAINS"].append({"a": b["fn"], "b": i})
+    g.rels["NEXT"] += [
+        {"a": a, "b": b, "kind": k} for a, b, k in sorted(cedges) if a in g.blocks and b in g.blocks
+    ]
+    spans = _spans(g, fns)
+    for key, out in (("CALLS", "INTO"), ("WRITES", "CPP_FLOW_WRITES"), ("READS", "CPP_FLOW_READS")):
+        acc: dict[tuple[str, str], dict] = {}
+        for r in g.rels.get(key, []):
+            src = r["a"]
+            if src not in spans:
+                continue
+            target = f"{r['b']}#entry" if key == "CALLS" else r["b"]
+            if key == "CALLS" and target not in g.blocks:
+                continue
+            home = g.symbols[src].get("file")
+            for site in r.get("sites", []):
+                file, line, _col = site.rsplit(":", 2)
+                if file != home:
+                    continue  # a call written in a macro's header
+                blk = _block_at(spans[src], int(line))
+                if blk is None:
+                    g.notes[f"cpp_flow_{key.lower()}_outside_blocks"] += 1
+                    continue
+                row = acc.setdefault((blk, target), {"a": blk, "b": target, "lines": []})
+                row["lines"].append(int(line))
+                if key == "WRITES":
+                    row["ops"] = r.get("ops", [])
+        g.rels[out] += list(acc.values())
 
 
 def read_python(g: Graph, path: Path) -> None:
@@ -499,8 +564,10 @@ def read_flow(g: Graph, path: Path) -> None:
                 g.blocks[r["id"]] = {k: v for k, v in r.items() if k != "t" and v is not None}
             elif r["t"] == "pyflow":
                 edges.append(r)
-    g.rels["FLOW_CONTAINS"] = [{"a": b["fn"], "b": i} for i, b in g.blocks.items()]
-    g.rels["NEXT"] = [
+    g.rels["FLOW_CONTAINS"] = [
+        {"a": b["fn"], "b": i} for i, b in g.blocks.items() if b["fn"] in g.py["PyFunc"]
+    ]
+    g.rels["NEXT"] += [
         {"a": e["a"], "b": e["b"], "kind": e["kind"]}
         for e in edges
         if e["a"] in g.blocks and e["b"] in g.blocks
@@ -526,7 +593,7 @@ def read_flow(g: Graph, path: Path) -> None:
         a = min(hits)[1]
         row = into.setdefault((a, target), {"a": a, "b": target, "lines": []})
         row["lines"].append(line)
-    g.rels["INTO"] = list(into.values())
+    g.rels["INTO"] += list(into.values())
     # state access by block (schema 0.7)
     acc: dict[tuple[str, str, str], dict] = {}
     for src, fid, write, ops, lines in g.attr_sites:
@@ -611,7 +678,7 @@ def build_graph(run: Path, project: str | None = None, flow: bool | None = None)
         "libclang": last.get("libclang", ""),
         "parsed": last.get("started", ""),
     }
-    read_cpp(g, run)
+    read_cpp(g, run, flow is not False)
     read_python(g, run / "python.jsonl")
     if g.project.flow_load if flow is None else flow:
         read_flow(g, run / "flow.jsonl")

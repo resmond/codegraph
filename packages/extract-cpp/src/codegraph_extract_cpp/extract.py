@@ -22,6 +22,9 @@ reads. A write has an ``op``: ``assign`` (``=``, or a class's ``operator=``), ``
 ``part`` (a member of a field held by value is written: ``in.x = 2`` writes ``x`` and is a
 ``part`` write of ``in``). Every other use is a read. Writes through a pointer field
 (``_link->touch()``) change what it points to, not the field: they are reads of the field.
+
+Also 0.7: ``cppblock`` / ``cppflow`` records, a function's control flow (``flow.py``), for
+functions in files under the profile's ``[flow] cpp_paths`` (or ``cg-extract-cpp --flow-path``).
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from pathlib import Path
 import clang.cindex as ci
 from codegraph_schema import JsonlWriter
 
+from . import flow
 from .toolchain import Toolchain
 
 K = ci.CursorKind
@@ -293,8 +297,15 @@ def _overridden(c: ci.Cursor) -> list[tuple[str, str]]:
 
 
 class TuExtractor:
-    def __init__(self, tc: Toolchain, index: ci.Index, base_args: list[str]) -> None:
+    def __init__(
+        self,
+        tc: Toolchain,
+        index: ci.Index,
+        base_args: list[str],
+        flow_paths: tuple[str, ...] = (),
+    ) -> None:
         self.tc = tc
+        self.flow_paths = tuple(flow_paths)  # C++ control flow for these paths (schema 0.7)
         self.index = index
         self.base_args = base_args
         self._c_args: list[str] | None = None  # C TUs: the compiler's C include list, on first use
@@ -413,6 +424,8 @@ class TuExtractor:
                         "reads": defaultdict(list),  # (field usr, qname) -> sites
                         "cc": 1,
                     }
+                    if self.flow_paths and usr:
+                        self._flow(c, usr)
                     # LIFO: the marker goes first so it pops after the whole body.
                     stack.append((_FinishFunction(fctx, c), None, None))
                     self._push_children(stack, c, fctx, cls)
@@ -498,6 +511,20 @@ class TuExtractor:
                 elif kind == K.UNARY_OPERATOR and self._incdec(c):
                     self._mark_write(next(iter(c.get_children()), None), "incdec")
             self._push_children(stack, c, ctx, cls)
+
+    def _flow(self, c: ci.Cursor, usr: str) -> None:
+        f = c.location.file
+        rel = self.tc.rel(f.name) if f else ""
+        if not rel.startswith(self.flow_paths):
+            return
+        try:
+            recs = flow.records(usr, c)
+        except Exception:  # a statement shape the builder does not know: no flow, not no TU
+            self.counts["flow_failed"] += 1
+            return
+        for r in recs:
+            self.w.write(r)
+        self.counts["flow_functions"] += 1
 
     # -- state access (schema 0.7) ---------------------------------------------------------
 
