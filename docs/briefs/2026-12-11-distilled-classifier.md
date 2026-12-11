@@ -2,7 +2,7 @@
 id: brief-2026-12-11-distilled-classifier
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - ~/src/qt-graphkit-app/research/2026-12-11-knowledge-graph-community.md
   - experiments/llm-pilot-dag/
@@ -39,6 +39,14 @@ could label all candidates in minutes, and send only its low-confidence cases to
 5. Write up: accuracy on the gold set per answerer (static, classifier, classifier + routing,
    LLMs), cost and time; whether the pattern is worth a reusable runner step (roadmap item 10's
    runner) for other questions.
+
+## Progress
+- 2026-12-11, step 1 begun: `experiments/static-dag/flow_label.py` labels targets from C++
+  control flow (schema 0.7) with no model: on the pilot's 58 it agrees with Opus as well as or
+  better than the hand-tuned walk (first three fields 53 vs 52, `conditional` 54 vs 53). The
+  wider set is `src/Mod/*/App/` (commands in its README); its records are gated by
+  `cg-check-results` (R38, done). Still to do in step 1: the run over the wider set, and the
+  cheapest model on the cases the flow labels cannot see (changes without a primitive call).
 
 Training and wide labelling runs go in the night queue unless the owner asks for them now.
 Where outputs live long-term follows R9 (the dataset repository).

@@ -32,6 +32,7 @@ from __future__ import annotations
 import ctypes
 import time
 from collections import Counter, defaultdict
+from fnmatch import fnmatch
 from pathlib import Path
 
 import clang.cindex as ci
@@ -515,8 +516,10 @@ class TuExtractor:
     def _flow(self, c: ci.Cursor, usr: str) -> None:
         f = c.location.file
         rel = self.tc.rel(f.name) if f else ""
-        if not rel.startswith(self.flow_paths):
-            return
+        if not any(
+            fnmatch(rel, f"{x}*") if "*" in x else rel.startswith(x) for x in self.flow_paths
+        ):
+            return  # a path, or a pattern such as src/Mod/*/App/
         try:
             recs = flow.records(usr, c)
         except Exception:  # a statement shape the builder does not know: no flow, not no TU

@@ -91,9 +91,18 @@ Two general rules, nothing tuned on these targets:
 Left: the three changes made without a primitive call (`Document::_removeObject`,
 `PropertyLinkList::setValues`, `PropertyXLink::restoreLink`; the new `WRITES` facts see the
 last one's `_pcLink = ...`), and `DocumentPy::addObject`'s type dispatch. The cut agrees with
-Opus on `DocumentObjectPy::touch`, where the walk did not. Script: a scratch comparison over a
-`--flow-path src/App/` extract; to be folded into `classify.py` once FreeCAD's profile carries
-C++ flow.
+Opus on `DocumentObjectPy::touch`, where the walk did not. Labeller: `flow_label.py` (no database or model: it reads an extract run with C++ flow), on the
+pilot's 58: the same targets; directness 58, mutates 55, mutates_via 58, conditional 54, the
+first three together 53 (the walk: 52). Its records pass `cg-check-results`. For the wider set
+(the distilled-classifier brief, step 1):
+
+```bash
+uv run cg-extract-cpp --project freecad --match /App/ --flow-path src/App/ --flow-path 'src/Mod/*/App/' \
+    --out ~/.cache/codegraph/runs/<date>-freecad-app-flow --workers 8
+uv run python experiments/static-dag/flow_label.py ~/.cache/codegraph/runs/<date>-freecad-app-flow \
+    --files 'src/Mod/*/App/'
+uv run cg-check-results ~/.cache/codegraph/llm-runs/<date>-dag-mutation-flow-src-Mod-x-App
+```
 
 ## Next
 1. Score the rules on targets they were not tuned on: the same question for `src/Mod/*/App`
