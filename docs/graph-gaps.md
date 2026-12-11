@@ -72,3 +72,15 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: partial. Symbols of HAL components sit in `src/objects/hal/components/<name>.c`, the C that `halcompile` writes; their source of truth is `src/hal/components/<name>.comp`, which git history (churn, authors) covers but the C facts do not point at
 - Missing or misleading fact: a link from generated C to its `.comp`; `halcompile` emits `#line` directives, so libclang locations may already name the `.comp` for code from its function section (*verify* on the first loaded run)
 - Would be fixed by: a `GENERATED_FROM` edge (file -> file) from a per-project rule (`src/objects/hal/components/X.c` -> `src/hal/components/X.comp`), or by keeping `#line` locations
+
+## 2026-12-11 Which trace-points lie between obj.load() and obj.checkAndSave()?
+- Asked: the owner, in a conversation on temporal graphs (qt-graphkit-app `research/2026-12-11-temporal-graphs.md`)
+- Graph answer: only coarse. `CALLS` links functions (with `sites`), but there is no order inside a function: no statements or blocks, branches, loops, or call-site-to-return-site links
+- Missing or misleading fact: a control-flow layer (points, `NEXT`, `OVER`, `INTO`) and trace-points attached to it; for data corruption also per-field writes and reads (the same gap `experiments/static-dag` lists for C++ member assignments)
+- Would be fixed by: brief-2026-12-11-code-paths-and-trace-points (cadcam-kg `program/briefs/`)
+
+## 2026-12-11 When did this call edge appear?
+- Asked: the owner, same conversation
+- Graph answer: none. A load replaces a project's facts; history is per file only (`cg-extract-git`)
+- Missing or misleading fact: facts with the commits they hold for; `Commit` nodes (planned)
+- Would be fixed by: brief-2026-12-11-revision-time (`docs/briefs/`)
