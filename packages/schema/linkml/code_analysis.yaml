@@ -1,5 +1,6 @@
 # codegraph fact schema (LinkML) - the graph that cg-load and the annotation overlay write.
-# Fact schema 0.4: several projects share one database (e.g. FreeCAD, OpenSCAD, NodeGraphQt);
+# Fact schema 0.5 (adds REFERENCES). Since 0.4 several projects share one database (e.g. FreeCAD,
+# OpenSCAD, NodeGraphQt);
 # every fact node carries `project` and is identified by `uid` = <project>:<usr|path|id|name>.
 # The old keys stay as attributes but are unique only within one project.
 # Loader model: packages/store/src/codegraph_store/model.py and neo4j_load.py;
@@ -17,7 +18,7 @@
 id: https://w3id.org/codegraph/code        # placeholder namespace, not registered
 name: codegraph_facts
 title: codegraph fact schema
-version: 0.4.0
+version: 0.5.0
 license: LGPL-2.1-or-later
 prefixes:
   linkml: https://w3id.org/linkml/
@@ -324,6 +325,15 @@ slots:
     domain: Function
     range: Function
     annotations: {neo4j_rel: OVERRIDES, profile: dev, provenance: added, status: active}
+  references:
+    description: >-
+      A function, or a variable's initialiser, names a function without calling it: a callback,
+      a member-function pointer, a function-pointer table entry (PyMethodDef). Schema 0.5. Close
+      to Kythe's ref (not ref/call) and SCIP's is_reference.
+    domain: Symbol
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: REFERENCES, neo4j_rel_props: "n: count; sites: list of file:line:col", profile: dev, provenance: added, status: active}
   co_changed:
     description: Git co-change between two files (stored once, a < b).
     domain: File

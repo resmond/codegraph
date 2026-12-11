@@ -3,7 +3,7 @@
 Every output file is JSON Lines; each line is one record with a type key ``t``.
 Records are regenerable facts (decision §2): they can be deleted and rebuilt at any time.
 
-Record types (schema 0.3):
+Record types (schema 0.5):
   run       one per run: tool, versions, source revision, start time, settings
   tu        one per C++ translation unit: parse time, diagnostics, counts
   sym       a declaration or definition: usr, kind, name, qname, file, line range, flags
@@ -12,6 +12,13 @@ Record types (schema 0.3):
             overrides: method -> the base-class method it directly overrides (0.2)
             includes: one per #include line, with its line, even when the header was
             already included (0.3; earlier runs list only headers actually entered)
+            refs: function or variable -> function it names without calling it, with n and
+            sites like calls (0.5)
+  callarg   a call with a string literal, enum constant or function among its arguments: src,
+            callee, site, args (each {"s"}, {"enum"}, {"fn", "name"} or null) (0.5)
+  init      a namespace-scope variable with a brace initialiser holding strings or functions:
+            var, type, file, line, rows (lists of values as in callarg, plus {"field", "path"}
+            for offsetof) (0.5). callarg and init are facts for the boundary lift, not loaded
   pymod / pyclass / pyfunc   Python module, class, function
   churn     per-file git statistics; cochange: file pair changed together
 """
@@ -22,7 +29,7 @@ import json
 from pathlib import Path
 from typing import IO, Any
 
-SCHEMA_VERSION = "0.4"
+SCHEMA_VERSION = "0.5"
 
 __all__ = ["SCHEMA_VERSION", "JsonlWriter", "dumps", "module_of"]
 

@@ -3,6 +3,14 @@
 Only cursors located in project files are walked (Boost, Qt, OpenCASCADE and the standard
 library are skipped; calls into them are still recorded as edges to their USRs). Headers that
 this worker process already walked are skipped too; the loader dedupes across workers.
+
+Schema 0.5 adds the facts that boundaries are built from (docs/boundaries.md):
+- ``edge refs``: a function or a variable's initialiser refers to a function without calling it
+  (``&Module::makeBox``, a callback, a function-pointer table entry);
+- ``callarg``: a call with a string literal, an enum constant or a function among its arguments
+  (``add_varargs_method("makeBox", &Module::makeBox, ...)``, ``StatusBits.set(Touch)``);
+- ``init``: a namespace-scope variable initialised with a brace list that holds strings or
+  functions (``PyMethodDef``, ``PyMemberDef`` with ``offsetof`` field paths, ``PyModuleDef``).
 """
 
 from __future__ import annotations
@@ -74,7 +82,81 @@ def _qname(c: ci.Cursor) -> str:
 
 
 MAX_SITES = 200  # call positions kept per (caller, callee) edge; ``n`` still counts all calls
+MAX_STR = 200  # characters kept of a string literal in callarg / init records
+MAX_ROWS = 2000  # rows kept of one initialiser table
 _OVR: dict = {}
+# Wrappers looked through to reach the value of an argument or an initialiser element.
+_THROUGH = {
+    K.UNEXPOSED_EXPR,
+    K.PAREN_EXPR,
+    K.CSTYLE_CAST_EXPR,
+    K.CXX_STATIC_CAST_EXPR,
+    K.CXX_REINTERPRET_CAST_EXPR,
+    K.CXX_CONST_CAST_EXPR,
+    K.CXX_FUNCTIONAL_CAST_EXPR,
+    K.UNARY_OPERATOR,
+}
+_NOT_VALUE = {K.TYPE_REF, K.TEMPLATE_REF, K.NAMESPACE_REF}
+
+
+def _str(spelling: str) -> str:
+    """A C/C++ string literal's text: prefix and quotes removed, simple escapes decoded."""
+    import ast
+
+    i = spelling.find('"')
+    body = spelling[i:] if i >= 0 else spelling
+    try:
+        text = ast.literal_eval(body)
+        if not isinstance(text, str):
+            text = body.strip('"')
+    except (ValueError, SyntaxError):
+        text = body.strip('"')
+    return text[:MAX_STR]
+
+
+def _value(c: ci.Cursor) -> dict | None:
+    """What an argument or initialiser element is, when it is a key a boundary can join on:
+    {"s": text} a string literal, {"enum": qname} an enum constant, {"fn": usr, "name": qname}
+    a function, {"field": usr, "path": "a.b.c"} an offsetof field path. None otherwise."""
+    for _ in range(8):
+        kind = _kind(c)
+        if kind == K.STRING_LITERAL:
+            return {"s": _str(c.spelling)}
+        if kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
+            ref = c.referenced
+            rk = _kind(ref) if ref is not None else None
+            if rk == K.ENUM_CONSTANT_DECL:
+                return {"enum": _qname(ref)}
+            if rk in FUNCTION_KINDS and ref.get_usr():
+                return {"fn": ref.get_usr(), "name": _qname(ref)}
+            return None
+        children = [ch for ch in c.get_children() if _kind(ch) not in _NOT_VALUE]
+        fields = [ch for ch in c.get_children() if _kind(ch) == K.MEMBER_REF]
+        if fields and len(fields) == len(children):  # offsetof(Struct, a.b.c)
+            last = fields[-1].referenced
+            return {
+                "field": last.get_usr() if last is not None else "",
+                "path": ".".join(f.spelling or "?" for f in fields),
+            }
+        if kind not in _THROUGH or len(children) != 1:
+            return None
+        c = children[0]
+    return None
+
+
+def _callee_ref(c: ci.Cursor) -> ci.Cursor | None:
+    """The reference expression a call is made through, if it names a declaration."""
+    for _ in range(4):
+        kind = _kind(c)
+        if kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
+            return c
+        if kind not in (K.UNEXPOSED_EXPR, K.PAREN_EXPR):
+            return None
+        children = list(c.get_children())
+        if not children:
+            return None
+        c = children[0]
+    return None
 
 
 def _overridden(c: ci.Cursor) -> list[tuple[str, str]]:
@@ -135,6 +217,7 @@ class TuExtractor:
         parse_s = time.perf_counter() - t0
         diags = [d for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error]
         counts: Counter = Counter()
+        self.callee_refs: set[int] = set()  # hashes of reference expressions that are callees
         walked_headers: set[str] = set()
 
         with JsonlWriter(out_path) as w:
@@ -213,10 +296,13 @@ class TuExtractor:
                 continue
             if kind in SYMBOL_KINDS and not (kind == K.VAR_DECL and ctx is not None):
                 usr = self._symbol(c, kind, cls)
+                if kind == K.VAR_DECL and usr:
+                    self._initialiser(c, usr)
                 if kind in FUNCTION_KINDS and c.is_definition():
                     fctx = {
                         "usr": usr,
                         "calls": defaultdict(list),  # (dst usr, dst qname) -> call sites
+                        "refs": defaultdict(list),  # functions referred to without a call
                         "types": set(),
                         "cc": 1,
                     }
@@ -248,13 +334,26 @@ class TuExtractor:
             elif ctx is not None:
                 if kind == K.CALL_EXPR:
                     ref = c.referenced
+                    first = next(iter(c.get_children()), None)
+                    cr = _callee_ref(first) if first is not None else None
+                    if cr is not None:  # also when unresolved (a call in a template)
+                        self.callee_refs.add(cr.hash)
                     if ref is not None:
                         rusr = ref.get_usr()
                         if rusr:
-                            loc = c.location
-                            f = loc.file
-                            site = f"{self.tc.rel(f.name) if f else '?'}:{loc.line}:{loc.column}"
+                            site = self._site(c)
                             ctx["calls"][(rusr, _qname(ref))].append(site)
+                            for ch in c.get_children():  # the callee expression is not a ref
+                                cr = _callee_ref(ch)
+                                if cr is not None and cr.referenced is not None:
+                                    if cr.referenced.get_usr() == rusr:
+                                        self.callee_refs.add(cr.hash)
+                            self._callarg(c, ctx["usr"], rusr, site)
+                elif kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
+                    if c.hash not in self.callee_refs:
+                        ref = c.referenced
+                        if ref is not None and _kind(ref) in FUNCTION_KINDS and ref.get_usr():
+                            ctx["refs"][(ref.get_usr(), _qname(ref))].append(self._site(c))
                 elif kind == K.TYPE_REF:
                     ref = c.referenced
                     if ref is not None and ref.get_usr():
@@ -266,6 +365,72 @@ class TuExtractor:
                     if op is not None and getattr(op, "name", "") in ("LAnd", "LOr"):
                         ctx["cc"] += 1
             self._push_children(stack, c, ctx, cls)
+
+    def _site(self, c: ci.Cursor) -> str:
+        loc = c.location
+        f = loc.file
+        return f"{self.tc.rel(f.name) if f else '?'}:{loc.line}:{loc.column}"
+
+    def _callarg(self, c: ci.Cursor, src: str, callee: str, site: str) -> None:
+        try:
+            raw = [a for a in c.get_arguments() if a is not None]
+        except Exception:  # some call kinds expose no argument list
+            return
+        if len(raw) == 1 and _kind(c.referenced) == K.CONSTRUCTOR:
+            a, x = raw[0].extent, c.extent  # an implicit conversion, e.g. "text" -> std::string
+            if (a.start.offset, a.end.offset) == (x.start.offset, x.end.offset):
+                return
+        args = [_value(a) for a in raw]
+        if any(args):
+            self.w.write({"t": "callarg", "src": src, "callee": callee, "site": site, "args": args})
+            self.counts["callarg"] += 1
+
+    def _initialiser(self, c: ci.Cursor, usr: str) -> None:
+        """A namespace-scope variable initialised with a brace list: its rows (one row for a
+        single struct, one per element for an array of structs), and its function refs."""
+        init = next((ch for ch in c.get_children() if _kind(ch) == K.INIT_LIST_EXPR), None)
+        if init is None:
+            return
+        elems = list(init.get_children())
+        nested = elems and all(_kind(e) == K.INIT_LIST_EXPR for e in elems)
+        rows = [list(e.get_children()) for e in elems] if nested else [elems]
+        out, refs = [], defaultdict(list)
+        for row in rows[:MAX_ROWS]:
+            vals = [_value(e) for e in row]
+            out.append(vals)
+            for e, v in zip(row, vals, strict=True):
+                if v and "fn" in v:
+                    refs[(v["fn"], v["name"])].append(self._site(e))
+        if not any(v and ("s" in v or "fn" in v) for r in out for v in r):
+            return
+        f = c.location.file
+        self.w.write(
+            {
+                "t": "init",
+                "var": usr,
+                "type": c.type.spelling,
+                "file": self.tc.rel(f.name) if f else "",
+                "line": c.location.line,
+                "rows": out,
+            }
+        )
+        self.counts["init"] += 1
+        self._write_refs(usr, refs)
+
+    def _write_refs(self, src: str, refs: dict) -> None:
+        for (dst, dname), sites in refs.items():
+            self.w.write(
+                {
+                    "t": "edge",
+                    "k": "refs",
+                    "src": src,
+                    "dst": dst,
+                    "dst_name": dname,
+                    "n": len(sites),
+                    "sites": list(dict.fromkeys(sites))[:MAX_SITES],
+                }
+            )
+        self.counts["refs"] += len(refs)
 
     @staticmethod
     def _push_children(stack, c, ctx, cls) -> None:
@@ -348,6 +513,7 @@ class TuExtractor:
                 }
             )
         self.counts["calls"] += len(ctx["calls"])
+        self._write_refs(ctx["usr"], ctx["refs"])
         for dst in ctx["types"]:
             self.w.write({"t": "edge", "k": "uses_type", "src": ctx["usr"], "dst": dst})
         self.counts["uses_type"] += len(ctx["types"])

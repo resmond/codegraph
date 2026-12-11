@@ -55,6 +55,7 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 |---|---|---|
 | `[:CALLS]` | `:Function` -> `:Symbol` (callee) - about two thirds of FreeCAD's calls go to `:External` stubs (Qt, std, ...), which have no `qname`: match the callee as `:Function` to stay inside the project | `n` (call count), `sites` (list of `file:line:col`) |
 | `[:OVERRIDES]` | overriding `:Function` -> overridden `:Function` (one step; use `*1..6` for chains) | - |
+| `[:REFERENCES]` | `:Function` or `:Variable` -> `:Function` it names **without calling** it: callbacks, `&Class::method` passed to a registration call, function-pointer tables (`PyMethodDef` -> the C function). Schema 0.5: runs before it have none | `n`, `sites` (as on `CALLS`) |
 | `[:INHERITS]` | derived `:Class` -> base (`:Class`, `:External` for Qt and other libraries, or a `:Type` alias) | `access` |
 | `[:USES_TYPE]` | `:Symbol` -> type `:Symbol` it uses | - |
 | `[:CONTAINS]` | `:Module` -> `:File`; `:Class` -> member (`:Function`, `:Field`, `:Variable`, nested `:Class`, `:Type`); `:Namespace` -> `:Class`/`:Function`; `:PyModule` -> `:PyClass`/`:PyFunc`, `:PyClass` -> `:PyFunc`, `:PyFunc` -> nested `:PyFunc` | - |

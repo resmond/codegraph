@@ -17,6 +17,8 @@ within one project):
   (Symbol)-[:CALLS {n, sites}]->(Symbol)   sites: "file:line:col" of each call (schema 0.2)
   (Symbol)-[:USES_TYPE]->(Symbol)       (Symbol)-[:INHERITS {access}]->(Symbol)
   (Symbol)-[:OVERRIDES]->(Symbol)       method -> base method it directly overrides (0.2)
+  (Symbol)-[:REFERENCES {n, sites}]->(Symbol)  a function or a variable's initialiser names a
+                                        function without calling it (0.5)
   (File)-[:CO_CHANGED {n}]->(File)      git co-change, a < b
   (PyModule|PyClass)-[:CONTAINS]->(PyClass|PyFunc)   (PyModule)-[:DECLARED_IN]->(File)
   (PyModule)-[:IMPORTS {names, how}]->(PyModule|PyExternal)
@@ -148,7 +150,7 @@ def read_cpp(g: Graph, run: Path) -> None:
                     e = edges.get(key)
                     if e is None:
                         edges[key] = r
-                    elif k == "calls":
+                    elif k in ("calls", "refs"):
                         e["n"] = max(e["n"], r["n"])
                         if r.get("sites"):
                             e["sites"] = list(dict.fromkeys([*e.get("sites", []), *r["sites"]]))
@@ -190,6 +192,7 @@ def read_cpp(g: Graph, run: Path) -> None:
         "uses_type": "USES_TYPE",
         "inherits": "INHERITS",
         "overrides": "OVERRIDES",
+        "refs": "REFERENCES",
     }
     for (k, src, dst), r in edges.items():
         if src not in g.symbols:
@@ -198,7 +201,7 @@ def read_cpp(g: Graph, run: Path) -> None:
         if dst not in g.symbols and dst not in g.externals:
             g.externals[dst] = {"usr": dst, "name": r.get("dst_name") or _usr_name(dst)}
         row: dict[str, Any] = {"a": src, "b": dst}
-        if k == "calls":
+        if k in ("calls", "refs"):
             row["n"] = r["n"]
             if r.get("sites"):
                 row["sites"] = sorted(r["sites"])[:MAX_SITES]

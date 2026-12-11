@@ -74,6 +74,16 @@ def make_run(tmp: Path) -> Path:
             },
             {"t": "edge", "k": "overrides", "src": "f", "dst": "Base::f", "dst_name": "B::f"},
             {"t": "edge", "k": "includes", "src": "src/App/Doc.cpp", "dst": "src/App/Doc.h"},
+            {
+                "t": "edge",
+                "k": "refs",
+                "src": "f",
+                "dst": "cb",
+                "dst_name": "ns::cb",
+                "n": 1,
+                "sites": ["src/App/Doc.cpp:44:20"],
+            },
+            {"t": "callarg", "src": "f", "callee": "reg", "site": "x:1:1", "args": [{"s": "a"}]},
             {"t": "tu", "file": "tests/src/App/T.cpp", "errors": 1, "parse_s": 1.0},
         ],
     )
@@ -152,6 +162,10 @@ def test_edges_externals_and_includes(tmp_path):
         }
     ]
     assert g.rels["OVERRIDES"] == [{"a": "f", "b": "Base::f"}]  # deduped across TUs
+    assert g.rels["REFERENCES"] == [
+        {"a": "f", "b": "cb", "n": 1, "sites": ["src/App/Doc.cpp:44:20"]}
+    ]
+    assert g.externals["cb"]["name"] == "ns::cb"  # callarg records are facts only, not loaded
     assert g.externals["Base::f"]["name"] == "B::f"
     assert g.externals["ext::g"]["name"] == "std::g"
     assert g.rels["INHERITS"] == [{"a": "C", "b": "Base", "access": "public"}]

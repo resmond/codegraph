@@ -271,8 +271,10 @@ structures (units, which process writes them, how often).
    Adopt a standard where one fits, specialise it where it nearly fits, and define our own
    only for what is left. This is the same rule as the `provenance` annotations in
    `code_analysis.yaml`. Also tracked in cadcam-kg's research plan (task R36).
-2. **References in `cg-extract-cpp`.** Member-function pointers, string literals at registration
-   calls, and initialiser tables. A, B and C all need them (extraction-tools.md, blind spot 2).
+2. **References in `cg-extract-cpp`.** *Done 2026-12-11 (schema 0.5):* `refs` edges (loaded as
+   `REFERENCES`), `callarg` and `init` records (extraction-tools.md §3). On LinuxCNC they give
+   188 initialiser tables (13 `PyMethodDef`, 5 `PyMemberDef`, 3 `PyGetSetDef`, 3 `PyModuleDef`,
+   9 `PyTypeObject`, ...), 18,874 calls with key arguments and 1,653 references.
 3. **Build targets.** Which program or library each translation unit is linked into: the CMake
    File API for FreeCAD and OpenSCAD, the autotools targets for LinuxCNC. Needed for mechanism
    7, and for the module boundaries in general.

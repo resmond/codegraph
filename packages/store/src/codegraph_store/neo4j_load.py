@@ -60,6 +60,7 @@ REL_SPECS = {
     "USES_TYPE": ("USES_TYPE", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
     "INHERITS": ("INHERITS", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
     "OVERRIDES": ("OVERRIDES", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "REFERENCES": ("REFERENCES", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
     "INCLUDES": ("INCLUDES", "(a:File {uid: r.a})", "(b:File {uid: r.b})"),
     "CO_CHANGED": ("CO_CHANGED", "(a:File {uid: r.a})", "(b:File {uid: r.b})"),
     "PY_DECLARED_IN": ("DECLARED_IN", "(a:PyModule {uid: r.a})", "(b:File {uid: r.b})"),
@@ -69,6 +70,7 @@ REL_SPECS = {
 }
 REL_PROPS = {
     "CALLS": ["n", "sites"],
+    "REFERENCES": ["n", "sites"],
     "INHERITS": ["access"],
     "CO_CHANGED": ["n"],
     "IMPORTS": ["how", "names"],

@@ -88,13 +88,10 @@ class Toolchain:
             text=True,
         ).stderr
         inc = out.split("#include <...> search starts here:")[1].split("End of search list.")[0]
-        args = [
-            "-ferror-limit=0",
-            "-nostdinc",
-            "-nostdinc++",
-            "-resource-dir",
-            str(self.resource_dir),
-        ]
+        args = ["-ferror-limit=0", "-nostdinc"]
+        if lang != "c":  # unused in C, and an error under -Werror (LinuxCNC's module_helper.c)
+            args.append("-nostdinc++")
+        args += ["-resource-dir", str(self.resource_dir)]
         for d in inc.split():
             args += ["-isystem", d]
         return args
@@ -140,6 +137,9 @@ class Toolchain:
 def load_compile_db(tc: Toolchain) -> list[dict]:
     """Entries with ``file`` and cleaned ``args`` (no compiler, -c, -o, or the source itself).
 
+    Entries for the compiler's internal ``-cc1`` invocations (bear records them beside the
+    driver's own entry) are dropped: libclang cannot parse them.
+
     Relative paths (autotools under bear, e.g. LinuxCNC: ``-I.``, ``hal/hal_lib.c``) are relative
     to the entry's ``directory``: the source is matched there and ``-working-directory`` tells
     libclang where to resolve the rest. CMake writes absolute paths, so FreeCAD is unaffected."""
@@ -148,6 +148,8 @@ def load_compile_db(tc: Toolchain) -> list[dict]:
     entries = []
     for e in json.loads(tc.compile_db.read_text()):
         raw = e.get("arguments") or shlex.split(e["command"])
+        if "-cc1" in raw:  # bear also records the driver's internal clang -cc1 invocation
+            continue
         d = e.get("directory", "")
         src = os.path.normpath(os.path.join(d, e["file"]))
         e = {**e, "file": src}

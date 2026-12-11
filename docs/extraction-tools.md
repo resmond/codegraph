@@ -1,6 +1,6 @@
 # Extraction tools: what each one reads, what it gives, what it follows
 
-Written 2026-12-11 from the code at `7587165`. This page describes how codegraph gets its facts
+Written 2026-12-11 from the code at `7587165`; schema 0.5 records added the same day. This page describes how codegraph gets its facts
 about C, C++, Python and git history today, for FreeCAD, OpenSCAD, NodeGraphQt and LinuxCNC:
 the tools, the facts we expect from each, what they cannot see, and the formats and standards
 they follow. It is meant to be the starting point for deciding what to add or change.
@@ -78,6 +78,9 @@ today. §8 lists them for the discussion.
 | `edge inherits` | class -> base | `access`. A base that is a template instance points at the template |
 | `edge overrides` | method -> the method it **directly** overrides | from `clang_getOverriddenCursors` |
 | `edge includes` | file -> file | one per `#include` line, with `line`; also lines whose header was already included. `project` says whether the target is project code |
+| `edge refs` (0.5) | function, or a namespace-scope variable's initialiser -> a function it names **without calling** it | `n`, `sites`, like `calls`. Covers `&Module::makeBox`, callbacks, function-pointer table entries. The callee expression of a call is not a reference. Loaded as `REFERENCES` |
+| `callarg` (0.5) | a call with a string literal, an enum constant or a function among its arguments | `src`, `callee`, `site`, `args`: one value per argument, `{"s"}`, `{"enum"}`, `{"fn", "name"}` or `null`. Implicit conversions (`"text"` to `std::string`) are skipped. For the boundary lift; not loaded |
+| `init` (0.5) | a namespace-scope variable with a brace initialiser that holds strings or functions | `var`, `type`, `file`, `line`, `rows` (one per element of an array of structs). Values as in `callarg`, plus `{"field", "path"}` for an `offsetof` (e.g. `status.task.mode`). Covers `PyMethodDef`, `PyMemberDef`, `PyGetSetDef`, `PyModuleDef`, `PyTypeObject`. For the boundary lift; not loaded |
 
 ### What it does not record (known blind spots)
 
@@ -86,10 +89,11 @@ today. §8 lists them for the discussion.
    and macro expansions are not recorded, even though the parse keeps the detailed processing
    record. Methods that a macro declares (`PROPERTY_HEADER_*`, `Q_OBJECT`) are located at the
    macro line.
-2. **Uses other than calls and type references.** Reading or writing a variable or field,
-   taking a function's address, and registering a callback (`DECL_REF_EXPR`,
-   `MEMBER_REF_EXPR`) leave no edge. This matters most for C: HAL's `hal_export_funct`, function
-   tables and NML message dispatch all work through function pointers.
+2. **Uses other than calls and type references.** *Partly closed in schema 0.5:* references to
+   functions (`&f`, callbacks, function tables) are `refs` edges, and the string and enum keys at
+   registration calls and in initialiser tables are `callarg` and `init` records. Still not
+   recorded: reading or writing a variable or field (step 7 of the boundaries plan needs field
+   writes), and references to variables.
 3. **Indirect and virtual calls.** A call is recorded against the callee libclang names: the
    statically named method for a virtual call, and for a call through a pointer whatever the
    pointer expression references, never the functions it may point at. Virtual targets can be
