@@ -29,6 +29,12 @@ Record types (schema 0.5):
             kind (entry | exit | code | loop | handler), line, end, stmts, idom, every_path,
             every_exit, reachable (0.6)
   pyflow    an edge between two blocks of one function: a, b, kind (0.6)
+  edge writes / reads   C++: a function writes or reads a field or a namespace- or class-scope
+            variable of the project: src, dst, dst_name, n, sites, ops on writes (assign |
+            compound | incdec | init | call | part) (0.7)
+  pyattr    Python attribute access in one scope: src, cls, base (self | cls | class | source
+            text of another object), name, write, ops (assign | augment | del | item | call |
+            define), lines (0.7)
 """
 
 from __future__ import annotations
@@ -37,7 +43,7 @@ import json
 from pathlib import Path
 from typing import IO, Any
 
-SCHEMA_VERSION = "0.6"
+SCHEMA_VERSION = "0.7"
 
 __all__ = ["SCHEMA_VERSION", "JsonlWriter", "dumps", "module_of"]
 

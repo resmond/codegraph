@@ -159,3 +159,47 @@ def test_returned_strings_and_implicit_std_string(tmp_path):
         r["site"] for r in recs if r["t"] == "callarg" and "@S@string@F@string#" in r["callee"]
     ]
     assert ctors == ["n.cpp:9:20"]  # the explicit one only; the implicit one is not a call
+
+
+STATE = """
+#include <vector>
+int g_count = 0;
+struct In { int x; };
+struct Obj { void touch(); };
+struct L {
+  L() : n(0) {}
+  int* p; std::vector<int> v; int n; In in; Obj* link; Obj held; static int s;
+  void set(int* q) {
+    p = q; n += 1; ++n; v = {}; v.push_back(*q); in.x = 2; this->n = 3;
+    link->touch(); held.touch(); g_count++; s = 1;
+    int k = n; (void)k; v[0] = 1; arr[1] = 2;
+  }
+  int peek() { return v[0]; }
+  int arr[3];
+  int get() const { return n + (int)v.size() + in.x + (link ? 1 : 0); }
+};
+"""
+
+
+def test_field_writes_and_reads(tmp_path):
+    recs = _run(tmp_path, "state.cpp", STATE)
+    acc = {
+        (r["k"], r["src"].split("@F@")[-1].split("#")[0], r["dst_name"]): r.get("ops")
+        for r in recs
+        if r["t"] == "edge" and r["k"] in ("writes", "reads")
+    }
+    w = {(f, d): ops for (k, f, d), ops in acc.items() if k == "writes"}
+    r = {(f, d) for (k, f, d) in acc if k == "reads"}
+    assert w[("set", "L::p")] == ["assign"]
+    assert w[("set", "L::n")] == ["assign", "compound", "incdec"]
+    assert w[("set", "L::v")] == ["assign", "call", "item"]  # operator=, push_back, v[0] =
+    assert w[("set", "L::arr")] == ["item"]
+    assert ("peek", "L::v") not in w and ("peek", "L::v") in r  # a non-const [] that only reads
+    assert w[("set", "In::x")] == ["assign"] and w[("set", "L::in")] == ["part"]
+    assert w[("set", "L::held")] == ["call"]  # a by-value field: touch() changes it
+    assert ("set", "L::link") not in w and ("set", "L::link") in r  # through a pointer
+    assert w[("set", "g_count")] == ["incdec"] and w[("set", "L::s")] == ["assign"]
+    assert ("set", "L::n") in r  # int k = n
+    assert any(f.startswith("L") and d == "L::n" and ops == ["init"] for (f, d), ops in w.items())
+    assert not any(f == "get" for f, _ in w)  # a const method writes nothing here
+    assert {("get", "L::n"), ("get", "L::v"), ("get", "In::x"), ("get", "L::link")} <= r

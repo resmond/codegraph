@@ -30,6 +30,7 @@ FACT_LABELS = (
     "PyFunc",
     "PyExternal",
     "BasicBlock",
+    "PyField",
 )
 CONSTRAINTS = [(label, "uid") for label in FACT_LABELS] + [("Run", "id")]
 # schema <= 0.3 keyed on these; unique only within one project, so dropped (indexes instead)
@@ -51,6 +52,7 @@ INDEXES = [
     ("PyClass", "id"),
     ("PyFunc", "id"),
     ("PyExternal", "id"),
+    ("PyField", "id"),
     ("Run", "project"),
     ("Symbol", "name"),
     ("Symbol", "qname"),
@@ -71,6 +73,8 @@ REL_SPECS = {
     "INHERITS": ("INHERITS", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
     "OVERRIDES": ("OVERRIDES", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
     "REFERENCES": ("REFERENCES", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "WRITES": ("WRITES", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
+    "READS": ("READS", "(a:Symbol {uid: r.a})", "(b:Symbol {uid: r.b})"),
     "INCLUDES": ("INCLUDES", "(a:File {uid: r.a})", "(b:File {uid: r.b})"),
     "CO_CHANGED": ("CO_CHANGED", "(a:File {uid: r.a})", "(b:File {uid: r.b})"),
     "PY_DECLARED_IN": ("DECLARED_IN", "(a:PyModule {uid: r.a})", "(b:File {uid: r.b})"),
@@ -78,6 +82,12 @@ REL_SPECS = {
     "PY_CONTAINS": ("CONTAINS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
     "IMPORTS": ("IMPORTS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
     "PY_CALLS": ("CALLS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    # state access (schema 0.7)
+    "PY_FIELD": ("CONTAINS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    "PY_WRITES": ("WRITES", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    "PY_READS": ("READS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    "FLOW_WRITES": ("WRITES", "(a:BasicBlock {uid: r.a})", "(b:PyField {uid: r.b})"),
+    "FLOW_READS": ("READS", "(a:BasicBlock {uid: r.a})", "(b:PyField {uid: r.b})"),
     # control flow (schema 0.6)
     "FLOW_CONTAINS": ("CONTAINS", "(a:PyFunc {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
     "NEXT": ("NEXT", "(a:BasicBlock {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
@@ -86,10 +96,16 @@ REL_SPECS = {
 REL_PROPS = {
     "CALLS": ["n", "sites"],
     "REFERENCES": ["n", "sites"],
+    "WRITES": ["n", "sites", "ops"],
+    "READS": ["n", "sites"],
     "INHERITS": ["access"],
     "CO_CHANGED": ["n"],
     "IMPORTS": ["how", "names"],
     "PY_CALLS": ["n", "sites", "tier"],
+    "PY_WRITES": ["n", "lines", "ops"],
+    "PY_READS": ["n", "lines"],
+    "FLOW_WRITES": ["lines", "ops"],
+    "FLOW_READS": ["lines"],
     "NEXT": ["kind"],
     "INTO": ["lines"],
 }

@@ -13,6 +13,15 @@ Schema 0.5 adds the facts that boundaries are built from (docs/boundaries.md):
   functions (``PyMethodDef``, ``PyMemberDef`` with ``offsetof`` field paths, ``PyModuleDef``).
 - ``ret``: a function returns a string literal (``std::string name() const { return "cube"; }``),
   the names a program writes out (OpenSCAD's CSG node names).
+
+Schema 0.7 adds state access: ``edge writes`` and ``edge reads`` from a function to a field
+(``FIELD_DECL``) or a namespace- or class-scope variable of the project that its body writes or
+reads. A write has an ``op``: ``assign`` (``=``, or a class's ``operator=``), ``compound``
+(``+=`` ...), ``incdec`` (``++`` / ``--``), ``init`` (a constructor's member initialiser),
+``call`` (a non-const method called on a field held by value: ``_list.push_back(x)``) and
+``part`` (a member of a field held by value is written: ``in.x = 2`` writes ``x`` and is a
+``part`` write of ``in``). Every other use is a read. Writes through a pointer field
+(``_link->touch()``) change what it points to, not the field: they are reads of the field.
 """
 
 from __future__ import annotations
@@ -59,6 +68,28 @@ BRANCH_KINDS = {
     K.CONDITIONAL_OPERATOR,
     K.CXX_CATCH_STMT,
 }
+SCOPE_KINDS = {K.NAMESPACE, K.TRANSLATION_UNIT} | CLASS_KINDS
+ASSIGN_OPERATORS = {
+    "operator" + o for o in ("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=")
+}
+_WRAPPERS = {K.UNEXPOSED_EXPR, K.PAREN_EXPR}
+ACCESS_OPERATORS = {"operator[]", "operator*", "operator->", "operator()"}
+
+
+def _strip(c: ci.Cursor | None) -> ci.Cursor | None:
+    while c is not None and _kind(c) in _WRAPPERS:
+        c = next(iter(c.get_children()), None)
+    return c
+
+
+def _subscript(c: ci.Cursor) -> bool:
+    """``a[i]``: a built-in subscript, or a call of a class's ``operator[]``."""
+    k = _kind(c)
+    if k == K.ARRAY_SUBSCRIPT_EXPR:
+        return True
+    return k == K.CALL_EXPR and c.referenced is not None and c.referenced.spelling == "operator[]"
+
+
 ACCESS = {
     ci.AccessSpecifier.PUBLIC: "public",
     ci.AccessSpecifier.PROTECTED: "protected",
@@ -187,8 +218,10 @@ def _named_table(var: ci.Cursor) -> bool:
     """A variable worth naming in a record: namespace or class scope, or a function's static
     (a method table); not a local or a parameter."""
     parent = var.semantic_parent
-    return parent is None or _kind(parent) not in FUNCTION_KINDS or (
-        var.storage_class == ci.StorageClass.STATIC
+    return (
+        parent is None
+        or _kind(parent) not in FUNCTION_KINDS
+        or (var.storage_class == ci.StorageClass.STATIC)
     )
 
 
@@ -287,6 +320,9 @@ class TuExtractor:
         diags = [d for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error]
         counts: Counter = Counter()
         self.callee_refs: set[int] = set()  # hashes of reference expressions that are callees
+        self.write_ops: dict[int, str] = {}  # hashes of reference expressions written -> op
+        self.state_cache: dict[int, bool] = {}  # hash of a declaration -> is project state
+        self.sources: dict[str, bytes] = {}  # file -> bytes, for _incdec
         walked_headers: set[str] = set()
 
         with JsonlWriter(out_path) as w:
@@ -373,6 +409,8 @@ class TuExtractor:
                         "calls": defaultdict(list),  # (dst usr, dst qname) -> call sites
                         "refs": defaultdict(list),  # functions referred to without a call
                         "types": set(),
+                        "writes": defaultdict(list),  # (field usr, qname) -> (site, op)
+                        "reads": defaultdict(list),  # (field usr, qname) -> sites
                         "cc": 1,
                     }
                     # LIFO: the marker goes first so it pops after the whole body.
@@ -408,6 +446,8 @@ class TuExtractor:
                 if kind == K.CALL_EXPR:
                     ref = c.referenced
                     first = next(iter(c.get_children()), None)
+                    if ref is not None and first is not None and _kind(ref) == K.CXX_METHOD:
+                        self._mark_method_call(ref, first)
                     cr = _callee_ref(first) if first is not None else None
                     if cr is not None:  # also when unresolved (a call in a template)
                         self.callee_refs.add(cr.hash)
@@ -428,9 +468,16 @@ class TuExtractor:
                         rec = {"t": "ret", "src": ctx["usr"], "site": self._site(c), "s": text}
                         self.w.write(rec)
                         self.counts["ret"] += 1
-                elif kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
-                    if c.hash not in self.callee_refs:
-                        ref = c.referenced
+                elif kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR, K.MEMBER_REF):
+                    ref = c.referenced
+                    if ref is not None and self._is_state(ref):
+                        key = (ref.get_usr(), _qname(ref))
+                        op = self.write_ops.pop(c.hash, "init" if kind == K.MEMBER_REF else None)
+                        if op:
+                            ctx["writes"][key].append((self._site(c), op))
+                        else:
+                            ctx["reads"][key].append(self._site(c))
+                    elif kind != K.MEMBER_REF and c.hash not in self.callee_refs:
                         if ref is not None and _kind(ref) in FUNCTION_KINDS and ref.get_usr():
                             ctx["refs"][(ref.get_usr(), _qname(ref))].append(self._site(c))
                 elif kind == K.TYPE_REF:
@@ -441,9 +488,96 @@ class TuExtractor:
                     ctx["cc"] += 1
                 elif kind == K.BINARY_OPERATOR:
                     op = getattr(c, "binary_operator", None)
-                    if op is not None and getattr(op, "name", "") in ("LAnd", "LOr"):
+                    name = getattr(op, "name", "")
+                    if name in ("LAnd", "LOr"):
                         ctx["cc"] += 1
+                    elif name == "Assign":
+                        self._mark_write(next(iter(c.get_children()), None), "assign")
+                elif kind == K.COMPOUND_ASSIGNMENT_OPERATOR:
+                    self._mark_write(next(iter(c.get_children()), None), "compound")
+                elif kind == K.UNARY_OPERATOR and self._incdec(c):
+                    self._mark_write(next(iter(c.get_children()), None), "incdec")
             self._push_children(stack, c, ctx, cls)
+
+    # -- state access (schema 0.7) ---------------------------------------------------------
+
+    def _is_state(self, ref: ci.Cursor) -> bool:
+        """A field, or a namespace- or class-scope variable, declared in the project."""
+        h = ref.hash
+        hit = self.state_cache.get(h)
+        if hit is None:
+            k = _kind(ref)
+            hit = False
+            if k == K.FIELD_DECL or k == K.VAR_DECL:
+                parent = ref.semantic_parent
+                f = ref.location.file
+                hit = (
+                    bool(ref.get_usr())
+                    and f is not None
+                    and self.tc.is_project_file(f.name)
+                    and (k == K.FIELD_DECL or (parent is not None and _kind(parent) in SCOPE_KINDS))
+                )
+            self.state_cache[h] = hit
+        return hit
+
+    def _incdec(self, c: ci.Cursor) -> bool:
+        """``++x``, ``x--``: read from the source bytes (tokenising every unary operator is
+        slow; this binding has no operator kind for unary operators)."""
+        ext = c.extent
+        f = ext.start.file
+        if f is None:
+            return False
+        src = self.sources.get(f.name)
+        if src is None:
+            try:
+                src = self.sources[f.name] = Path(f.name).read_bytes()
+            except OSError:
+                src = self.sources[f.name] = b""
+        a, b = ext.start.offset, ext.end.offset
+        return src[a : a + 2] in (b"++", b"--") or src[b - 2 : b] in (b"++", b"--")
+
+    def _mark_write(self, c: ci.Cursor | None, op: str) -> None:
+        """Mark the field or variable expression ``c`` (wrappers stripped) as written, and the
+        by-value fields it is a member of as ``part`` writes."""
+        while c is not None and _kind(c) in _WRAPPERS:
+            c = next(iter(c.get_children()), None)
+        if c is not None and op != "call" and _subscript(c):
+            c, op = _strip(next(iter(c.get_children()), None)), "item"  # v[i] = x
+        while c is not None and _kind(c) in (K.MEMBER_REF_EXPR, K.DECL_REF_EXPR):
+            ref = c.referenced
+            if ref is None or not self._is_state(ref):
+                return
+            if op == "call" and ref.type.kind == ci.TypeKind.POINTER:
+                return  # a call through a pointer field changes the pointee
+            self.write_ops[c.hash] = op
+            if _kind(c) != K.MEMBER_REF_EXPR or ref.type.kind == ci.TypeKind.POINTER:
+                return
+            base = next(iter(c.get_children()), None)
+            while base is not None and _kind(base) in _WRAPPERS:
+                base = next(iter(base.get_children()), None)
+            if base is None or base.referenced is None:
+                return
+            if base.referenced.type.kind == ci.TypeKind.POINTER:
+                return  # p->x = 1: the pointee's x, not a part of p
+            c, op = base, "part"
+
+    def _mark_method_call(self, method: ci.Cursor, first: ci.Cursor) -> None:
+        """``v = w`` through a class's ``operator=``, or a non-const method called on a field."""
+        name = method.spelling
+        if name in ASSIGN_OPERATORS:
+            self._mark_write(first, "assign")
+            return
+        if method.is_const_method() or method.is_static_method():
+            return
+        if name.startswith("operator"):  # an operator call: the first child is the object
+            if name not in ACCESS_OPERATORS:  # v[i], *it, it->: written only if assigned to
+                self._mark_write(first, "call")
+            return
+        callee = first
+        while callee is not None and _kind(callee) in _WRAPPERS:
+            callee = next(iter(callee.get_children()), None)
+        if callee is not None and _kind(callee) == K.MEMBER_REF_EXPR:
+            self._mark_write(next(iter(callee.get_children()), None), "call")
 
     def _site(self, c: ci.Cursor) -> str:
         loc = c.location
@@ -595,6 +729,34 @@ class TuExtractor:
         for dst in ctx["types"]:
             self.w.write({"t": "edge", "k": "uses_type", "src": ctx["usr"], "dst": dst})
         self.counts["uses_type"] += len(ctx["types"])
+        for (dst, dname), hits in ctx["writes"].items():
+            sites = [site for site, _ in hits]
+            self.w.write(
+                {
+                    "t": "edge",
+                    "k": "writes",
+                    "src": ctx["usr"],
+                    "dst": dst,
+                    "dst_name": dname,
+                    "n": len(hits),
+                    "ops": sorted({op for _, op in hits}),
+                    "sites": list(dict.fromkeys(sites))[:MAX_SITES],
+                }
+            )
+        self.counts["writes"] += len(ctx["writes"])
+        for (dst, dname), sites in ctx["reads"].items():
+            self.w.write(
+                {
+                    "t": "edge",
+                    "k": "reads",
+                    "src": ctx["usr"],
+                    "dst": dst,
+                    "dst_name": dname,
+                    "n": len(sites),
+                    "sites": list(dict.fromkeys(sites))[:MAX_SITES],
+                }
+            )
+        self.counts["reads"] += len(ctx["reads"])
 
 
 class _FinishFunction:

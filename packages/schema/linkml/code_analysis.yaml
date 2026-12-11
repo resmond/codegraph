@@ -18,7 +18,7 @@
 id: https://w3id.org/codegraph/code        # placeholder namespace, not registered
 name: codegraph_facts
 title: codegraph fact schema
-version: 0.6.0
+version: 0.7.0
 license: LGPL-2.1-or-later
 prefixes:
   linkml: https://w3id.org/linkml/
@@ -189,6 +189,20 @@ classes:
       decorators: {multivalued: true}
       test: {range: boolean, description: "In test code (the File.test rule). Schema 0.5."}
     annotations: {neo4j_label: PyFunc, neo4j_key: id, profile: dev, provenance: added, status: active}
+  PyField:
+    description: >-
+      An attribute of a Python class's instances, or of the class (schema 0.7): a name its
+      methods set through self or cls, or its body assigns. It belongs to the most basic class of
+      the project, among the class and its bases, that sets it, so writes from subclasses meet
+      on one node. Names that are methods or properties are not fields. Python's counterpart of
+      a C++ Field (CodeQL's Python Attribute; Joern's MEMBER).
+    attributes:
+      uid: {identifier: true, description: "<project>:<key> - unique across projects (schema 0.4)."}
+      project: {}
+      id: {description: "<class id>.<name>"}
+      name: {}
+      cls: {description: "The class's id."}
+    annotations: {neo4j_label: PyField, neo4j_key: id, profile: dev, provenance: added, status: active}
   BasicBlock:
     description: >-
       A basic block of a Python function's control flow (schema 0.6; brief
@@ -363,6 +377,53 @@ slots:
     range: BasicBlock
     multivalued: true
     annotations: {neo4j_rel: INTO, neo4j_rel_props: "lines: list of call lines", profile: dev, provenance: added, status: active}
+  writes:
+    description: >-
+      A C++ function's body writes a field or a namespace- or class-scope variable of the
+      project (schema 0.7). ops: assign (=, operator=), compound (+= ...), incdec (++ / --), init
+      (a constructor's member initialiser), call (a non-const method called on a field held by
+      value), part (a member of a field held by value is written). A write through a pointer
+      field is a read of the field.
+    domain: Function
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; ops: list", profile: dev, provenance: added, status: active}
+  reads:
+    description: A C++ function's body reads a field or a namespace- or class-scope variable of the project (schema 0.7).
+    domain: Function
+    range: Symbol
+    multivalued: true
+    annotations: {neo4j_rel: READS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200", profile: dev, provenance: added, status: active}
+  py_field:
+    domain: PyClass
+    range: PyField
+    multivalued: true
+    annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  py_writes:
+    description: >-
+      A Python function (or a class body) writes a field (schema 0.7). ops: assign, augment
+      (+= ...), del, item (self.x[k] = v, self.x.y = v), call (a mutating container method by
+      name: append, update, pop ...), define (a class body's own assignment).
+    domain: PyFunc
+    range: PyField
+    multivalued: true
+    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "n: int; lines: list; ops: list", profile: dev, provenance: added, status: active}
+  py_reads:
+    domain: PyFunc
+    range: PyField
+    multivalued: true
+    annotations: {neo4j_rel: READS, neo4j_rel_props: "n: int; lines: list", profile: dev, provenance: added, status: active}
+  flow_writes:
+    description: The block of a Python function that writes a field (schema 0.7; with flow loaded).
+    domain: BasicBlock
+    range: PyField
+    multivalued: true
+    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "lines: list; ops: list", profile: dev, provenance: added, status: active}
+  flow_reads:
+    domain: BasicBlock
+    range: PyField
+    multivalued: true
+    annotations: {neo4j_rel: READS, neo4j_rel_props: "lines: list", profile: dev, provenance: added, status: active}
   declared_in:
     domain: Symbol
     range: File

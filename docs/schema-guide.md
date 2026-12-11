@@ -43,6 +43,7 @@ names in line with them.
 | `:File` | `path`, `module`, `lang`, `test`, `generated`, `external`, `tu` (is a translation unit), git: `commits`, `authors`, `top_authors`, `added`, `deleted`, `first`, `last` |
 | `:Module` | `name` - a workbench or area (FreeCAD: `Mod/PartDesign`, `App`, `Gui`, ...) |
 | `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc`; `test` on `:PyClass` and `:PyFunc` (schema 0.5) |
+| `:PyField` | a Python class's attribute (schema 0.7): `id` = `<class id>.<name>`, `name`, `cls`; set through `self`/`cls` in the class's methods or assigned in its body (dataclass fields too), on the most basic project class that sets it; methods and properties are not fields |
 | `:BasicBlock` | Python control flow (schema 0.6, only for projects whose profile sets `[flow] load = true`, today graphkit-core): `id` = `<function id>#<key>`, `fn` (the `:PyFunc` id), `key` (a structural path such as `body.1.orelse.0`, stable when code further down changes; `entry` and `exit` are the function's two ends), `kind` (`entry`, `exit`, `code`, `loop`, `handler`, `with`), `line`/`end`, `stmts`, `idom` (the id of the block every path from entry passes through just before this one), `doms` (keys of all blocks every path from entry to here passes: always before), `pdoms` (keys of all blocks every normal path from here to the exit passes: always after), `every_path` (true when every normal run of the function passes through it; raising exits do not count), `every_exit` (also counting raising exits), `reachable` |
 | `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
 | `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
@@ -60,6 +61,8 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 | `[:CALLS]` | C++: `:Function` -> `:Symbol` (callee) - about two thirds of FreeCAD's calls go to `:External` stubs (Qt, std, ...), which have no `qname`: match the callee as `:Function` to stay inside the project. Python (schema 0.5): `:PyFunc` / `:PyClass` / `:PyModule` -> the `:PyFunc` / `:PyClass` / `:PyModule` called, **only for calls that resolve inside the project**. Calls into FreeCAD's C++ modules (`FreeCAD.Vector`, `Part.makeBox`), PySide or the standard library, and calls by attribute name alone (`obj.recompute()`), are not edges: they are the boundary work in `docs/boundaries.md` | `n` (call count), `sites` (list of `file:line:col`); Python also `tier`: `local`, `import`, `self` |
 | `[:OVERRIDES]` | overriding `:Function` -> overridden `:Function` (one step; use `*1..6` for chains) | - |
 | `[:REFERENCES]` | `:Function` or `:Variable` -> `:Function` it names **without calling** it: callbacks, `&Class::method` passed to a registration call, function-pointer tables (`PyMethodDef` -> the C function). Schema 0.5: runs before it have none | `n`, `sites` (as on `CALLS`) |
+| `[:WRITES]` | C++ (schema 0.7): `:Function` -> `:Field` or a namespace- or class-scope `:Variable` of the project its body writes. Python: `:PyFunc` (or a `:PyClass` body) -> `:PyField`; with flow, also `:BasicBlock` -> `:PyField` | `ops`: C++ `assign` (`=`, `operator=`), `compound` (`+=` ...), `incdec`, `init` (member initialiser), `call` (a non-const method on a field held by value: `_list.push_back(x)`), `item` (`_list[i] = x`), `part` (`in.x = 2` is a `part` write of `in`); Python `assign`, `augment`, `del`, `item` (`self.x[k] = v`), `call` (`self.x.append(v)`, by method name), `define` (class body). C++ `n`, `sites`; Python `n`, `lines` |
+| `[:READS]` | the same ends as `WRITES`: every other use of the field or variable. A write through a pointer field (`_pcLink->touch()`) is a read of the field | C++ `n`, `sites`; Python `n`, `lines` |
 | `[:INHERITS]` | derived `:Class` -> base (`:Class`, `:External` for Qt and other libraries, or a `:Type` alias) | `access` |
 | `[:USES_TYPE]` | `:Symbol` -> type `:Symbol` it uses | - |
 | `[:CONTAINS]` | `:Module` -> `:File`; `:Class` -> member (`:Function`, `:Field`, `:Variable`, nested `:Class`, `:Type`); `:Namespace` -> `:Class`/`:Function`; `:PyModule` -> `:PyClass`/`:PyFunc`, `:PyClass` -> `:PyFunc`, `:PyFunc` -> nested `:PyFunc`; `:PyFunc` -> its `:BasicBlock`s (schema 0.6) | - |
@@ -142,3 +145,9 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
   a `with` block is assumed not to swallow exceptions; a `return` or `break` inside `try` goes
   straight out, not through `finally`; `yield` is not a branch. `INTO` has the same reach as
   Python `CALLS`.
+- Field writes and reads (schema 0.7) are syntactic. C++: a non-const method called on a field
+  counts as a write even if it changes nothing; writes through references or pointers to a
+  field (`auto& l = _list; l.push_back(x)`) are not seen; template code is seen only where
+  libclang resolves the member. Python: `self` / `cls` only (and class bodies); a field set
+  from outside its class (`obj.x = 1`) is not linked; mutation by method is guessed from the
+  method name (`append`, `update`, `pop` ...).

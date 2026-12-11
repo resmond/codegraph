@@ -83,6 +83,11 @@ today. §8 lists them for the discussion.
 | `ret` (0.5) | a function returns a string literal (`std::string name() const { return "cube"; }`) | `src`, `site`, `s`. Through casts and the implicit construction of a `std::string`. Read by `cg-lift-boundaries` (OpenSCAD's CSG node names); not loaded |
 | `init` (0.5) | a namespace-scope variable with a brace initialiser that holds strings or functions | `var`, `type`, `file`, `line`, `rows` (one per element of an array of structs). Values as in `callarg`, plus `{"field", "path"}` for an `offsetof` (e.g. `status.task.mode`), `{"var", "name"}` for a variable named (a table pointer), and `"at"` (the field) on designated initialisers (`.tp_name = ...`). Function-local `static` tables are included. Covers `PyMethodDef`, `PyMemberDef`, `PyGetSetDef`, `PyModuleDef`, `PyTypeObject`. Read by `cg-lift-boundaries`; not loaded |
 
+- `edge writes` / `edge reads` (0.7): a function's body writes or reads a field or a
+  namespace- or class-scope variable of the project, with `ops` on writes (`assign`,
+  `compound`, `incdec`, `init`, `call`, `item`, `part`; schema guide). On FreeCAD's `src/App`
+  (129 TUs): 6.6k write and 13.8k read edges beside 50k call edges; about 4% more walk time.
+
 ### What it does not record (known blind spots)
 
 1. **The preprocessor.** One configuration per file: code under `#if` branches that are not
@@ -134,6 +139,11 @@ It parses every git-tracked file matching the profile's `[python]` paths. It rec
   (bee2c38680), of 366,524 calls: local 99% resolved, import 30%, self 49%, name (273,073) 0%.
   About 194k of the name calls are `addNode` / `addVolume` / `addFace` in FEM test meshes.
 - `pyerror`: files that do not parse
+- `pyattr` (0.7): attribute access per scope. `self.x` / `cls.x` in methods are written
+  (`assign`, `augment`, `del`, `item`, `call` by mutating method name) or read; class bodies'
+  own assignments are `define` writes. Writes to other objects (`obj.Label = x`) are kept with
+  their base as text. The loader makes `:PyField` nodes in the most basic class that sets each
+  name. FreeCAD: 7.9k fields, 12.9k write and 17.0k read edges.
 - `pyblock` and `pyflow` (0.6), in their own file `flow.jsonl`: the control-flow graph of each
   function (`flow.py`). A block is a run of statements with one way in; its key is a structural
   path (`body.1.orelse.0`), so it stays put when code further down changes (ready for revision

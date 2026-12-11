@@ -19,6 +19,14 @@ Control flow (schema 0.6, brief-2026-12-11-code-paths-and-trace-points): every f
 blocks and the edges between them go to ``flow.jsonl`` (``pyblock`` / ``pyflow`` records, see
 ``flow.py``); the loader takes them when the profile's ``[flow] load`` is true or with
 ``cg-load --flow``.
+
+State access (schema 0.7): ``pyattr`` records, one per function, base, attribute and direction,
+with ``ops`` and ``lines``. Attributes of ``self`` / ``cls`` in a method are written
+(``assign``, ``augment``, ``del``; ``item`` for ``self.x[k] = v`` or ``self.x.y = v``; ``call``
+for a call of a mutating container method, ``self.x.append(v)``, by name: MUTATING) or read; a
+class body's own assignments are ``define`` writes. Writes to any other object's attribute
+(``obj.Label = "x"``) are kept with ``base`` as source text, without reads. ``self.m()`` is a
+call (``pycall``), not an attribute read. The loader finds each field's class.
 """
 
 from __future__ import annotations
@@ -95,6 +103,123 @@ def _dotted(node: ast.expr) -> list[str] | None:
         return None
     parts.append(node.id)
     return parts[::-1]
+
+
+MUTATING = frozenset(
+    "append extend insert pop remove clear update add discard setdefault sort reverse popitem"
+    " appendleft extendleft popleft".split()
+)
+
+
+def _walk_scope(body):
+    """Nodes of ``body`` with their parents, not descending into nested functions or classes."""
+    stack = [(n, None) for n in body]
+    while stack:
+        n, parent = stack.pop()
+        yield n, parent
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        stack.extend((ch, n) for ch in ast.iter_child_nodes(n))
+
+
+def _attrs(body, src: str, cls: str | None) -> list[dict]:
+    """``pyattr`` records for one scope (see the module docstring)."""
+    acc: dict[tuple[str, str, bool], dict] = {}
+
+    def add(base: str, name: str, write: bool, op: str | None, line: int) -> None:
+        r = acc.setdefault(
+            (base, name, write),
+            {
+                "t": "pyattr",
+                "src": src,
+                "cls": cls,
+                "base": base,
+                "name": name,
+                "write": write,
+                "ops": set(),
+                "lines": [],
+            },
+        )
+        if op:
+            r["ops"].add(op)
+        r["lines"].append(line)
+
+    for n, parent in _walk_scope(body):
+        if not isinstance(n, ast.Attribute):
+            continue
+        own = cls is not None and isinstance(n.value, ast.Name) and n.value.id in ("self", "cls")
+        if isinstance(n.ctx, (ast.Store, ast.Del)):
+            op = (
+                "del"
+                if isinstance(n.ctx, ast.Del)
+                else ("augment" if isinstance(parent, ast.AugAssign) else "assign")
+            )
+            if own:
+                add(n.value.id, n.attr, True, op, n.lineno)
+            else:
+                inner = n.value  # self.x.y = v: an item write of self.x
+                if (
+                    cls is not None
+                    and isinstance(inner, ast.Attribute)
+                    and isinstance(inner.value, ast.Name)
+                    and inner.value.id in ("self", "cls")
+                ):
+                    continue  # recorded when the walk reaches self.x (parent is n)
+                add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, True, op, n.lineno)
+            continue
+        if not own:
+            continue
+        if isinstance(parent, ast.Call) and parent.func is n:
+            continue  # self.m(): a call
+        if isinstance(parent, ast.Subscript) and parent.value is n:
+            if isinstance(parent.ctx, (ast.Store, ast.Del)):
+                add(n.value.id, n.attr, True, "item", n.lineno)
+                continue
+        elif isinstance(parent, ast.Attribute) and parent.value is n:
+            if isinstance(parent.ctx, (ast.Store, ast.Del)):
+                add(n.value.id, n.attr, True, "item", n.lineno)
+                continue
+            if parent.attr in MUTATING:
+                add(n.value.id, n.attr, True, "call", n.lineno)
+                continue
+        add(n.value.id, n.attr, False, None, n.lineno)
+    out = []
+    for r in acc.values():
+        r["ops"] = sorted(r["ops"])
+        if not r["ops"]:
+            del r["ops"]
+        out.append(r)
+    return out
+
+
+def _class_defines(cls: ast.ClassDef, cid: str) -> list[dict]:
+    """A class body's own assignments (``x = 1``, ``x: int``): ``define`` writes."""
+    lines: dict[str, list[int]] = {}
+    for n in cls.body:
+        targets = (
+            n.targets
+            if isinstance(n, ast.Assign)
+            else [n.target]
+            if isinstance(n, (ast.AnnAssign, ast.AugAssign))
+            else []
+        )
+        for t in targets:
+            for x in ast.walk(t):
+                if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store):
+                    lines.setdefault(x.id, []).append(n.lineno)
+    return [
+        {
+            "t": "pyattr",
+            "src": cid,
+            "cls": cid,
+            "base": "class",
+            "name": k,
+            "write": True,
+            "ops": ["define"],
+            "lines": v,
+        }
+        for k, v in lines.items()
+    ]
 
 
 def _calls(body):
@@ -191,6 +316,8 @@ def _extract(
                     }
                 )
                 calls(n.body, cid, None)  # class-body statements run once, at class creation
+                for r in _class_defines(n, cid):
+                    w.write(r)
                 visit(n, cid, True)
             elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fid = f"{parent_id}.{n.name}"
@@ -227,6 +354,8 @@ def _extract(
                     }
                 )
                 calls(n.body, fid, parent_id if in_class else None)
+                for r in _attrs(n.body, fid, parent_id if in_class else None):
+                    w.write(r)
                 if fw is not None:
                     for r in flow.records(fid, n):
                         fw.write(r)
@@ -252,6 +381,8 @@ def _extract(
                 visit(n, parent_id, in_class)
 
     calls(tree.body, mod, None)
+    for r in _attrs(tree.body, mod, None):  # module-level writes to other objects' attributes
+        w.write(r)
     visit(tree, mod, False)
 
 

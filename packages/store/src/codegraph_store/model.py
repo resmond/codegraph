@@ -19,6 +19,15 @@ within one project):
   (Symbol)-[:OVERRIDES]->(Symbol)       method -> base method it directly overrides (0.2)
   (Symbol)-[:REFERENCES {n, sites}]->(Symbol)  a function or a variable's initialiser names a
                                         function without calling it (0.5)
+  (:PyField {id, name, cls})            an attribute of a class's instances or of the class
+        (0.7), found from self.x / cls.x in its methods and its body's own assignments; id =
+        <class id>.<name>, in the most basic class of the project that sets it:
+        (PyClass)-[:CONTAINS]->(PyField), (PyFunc|PyClass)-[:WRITES {n, lines, ops}]->(PyField),
+        (PyFunc)-[:READS {n, lines}]->(PyField); with flow, the same from BasicBlocks
+  (Symbol)-[:WRITES {n, sites, ops}]->(Symbol)  (Symbol)-[:READS {n, sites}]->(Symbol)
+                                        a function's body writes or reads a field or a
+                                        namespace- or class-scope variable (0.7); ops: assign,
+                                        compound, incdec, init, call, part
   (File)-[:CO_CHANGED {n}]->(File)      git co-change, a < b
   (PyModule|PyClass)-[:CONTAINS]->(PyClass|PyFunc)   (PyModule)-[:DECLARED_IN]->(File)
   (PyModule)-[:IMPORTS {names, how}]->(PyModule|PyExternal)
@@ -82,11 +91,19 @@ class Graph:
     externals: dict[str, dict] = field(default_factory=dict)  # usr -> {usr, name}
     rels: dict[str, list[dict]] = field(default_factory=lambda: defaultdict(list))
     py: dict[str, dict[str, dict]] = field(
-        default_factory=lambda: {"PyModule": {}, "PyClass": {}, "PyFunc": {}, "PyExternal": {}}
+        default_factory=lambda: {
+            "PyModule": {},
+            "PyClass": {},
+            "PyFunc": {},
+            "PyExternal": {},
+            "PyField": {},
+        }
     )
     notes: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     blocks: dict[str, dict] = field(default_factory=dict)  # BasicBlock id -> props (0.6)
     call_sites: list[tuple[str, int, str]] = field(default_factory=list)  # (src, line, dst)
+    # (src, field id, write, ops, lines): Python state access, placed in blocks by read_flow
+    attr_sites: list[tuple[str, str, bool, list[str], list[int]]] = field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         c = {
@@ -178,10 +195,12 @@ def read_cpp(g: Graph, run: Path) -> None:
                     e = edges.get(key)
                     if e is None:
                         edges[key] = r
-                    elif k in ("calls", "refs"):
+                    elif k in ("calls", "refs", "writes", "reads"):
                         e["n"] = max(e["n"], r["n"])
                         if r.get("sites"):
                             e["sites"] = list(dict.fromkeys([*e.get("sites", []), *r["sites"]]))
+                        if r.get("ops"):
+                            e["ops"] = sorted({*e.get("ops", []), *r["ops"]})
                 elif t == "metric":
                     m = metric.get(r["usr"])
                     if m is None or r["lines"] > m["lines"]:
@@ -221,6 +240,8 @@ def read_cpp(g: Graph, run: Path) -> None:
         "inherits": "INHERITS",
         "overrides": "OVERRIDES",
         "refs": "REFERENCES",
+        "writes": "WRITES",
+        "reads": "READS",
     }
     for (k, src, dst), r in edges.items():
         if src not in g.symbols:
@@ -229,10 +250,12 @@ def read_cpp(g: Graph, run: Path) -> None:
         if dst not in g.symbols and dst not in g.externals:
             g.externals[dst] = {"usr": dst, "name": r.get("dst_name") or _usr_name(dst)}
         row: dict[str, Any] = {"a": src, "b": dst}
-        if k in ("calls", "refs"):
+        if k in ("calls", "refs", "writes", "reads"):
             row["n"] = r["n"]
             if r.get("sites"):
                 row["sites"] = sorted(r["sites"])[:MAX_SITES]
+            if k == "writes":
+                row["ops"] = r.get("ops", [])
         elif k == "inherits":
             row["access"] = r.get("access", "")
         g.rels[rel_type[k]].append(row)
@@ -247,7 +270,7 @@ def read_python(g: Graph, path: Path) -> None:
     if not path.exists():
         g.notes["python_missing"] += 1
         return
-    imports, pycalls, bases = [], [], {}
+    imports, pycalls, attrs, bases = [], [], [], {}
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             r = json.loads(line)
@@ -267,6 +290,8 @@ def read_python(g: Graph, path: Path) -> None:
                 imports.append(r)
             elif t == "pycall":
                 pycalls.append(r)
+            elif t == "pyattr":
+                attrs.append(r)
             elif t == "pyerror":
                 g.notes["py_parse_errors"] += 1
 
@@ -299,6 +324,7 @@ def read_python(g: Graph, path: Path) -> None:
     g.rels["IMPORTS"] = list(seen.values())
 
     _py_calls(g, pycalls, bases)
+    _py_attrs(g, attrs, bases)
 
     # Python nodes in test code (same rule as File.test), so "tests for a function" works.
     for label in ("PyClass", "PyFunc"):
@@ -318,18 +344,13 @@ def read_python(g: Graph, path: Path) -> None:
     g.rels["PY_CONTAINS"] = rows
     for r in g.rels["IMPORTS"]:
         r["la"], r["lb"] = "PyModule", label_of[r["b"]]
-    for r in g.rels["PY_CALLS"]:
-        r["la"], r["lb"] = label_of[r["a"]], label_of[r["b"]]
+    for key in ("PY_CALLS", "PY_WRITES", "PY_READS", "PY_FIELD"):
+        for r in g.rels[key]:
+            r["la"], r["lb"] = label_of[r["a"]], label_of[r["b"]]
 
 
-def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> None:
-    """Resolve ``pycall`` records to project functions, classes and modules (schema 0.5).
-
-    ``local`` / ``import`` targets match a Python id exactly, else by a unique dotted suffix
-    (FreeCAD imports workbench modules by their short name: ``importCSG`` is
-    ``Mod.OpenSCAD.importCSG``). ``self`` calls look the method up in the class, then in its
-    bases (``base_ids``, resolved the same way), breadth first. Calls that resolve outside the
-    project, and ``name`` calls, are not loaded: the boundary lift joins them to endpoints."""
+def _finder(g: Graph):
+    """Python ids of the project, and a lookup of a dotted name: exact, else a unique suffix."""
     ids = {i for label in ("PyModule", "PyClass", "PyFunc") for i in g.py[label]}
     by_suffix: dict[str, list[str]] = defaultdict(list)
     for i in ids:
@@ -342,6 +363,84 @@ def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> Non
             return dotted
         hits = by_suffix.get(dotted, [])
         return hits[0] if len(hits) == 1 else None
+
+    return ids, find
+
+
+def _py_attrs(g: Graph, attrs: list[dict], bases: dict[str, list[str]]) -> None:
+    """Resolve ``pyattr`` records of ``self`` / ``cls`` / class bodies to fields (schema 0.7).
+
+    A class *sets* a name when its methods write ``self.name`` / ``cls.name`` or its body
+    assigns it. A field belongs to the most basic class among the class and its project bases
+    that sets it, so a subclass writing a base's field writes the same node. Names that are
+    methods of the class or a base (properties, method references) are not fields. Writes to
+    other objects (``obj.Label = x``) are counted in the notes, not loaded."""
+    _, find = _finder(g)
+    classes, funcs = g.py["PyClass"], g.py["PyFunc"]
+    sets: dict[str, set[str]] = defaultdict(set)
+    for r in attrs:
+        if r["write"] and r.get("cls") and r["base"] in ("self", "cls", "class"):
+            sets[r["cls"]].add(r["name"])
+
+    def lineage(cls: str) -> list[str]:  # the class, then its project bases, breadth first
+        out, queue = [], [cls]
+        while queue and len(out) < 20:
+            c = queue.pop(0)
+            if c in out or c not in classes:
+                continue
+            out.append(c)
+            queue += [b for b in map(find, bases.get(c, [])) if b]
+        return out
+
+    owners: dict[tuple[str, str], str | None] = {}
+
+    def owner(cls: str, name: str) -> str | None:
+        key = (cls, name)
+        if key not in owners:
+            line = lineage(cls)
+            if any(f"{c}.{name}" in funcs for c in line):
+                owners[key] = None  # a method or property
+            else:
+                hits = [c for c in line if name in sets.get(c, ())]
+                owners[key] = hits[-1] if hits else None
+        return owners[key]
+
+    edges: dict[tuple[str, str, str], dict] = {}
+    for r in attrs:
+        if r["base"] not in ("self", "cls", "class") or not r.get("cls"):
+            g.notes["pyattr_other_object_writes"] += 1
+            continue
+        src = r["src"]
+        if src not in funcs and src not in classes:
+            continue
+        fid_owner = owner(r["cls"], r["name"])
+        if fid_owner is None:
+            g.notes["pyattr_unresolved"] += 1
+            continue
+        fid = f"{fid_owner}.{r['name']}"
+        if fid not in g.py["PyField"]:
+            g.py["PyField"][fid] = {"id": fid, "name": r["name"], "cls": fid_owner}
+            g.rels["PY_FIELD"].append({"a": fid_owner, "b": fid})
+        key = ("PY_WRITES" if r["write"] else "PY_READS", src, fid)
+        e = edges.setdefault(key, {"a": src, "b": fid, "n": 0, "lines": []})
+        e["n"] += len(r["lines"])
+        e["lines"] = sorted({*e["lines"], *r["lines"]})[:MAX_SITES]
+        if r["write"]:
+            e["ops"] = sorted({*e.get("ops", []), *r.get("ops", [])})
+        g.attr_sites.append((src, fid, r["write"], r.get("ops", []), r["lines"]))
+    for (key, _, _), e in edges.items():
+        g.rels[key].append(e)
+
+
+def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> None:
+    """Resolve ``pycall`` records to project functions, classes and modules (schema 0.5).
+
+    ``local`` / ``import`` targets match a Python id exactly, else by a unique dotted suffix
+    (FreeCAD imports workbench modules by their short name: ``importCSG`` is
+    ``Mod.OpenSCAD.importCSG``). ``self`` calls look the method up in the class, then in its
+    bases (``base_ids``, resolved the same way), breadth first. Calls that resolve outside the
+    project, and ``name`` calls, are not loaded: the boundary lift joins them to endpoints."""
+    ids, find = _finder(g)
 
     def method(cls: str, name: str) -> str | None:
         queue, seen = [cls], set()
@@ -428,6 +527,23 @@ def read_flow(g: Graph, path: Path) -> None:
         row = into.setdefault((a, target), {"a": a, "b": target, "lines": []})
         row["lines"].append(line)
     g.rels["INTO"] = list(into.values())
+    # state access by block (schema 0.7)
+    acc: dict[tuple[str, str, str], dict] = {}
+    for src, fid, write, ops, lines in g.attr_sites:
+        if src not in spans:
+            continue
+        for line in lines:
+            hits = [(e - s, i) for s, e, i in spans[src] if s <= line <= e]
+            if not hits:
+                g.notes["flow_attr_outside_blocks"] += 1
+                continue
+            key = ("FLOW_WRITES" if write else "FLOW_READS", min(hits)[1], fid)
+            row = acc.setdefault(key, {"a": key[1], "b": fid, "lines": []})
+            row["lines"].append(line)
+            if write:
+                row["ops"] = sorted({*row.get("ops", []), *ops})
+    for (key, _, _), row in acc.items():
+        g.rels[key].append(row)
 
 
 def read_git(g: Graph, path: Path) -> None:
