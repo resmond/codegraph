@@ -167,8 +167,8 @@ It parses every git-tracked file matching the profile's `[python]` paths. It rec
   Size (2026-12-11, extraction only): graphkit-core 7,543 blocks, 8,638 `NEXT`, 1,153 `INTO`;
   NodeGraphQt 5,659 / 6,121 / 775; FreeCAD Python 160,546 / 184,725 / 30,541 (`flow.jsonl`
   105 MB beside a 74 MB `python.jsonl`; the whole Python extract takes 22 s), against 226k
-  FreeCAD nodes in the graph today. Every run writes `flow.jsonl`; loading it is the choice: on for graphkit-core and NodeGraphQt,
-  off for FreeCAD until a question needs it (decided 2026-12-11; `cg-load --flow` for a one-off).
+  FreeCAD nodes in the graph today. Every run writes `flow.jsonl`; loading it is the choice: on for graphkit-core, NodeGraphQt
+  and FreeCAD (2026-12-11; `cg-load --no-flow` for a load without).
 
   Blind spots: `and`/`or`, conditional expressions and comprehensions do not branch; `assert`
   and exceptions outside a `try` make no edge; a `with` is assumed not to swallow exceptions;

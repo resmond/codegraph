@@ -53,6 +53,12 @@ project in the database), and if no complete folder is left the revision is extr
 step only: post-run hooks still run, so do not install a hook that writes to the database on
 such a machine.
 
+## A page about what is loaded
+
+`uv run scripts/graph-report.py --project freecad --out <file.md>` writes one Markdown page from
+read-only queries: node and link counts, control flow by part of the tree, the state with the
+most writers, and both sides of each boundary. Queue it to have the page after the night's load.
+
 ## Gating results collections (L2 tags)
 
 A job's results (an LLM run, the static rules, a classifier) are a run directory of

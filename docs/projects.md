@@ -140,11 +140,13 @@ beside it in `src/hal/components/` (git history is read from the `.comp`). Pytho
 ## Control flow in a profile
 
 `[flow] load = true` loads a project's Python control flow (`flow.jsonl`, which every run
-writes); `[flow] cpp_paths = ["src/App/"]` makes `cg-extract-cpp` build C++ control flow for
+writes); `[flow] cpp_paths` (prefixes, or patterns such as `src/Mod/*/App/`) makes `cg-extract-cpp` build C++ control flow for
 functions in files under those paths, which `cg-load` then loads (`--no-flow` skips both).
-Python flow is on for graphkit-core and NodeGraphQt. FreeCAD sets `cpp_paths = ["src/App/"]`
-(decided 2026-12-11; sizes in `extraction-tools.md` section 3); `cg-extract-cpp --flow-path`
-for a one-off elsewhere.
+Python flow is on for graphkit-core, NodeGraphQt and FreeCAD; FreeCAD also sets
+`cpp_paths = ["src/"]` (2026-12-11; sizes in `extraction-tools.md` section 3).
+`cg-extract-cpp --flow-path` is for a one-off elsewhere. The flow settings are part of what the
+night run records as loaded, so changing them makes the next run extract and load again; a run
+folder written with other flow paths is redone, not resumed.
 
 ## Adding a project
 

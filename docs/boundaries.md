@@ -177,6 +177,35 @@ literal or a simple format string, `ast` can parse it, and its calls join to the
    an endpoint key is `USES {trust: exact}`; a call by attribute name (`shape.fuse(...)`) links
    to every endpoint of that name when there are at most 3 (`trust: pattern`, `candidates`).
    Names with more endpoints are counted, not linked.
+6. *Properties* (`freecad.py`, with 7-9). A C++ member whose type is an `App::Property*` is an
+   attribute of the Python object, so each property name is an endpoint `fc-prop:<name>`,
+   `IMPLEMENTS`-ed by every member of that name. Members that start with `_` are left out.
+7. *Python attribute uses.* From the `pyattr` records of objects other than `self`:
+   `obj.Length = 5` and `x = obj.Shape` are `USES {role: writes | reads, trust: pattern}` of the
+   property and of binding-table attributes of that name, with the same limit of 3.
+8. *Python source in C++ strings.* The literal given to `doCommand`, `runCommand`, `runString`,
+   `cmdAppObjectArgs` and their relatives is parsed with `ast` after each `%s` / `%d` becomes a
+   placeholder. Its calls and attributes are `USES {mechanism: code-string}` from the C++
+   function. The first steps of a command have known types (`App.getDocument('..')` is an
+   `App.Document`), so those are `exact`; the rest are by name. Strings built at run time
+   (streams, concatenation) have no literal and are counted in the notes.
+9. *Proxies.* The names that C++ calls on a feature's Python proxy are the `FC_PY_ELEMENT` lists
+   of `FeaturePython.h` and `ViewProviderFeaturePython.h`: endpoints
+   `py-callback:App.FeaturePython.execute` and so on, used by the `...Imp` method that makes the
+   call. A Python class is a proxy when it, or a project base, assigns some object's `Proxy`;
+   its methods of those names implement the endpoints. Classes that could be either kind of
+   proxy are linked to both as `pattern`.
+
+On FreeCAD `bee2c38680`, with about half of the translation units extracted (2026-12-11; the
+night run gives the full numbers): 953 property names; 5,888 attribute writes and 21,713 reads
+in Python join an endpoint; 1,477 command strings parsed, 344 built at run time, 7 not
+parsable; 365 proxy classes with 1,122 methods that C++ calls. Starter queries 32 (property
+writers in both languages), 33 (proxy callbacks), 34 (GUI code that reaches C++ through a
+command string) and 35 (binding methods with no use found).
+
+Still open on this boundary: receiver types, which would turn `pattern` links into `exact` ones
+(`Shape` alone is named by a property and by `Sketcher.Sketch`), and command strings built with
+streams.
 
 On the 7-TU dev run of FreeCAD `bee2c38680` (App, Base, Part bindings only): 349 endpoints;
 `ep:py:Part.Shape.fuse` is declared by `TopoShapePy.cpp` and `TopoShape.pyi:246`, implemented
