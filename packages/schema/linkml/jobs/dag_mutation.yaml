@@ -1,0 +1,95 @@
+id: https://w3id.org/codegraph/jobs/dag-mutation
+name: dag_mutation
+title: Result records of the dag-mutation job
+description: >-
+  One record per target function: does its own body change the document's dependency graph,
+  and how? (experiments/llm-pilot-dag, prompt v4; experiments/static-dag). Records are L2 tags:
+  probabilistic until reviewed. cg-check-results validates a results collection against this
+  schema, then against the graph (the uid exists, the revision is the loaded one), before
+  anything shows or loads it (research R38, schema-gated tags). Placeholder namespace until the
+  public namespaces are registered.
+version: 1.0.0
+prefixes:
+  linkml: https://w3id.org/linkml/
+  dagm: https://w3id.org/codegraph/jobs/dag-mutation/
+default_prefix: dagm
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+  Record:
+    tree_root: true
+    description: One judged target.
+    attributes:
+      uid:
+        required: true
+        pattern: "^[a-z][a-z0-9-]*:.+$"
+        description: The graph node's uid, <project>:<key>.
+      qname: {}
+      file: {}
+      line: {range: integer, minimum_value: 1}
+      end: {range: integer, minimum_value: 1}
+      answer:
+        range: Answer
+        required: true
+        description: The answer; a record without one (an escalated target) is rejected.
+      provenance: {range: Provenance, required: true}
+      review: {range: Review}
+      problems: {multivalued: true}
+      escalate: {range: boolean}
+      facts: {range: Any, description: "Facts behind a static answer."}
+      metrics: {range: Any}
+      raw: {}
+      reasoning_chars: {range: integer}
+  Answer:
+    attributes:
+      mutates: {range: MutationKind, multivalued: true}
+      mutates_via: {range: MutationKind, multivalued: true}
+      directness: {range: Directness, required: true}
+      conditional: {range: Conditional, required: true}
+      summary: {}
+      evidence:
+        multivalued: true
+        pattern: "^[^:]+:[0-9]+$"
+        description: "file:line"
+      confidence: {range: Confidence}
+  Provenance:
+    attributes:
+      job: {required: true, equals_string: dag-mutation}
+      revision: {required: true, description: The project revision the target was judged at.}
+      route: {description: "static, reference-run, ..."}
+      tier: {range: integer}
+      tool: {}
+      model: {}
+      served_by: {}
+      effort: {}
+      prompt: {}
+      prompt_sha: {}
+      pack_sha: {}
+      project: {}
+      finish: {}
+      max_tokens: {range: integer}
+      attempts: {range: integer}
+      request_id: {}
+      confidence_score: {range: float, minimum_value: 0, maximum_value: 1, description: "A classifier's calibrated confidence (R40)."}
+  Review:
+    attributes:
+      verdict: {range: Verdict, required: true}
+      reviewer: {}
+      note: {}
+      corrected: {range: Any}
+  Any:
+    class_uri: linkml:Any
+
+enums:
+  MutationKind:
+    permissible_values: {objects: {}, links: {}, recompute-state: {}}
+  Directness:
+    permissible_values: {direct: {}, indirect: {}, none: {}}
+  Conditional:
+    permissible_values: {always: {}, some-paths: {}}
+  Confidence:
+    permissible_values: {low: {}, medium: {}, high: {}}
+  Verdict:
+    permissible_values: {accepted: {}, rejected: {}, corrected: {}}

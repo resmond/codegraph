@@ -10,6 +10,7 @@ dependencies = ["codegraph-schema", "neo4j>=6.4,<7"]
 cg-load = "codegraph_store.cli:main"
 cg-check-queries = "codegraph_store.check_queries:main"
 cg-config = "codegraph_store.settings:main"
+cg-check-results = "codegraph_store.results:main"
 
 [tool.uv.sources]
 codegraph-schema = { workspace = true }

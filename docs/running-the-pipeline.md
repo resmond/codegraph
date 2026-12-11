@@ -53,6 +53,23 @@ project in the database), and if no complete folder is left the revision is extr
 step only: post-run hooks still run, so do not install a hook that writes to the database on
 such a machine.
 
+## Gating results collections (L2 tags)
+
+A job's results (an LLM run, the static rules, a classifier) are a run directory of
+`records.jsonl`. Before the view shows them as tags or anything loads them, gate them:
+
+```bash
+uv run cg-check-results ~/.cache/codegraph/llm-runs/<run>      # writes <run>/gate.jsonl
+```
+
+Each record is checked against its job's LinkML schema (`packages/schema/linkml/jobs/`, closed:
+unknown fields are errors) and against the graph: the uid must name a node, and a record judged
+at another revision than the loaded one is `stale` (shown and marked, qt-graphkit D26). Rejected
+records stay in `records.jsonl` (a run's output is kept as written) and are listed in
+`gate.jsonl` with the reasons. A new job adds its schema there first. On 2026-12-11: the static
+run passed whole; the prompt-v4 model runs, judged at an older revision, are stale, and Flash's
+one unanswered target is rejected.
+
 ## Planned
 
 - `pipeline.sh --on <host> ...` - run on another machine over SSH as a transient unit, with logs
