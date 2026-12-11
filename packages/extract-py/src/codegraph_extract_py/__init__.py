@@ -43,6 +43,7 @@ from codegraph_schema import SCHEMA_VERSION, JsonlWriter
 from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project, names
 
 from . import flow
+from .receivers import Origins, Scope, SelfAttrs, scope_of
 
 
 def _files(p: Project) -> list[str]:
@@ -123,11 +124,13 @@ def _walk_scope(body):
         stack.extend((ch, n) for ch in ast.iter_child_nodes(n))
 
 
-def _attrs(body, src: str, cls: str | None) -> list[dict]:
+def _attrs(body, src: str, cls: str | None, origin=lambda n: None) -> list[dict]:
     """``pyattr`` records for one scope (see the module docstring)."""
     acc: dict[tuple[str, str, bool], dict] = {}
 
-    def add(base: str, name: str, write: bool, op: str | None, line: int) -> None:
+    def add(base: str, name: str, write: bool, op: str | None, line: int, node=None) -> None:
+        new = (base, name, write) not in acc
+        recv = origin(node) if new and node is not None else None
         r = acc.setdefault(
             (base, name, write),
             {
@@ -139,6 +142,7 @@ def _attrs(body, src: str, cls: str | None) -> list[dict]:
                 "write": write,
                 "ops": set(),
                 "lines": [],
+                **({"recv": recv} if recv else {}),
             },
         )
         if op:
@@ -158,21 +162,14 @@ def _attrs(body, src: str, cls: str | None) -> list[dict]:
             if own:
                 add(n.value.id, n.attr, True, op, n.lineno)
             else:
-                inner = n.value  # self.x.y = v: an item write of self.x
-                if (
-                    cls is not None
-                    and isinstance(inner, ast.Attribute)
-                    and isinstance(inner.value, ast.Name)
-                    and inner.value.id in ("self", "cls")
-                ):
-                    continue  # recorded when the walk reaches self.x (parent is n)
-                add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, True, op, n.lineno)
+                # self.x.y = v is also an item write of self.x, recorded when the walk gets there
+                add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, True, op, n.lineno, n.value)
             continue
         if isinstance(parent, ast.Call) and parent.func is n:
             continue  # self.m(), obj.m(): a call
         if not own:
             if not isinstance(n.value, ast.Constant):
-                add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, False, None, n.lineno)
+                add(ast.unparse(n.value)[:MAX_CALLEE], n.attr, False, None, n.lineno, n.value)
             continue
         if isinstance(parent, ast.Subscript) and parent.value is n:
             if isinstance(parent.ctx, (ast.Store, ast.Del)):
@@ -262,7 +259,10 @@ def _extract(
             return "import", ".".join([imports[head], *rest])
         return None
 
-    def calls(body, src: str, cls: str | None) -> None:
+    origins = Origins(resolve)
+    module_scope = scope_of(tree.body)
+
+    def calls(body, src: str, cls: str | None, scope: Scope) -> None:
         for c in _calls(body):
             parts = _dotted(c.func)
             rec = {
@@ -272,22 +272,28 @@ def _extract(
                 "col": c.col_offset,
                 "callee": ast.unparse(c.func)[:MAX_CALLEE],
             }
+
+            def recv(c=c) -> dict:
+                got = origins.of(c.func.value, scope) if isinstance(c.func, ast.Attribute) else None
+                return {"recv": got} if got else {}
+
             if parts is None:  # f()(), x[0](), "".join(): by name only
                 name = c.func.attr if isinstance(c.func, ast.Attribute) else ""
                 if not name:
                     continue
-                w.write(rec | {"tier": "name", "name": name})
+                w.write(rec | {"tier": "name", "name": name} | recv())
                 continue
             if cls and len(parts) == 2 and parts[0] in ("self", "cls"):
                 w.write(rec | {"tier": "self", "cls": cls, "name": parts[1]})
                 continue
             res = resolve(parts)
             if res:
-                w.write(rec | {"tier": res[0], "target": res[1], "name": parts[-1]})
+                extra = recv() if res[0] == "import" else {}
+                w.write(rec | {"tier": res[0], "target": res[1], "name": parts[-1]} | extra)
             elif len(parts) == 1 and parts[0] in BUILTINS:
                 continue
             else:
-                w.write(rec | {"tier": "name", "name": parts[-1]})
+                w.write(rec | {"tier": "name", "name": parts[-1]} | recv())
 
     w.write(
         {
@@ -299,7 +305,14 @@ def _extract(
         }
     )
 
-    def visit(node, parent_id: str, in_class: bool) -> None:
+    def visit(
+        node, parent_id: str, in_class: bool, scope: Scope, attrs: SelfAttrs | None = None
+    ) -> None:
+        scopes = {}  # all methods first: self.x may be assigned in a later one
+        if in_class:
+            for n in ast.iter_child_nodes(node):
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    scopes[n] = scope_of(n.body, scope, n, f"{parent_id}.{n.name}", attrs)
         for n in ast.iter_child_nodes(node):
             if isinstance(n, ast.ClassDef):
                 cid = f"{parent_id}.{n.name}"
@@ -318,10 +331,10 @@ def _extract(
                         ],
                     }
                 )
-                calls(n.body, cid, None)  # class-body statements run once, at class creation
+                calls(n.body, cid, None, scope)  # class-body statements run once, at class creation
                 for r in _class_defines(n, cid):
                     w.write(r)
-                visit(n, cid, True)
+                visit(n, cid, True, scope, SelfAttrs())
             elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fid = f"{parent_id}.{n.name}"
                 cc = 1 + sum(
@@ -356,13 +369,21 @@ def _extract(
                         "decorators": [ast.unparse(d) for d in n.decorator_list],
                     }
                 )
-                calls(n.body, fid, parent_id if in_class else None)
-                for r in _attrs(n.body, fid, parent_id if in_class else None):
+                own = scopes.get(n) or scope_of(n.body, scope, n, fid)
+                if ret := origins.returned(n.body, own):
+                    w.write({"t": "pyret", "src": fid, "recv": ret})
+                calls(n.body, fid, parent_id if in_class else None, own)
+                for r in _attrs(
+                    n.body,
+                    fid,
+                    parent_id if in_class else None,
+                    lambda x, own=own: origins.of(x, own),
+                ):
                     w.write(r)
                 if fw is not None:
                     for r in flow.records(fid, n):
                         fw.write(r)
-                visit(n, fid, False)
+                visit(n, fid, False, own)
             elif isinstance(n, ast.Import):
                 for a in n.names:
                     w.write(
@@ -381,12 +402,14 @@ def _extract(
                     }
                 )
             else:
-                visit(n, parent_id, in_class)
+                visit(n, parent_id, in_class, scope, attrs)
 
-    calls(tree.body, mod, None)
-    for r in _attrs(tree.body, mod, None):  # module-level writes to other objects' attributes
+    calls(tree.body, mod, None, module_scope)
+    for r in _attrs(
+        tree.body, mod, None, lambda x: origins.of(x, module_scope)
+    ):  # module-level writes to other objects' attributes
         w.write(r)
-    visit(tree, mod, False)
+    visit(tree, mod, False, module_scope)
 
 
 def _rev(root: Path) -> str:

@@ -8,6 +8,7 @@ read with ``git show <rev>:<path>`` at the run's revision, so the checkout may h
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
@@ -18,16 +19,21 @@ from codegraph_schema.projects import load_project
 from neo4j import Driver
 
 from . import cppbind, csg, freecad, rules
+from .types import TypeModel
 
 RUNS_ROOT = Path("~/.cache/codegraph/runs").expanduser()
 # callargs every lift reads: PyCXX, OpenSCAD's toString, Boost.Python and pybind11 modules
 CALLARG_KEYS = (
     "ExtensionModule",
     "_method#",
+    "@F@addType#",
     "@F@toString#",
     "@F@init_module_",
     "@F@pybind11_init_",
 )
+_CLASS_KIND = re.compile(r'"kind":"(?:CLASS_DECL|STRUCT_DECL|CLASS_TEMPLATE)"')
+# a C++ class's getPyObject constructs its binding object: `new PartFeaturePy(this)`
+_PY_OBJECT = re.compile(r'"src":"([^"]+)@F@getPyObject#[^"]*","dst":"([^"]+@S@(\w+Py))@F@\3#')
 # What write() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
 WRITES_LABELS = {"Boundary", "Endpoint"}
 WRITES_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
@@ -49,6 +55,10 @@ class RunFacts:
     proxy_syms: dict[str, dict] = field(default_factory=dict)  # FeaturePythonImp methods, by usr
     pyattrs: list[dict] = field(default_factory=list)  # of objects other than self / cls
     py_bases: dict[str, list[str]] = field(default_factory=dict)  # class -> base class ids
+    py_returns: dict[str, list[str]] = field(default_factory=dict)  # function -> origins
+    classes: dict[str, str] = field(default_factory=dict)  # C++ class usr -> qualified name
+    inherits: dict[str, list[str]] = field(default_factory=dict)  # C++ class -> bases
+    py_of: dict[str, str] = field(default_factory=dict)  # C++ class -> its binding class
 
 
 def boundary_records() -> list[dict]:
@@ -90,9 +100,18 @@ def read_run(run: Path) -> RunFacts:
                         r = json.loads(line)
                         if "Property" in (r.get("type") or ""):
                             syms[r["usr"]] = r
+                    elif _CLASS_KIND.search(line):
+                        r = json.loads(line)
+                        f.classes[r["usr"]] = r["qname"]
                     elif "FeaturePythonImp@F@" in line and '"def":true' in line:
                         r = json.loads(line)
                         f.proxy_syms[r["usr"]] = r
+                elif '"k":"inherits"' in line:
+                    r = json.loads(line)
+                    if r["dst"] not in f.inherits.setdefault(r["src"], []):
+                        f.inherits[r["src"]].append(r["dst"])
+                elif '"k":"calls"' in line and (m := _PY_OBJECT.search(line)):
+                    f.py_of.setdefault(m.group(1), m.group(2))
                 elif '"t":"callarg"' in line and (
                     any(k in line for k in CALLARG_KEYS)
                     or any(f in line for f in keep)
@@ -123,6 +142,8 @@ def read_run(run: Path) -> RunFacts:
                         f.py_methods.setdefault(r["name"], []).append(r["id"])
                     elif t == "pyclass":
                         f.py_bases[r["id"]] = r.get("base_ids") or []
+                elif t == "pyret":
+                    f.py_returns[r["src"]] = r["recv"]
                 elif t == "pyattr":
                     if r["base"] not in ("self", "cls", "class"):
                         f.pyattrs.append(r)
@@ -155,7 +176,8 @@ def texts_at(project: str, rev: str, root: Path | None = None) -> dict[str, str]
 def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict) -> None:
     bid = b["id"]
     pyi = {p: t for p, t in texts.items() if p.endswith(".pyi")}
-    rules.cpython_tables(lift, f.inits, bid)
+    inits = rules.public_type_names(lift, f.inits, f.callargs)
+    rules.cpython_tables(lift, inits, bid)
     module_stubs = [p for p in pyi if p.endswith(".module.pyi")]
     rules.freecad_module_stubs(lift, f.inits, module_stubs, bid)
     rules.pycxx_modules(lift, f.callargs, bid)
@@ -163,9 +185,7 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
     generated = {i["file"] for i in f.inits if i["file"].startswith("build/")}
     class_stubs = {p: t for p, t in pyi.items() if not p.endswith(".module.pyi")}
     rules.stub_declarations(lift, class_stubs, generated)
-    rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods)
     freecad.property_endpoints(lift, f.fields, bid)
-    freecad.attribute_uses(lift, f.pyattrs, f.py_labels, f.py_files)
     proxies = b.get(f.project, {}).get("proxies") or {}
     callers = {
         f"{prefix}.{s['name']}": s
@@ -173,7 +193,7 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
         for s in f.proxy_syms.values()
         if s["qname"].replace("::", ".").startswith(f"{prefix}Imp.")
     }
-    freecad.proxy_callbacks(
+    kinds = freecad.proxy_callbacks(
         lift,
         {prefix: texts[path] for prefix, path in proxies.items() if path in texts},
         callers,
@@ -181,6 +201,19 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
         f.py_methods,
         bid,
     )
+    types = TypeModel(
+        lift,
+        pyi,
+        inits,
+        f.classes,
+        f.inherits,
+        f.py_of,
+        f.fields,
+        freecad.proxy_params(kinds, f.pyattrs, f.py_methods),
+        f.py_returns,
+    )
+    rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods, types)
+    freecad.attribute_uses(lift, f.pyattrs, f.py_labels, f.py_files, types)
     freecad.code_strings(lift, f.callargs)
 
 

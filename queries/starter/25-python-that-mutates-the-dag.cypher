@@ -15,6 +15,7 @@ WITH project, e, collect(DISTINCT p.qname) AS reaches
 OPTIONAL MATCH (u:PyFunc {project: project})-[x:USES]->(e)
 RETURN e.key AS endpoint, reaches, count(DISTINCT u) AS python_users,
        sum(CASE WHEN x.trust = 'exact' THEN 1 ELSE 0 END) AS exact_uses,
+       sum(CASE WHEN x.trust = 'typed' THEN 1 ELSE 0 END) AS typed_uses,
        sum(CASE WHEN x.trust = 'pattern' AND x.py_candidates = 0 THEN 1 ELSE 0 END) AS precise_pattern_uses
 ORDER BY python_users DESC
 LIMIT 100

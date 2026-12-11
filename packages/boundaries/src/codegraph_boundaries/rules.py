@@ -22,6 +22,8 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 DERIVED_BY = "cg-lift-boundaries"
+# exact: the key is written in the code; typed: the receiver's type is inferred; pattern: by name
+TRUST_RANK = {"exact": 0, "typed": 1, "pattern": 2}
 MAX_NAME_CANDIDATES = 3  # a by-name call links to at most this many same-named endpoints
 PYCXX_ADD = ("@F@add_varargs_method", "@F@add_keyword_method", "@F@add_noargs_method")
 
@@ -128,6 +130,34 @@ def _add_table(lift: Lift, owner: str, init: dict, boundary: str, mechanism: str
                 trust="exact",
                 role=role,
             )
+
+
+def public_type_names(lift: Lift, inits: list[dict], callargs: list[dict]) -> list[dict]:
+    """``inits`` with each type's ``tp_name`` as Python code knows it.
+
+    FreeCAD's generator falls back to the twin's name, so Part's Edge, Solid, Vertex and others
+    all say ``Part.TopoShape``; the name they are reached by is the one given to
+    ``addType(&TopoShapeEdgePy::Type, module, "Edge")``: ``Part.Edge``."""
+    public: dict[str, list[str]] = defaultdict(list)
+    for c in callargs:
+        if "@F@addType#" in c["callee"]:
+            var, s = _first(c["args"], "var"), _first(c["args"], "s")
+            if var and s:
+                public[var["var"]].append(s["s"])
+    out = []
+    for i in inits:
+        names = public.get(i["var"]) if i["type"].endswith("PyTypeObject") else None
+        tp = (
+            next((v for v in i["rows"][0] if v and v.get("at") == "tp_name"), None)
+            if names
+            else None
+        )
+        if tp and "." in tp["s"] and tp["s"].rsplit(".", 1)[-1] not in names:
+            renamed = tp | {"s": f"{tp['s'].rsplit('.', 1)[0]}.{names[0]}"}
+            i = i | {"rows": [[renamed if v is tp else v for v in i["rows"][0]], *i["rows"][1:]]}
+            lift.notes["types_renamed"] += 1
+        out.append(i)
+    return out
 
 
 def cpython_tables(lift: Lift, inits: list[dict], boundary: str) -> None:
@@ -361,13 +391,16 @@ def python_uses(
     labels: dict[str, str],
     files: dict[str, str],
     py_methods: dict[str, list[str]] | None = None,
+    types=None,
 ) -> None:
     """Calls that did not resolve inside the project, joined to the endpoints:
     an import target equal to an endpoint key is ``exact``; a call by attribute name links to
     every method endpoint of that name when there are at most MAX_NAME_CANDIDATES (``pattern``,
     with ``candidates``). ``py_candidates`` counts the project's own Python methods of that
     name (``py_methods``), which the receiver may be instead: filter on it for precision.
-    Names in BUILTIN_METHODS are never linked by name."""
+    Names in BUILTIN_METHODS are never linked by name. With ``types`` (types.TypeModel), a call
+    whose receiver is known links to that type's member only (``typed``), to members of types
+    derived from it (``pattern``, fewer candidates), or to nothing."""
     py_methods = py_methods or {}
     py_also: dict[str, int] = {}
     keys = {ep.key: uid for uid, ep in lift.endpoints.items() if ep.scheme == "py"}
@@ -381,6 +414,8 @@ def python_uses(
         a = agg.setdefault(
             (src, uid), {"n": 0, "sites": [], "trust": trust, "candidates": candidates}
         )
+        if TRUST_RANK[trust] < TRUST_RANK[a["trust"]]:
+            a["trust"], a["candidates"] = trust, candidates
         a["n"] += 1
         if len(a["sites"]) < 20:
             a["sites"].append(site)
@@ -393,7 +428,24 @@ def python_uses(
         if c["tier"] == "import" and c.get("target") in keys:
             add(src, keys[c["target"]], site, "exact", 1)
             lift.notes["uses_exact_calls"] += 1
-        elif c["tier"] == "name":
+            continue
+        known = types.member(c.get("recv"), c["name"]) if types else None
+        if known:
+            kind, uids = known
+            lift.notes[f"uses_{kind}_calls"] += 1
+            if kind == "typed":
+                for uid in uids:
+                    add(src, uid, site, "typed", 1)
+                continue
+            if kind == "none":
+                continue
+            uids = [u for u in uids if lift.endpoints[u].scheme == "py"]
+            if c["name"] not in BUILTIN_METHODS and 0 < len(uids) <= MAX_NAME_CANDIDATES:
+                for uid in uids:
+                    add(src, uid, site, "pattern", len(uids))
+                py_also[c["name"]] = len(py_methods.get(c["name"], []))
+            continue
+        if c["tier"] == "name":
             hits = by_name.get(c["name"], [])
             if hits and c["name"] in BUILTIN_METHODS:
                 lift.notes["uses_name_builtin"] += 1

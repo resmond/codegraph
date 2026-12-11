@@ -17,7 +17,7 @@ import ast
 import re
 from collections import defaultdict
 
-from .rules import BUILTIN_METHODS, MAX_NAME_CANDIDATES, Lift
+from .rules import BUILTIN_METHODS, MAX_NAME_CANDIDATES, TRUST_RANK, Lift
 
 # ---- properties -------------------------------------------------------------------------------
 
@@ -60,8 +60,8 @@ class _Uses:
         )
         a["n"] += len(sites)
         a["evidence"] = (a["evidence"] + sites)[:20]
-        if trust == "exact":
-            a["trust"], a["c"] = "exact", 1
+        if TRUST_RANK[trust] < TRUST_RANK[a["trust"]]:
+            a["trust"], a["c"] = trust, candidates
 
     def write(self, lift: Lift) -> None:
         for (label, src, uid, role), a in self.agg.items():
@@ -92,25 +92,41 @@ def _attribute_index(lift: Lift) -> dict[str, list[str]]:
 
 
 def attribute_uses(
-    lift: Lift, pyattrs: list[dict], labels: dict[str, str], files: dict[str, str]
+    lift: Lift,
+    pyattrs: list[dict],
+    labels: dict[str, str],
+    files: dict[str, str],
+    types=None,
 ) -> None:
-    """``obj.Length = 5`` / ``x = obj.Shape``: by name (``pattern``), with at most
-    MAX_NAME_CANDIDATES endpoints of that name. ``pyattrs`` excludes ``self`` / ``cls`` bases."""
+    """``obj.Length = 5`` / ``x = obj.Shape``. With a known receiver (``types``, a
+    types.TypeModel) the link goes to that type's member (``typed``) or to members of derived
+    types (``pattern``); otherwise by name, with at most MAX_NAME_CANDIDATES endpoints.
+    ``pyattrs`` excludes ``self`` / ``cls`` bases."""
     index, uses = _attribute_index(lift), _Uses()
     for r in pyattrs:
         if r["src"] not in labels:
             continue
-        hits = index.get(r["name"], [])
+        kind = "writes" if r["write"] else "reads"
+        sites = [f"{files.get(r['src'], '?')}:{n}" for n in r["lines"]]
+        known = types.member(r.get("recv"), r["name"]) if types else None
+        if known:
+            how, hits = known
+            lift.notes[f"attribute_{kind}_{how}"] += 1
+            if how == "typed":
+                for uid in hits:
+                    uses.add(labels[r["src"]], r["src"], uid, kind, sites, "typed")
+                continue
+        else:
+            hits = index.get(r["name"], [])
         if not hits or r["name"] in BUILTIN_METHODS:
             continue
-        kind = "writes" if r["write"] else "reads"
         if len(hits) > MAX_NAME_CANDIDATES:
             lift.notes[f"attribute_{kind}_too_many_candidates"] += 1
             continue
-        sites = [f"{files.get(r['src'], '?')}:{n}" for n in r["lines"]]
         for uid in hits:
             uses.add(labels[r["src"]], r["src"], uid, kind, sites, "pattern", len(hits))
-        lift.notes[f"attribute_{kind}"] += 1
+        if not known:
+            lift.notes[f"attribute_{kind}_by_name"] += 1
     uses.write(lift)
 
 
@@ -150,8 +166,10 @@ def proxy_callbacks(
     proxies: set[str],
     py_methods: dict[str, list[str]],
     boundary: str,
-) -> None:
-    """``headers``: endpoint prefix (``App.FeaturePython``) -> header text with its
+) -> dict[str, list[str]]:
+    """Returns each proxy class with the prefixes it was linked to.
+
+    ``headers``: endpoint prefix (``App.FeaturePython``) -> header text with its
     ``FC_PY_ELEMENT`` list. ``callers``: ``<prefix>.<name>`` -> ``sym`` record of the C++ method
     that makes the call. A proxy class is taken as a view provider when its name says so or it
     has methods only the view list names, and otherwise as a feature."""
@@ -181,6 +199,7 @@ def proxy_callbacks(
                 trust="exact",
                 n=1,
             )
+    kinds: dict[str, list[str]] = {}
     for cls, found in sorted(methods.items()):
         only = {
             p: sum(n in e and all(n not in o for q, o in names.items() if q != p) for n in found)
@@ -192,6 +211,7 @@ def proxy_callbacks(
         else:
             best = max(only.values())
             chosen = [p for p, n in only.items() if n == best]  # a tie: both are possible
+        kinds[cls] = chosen
         for prefix in chosen:
             for name, fid in sorted(found.items()):
                 if name in names[prefix]:
@@ -207,6 +227,45 @@ def proxy_callbacks(
                     )
                     lift.notes["proxy_methods"] += 1
     lift.notes["proxy_classes"] = len(methods)
+    return kinds
+
+
+# which callbacks C++ gives the object, or the view provider, as the first argument
+_OBJECT_ARG = frozenset(
+    "execute mustExecute onBeforeChange onBeforeChangeLabel onChanged onDocumentRestored"
+    " unsetupObject getViewProviderName getSubObject getSubObjects getLinkedObject"
+    " allowDuplicateLabel canLoadPartial".split()
+)
+_VIEW_ARG = frozenset(
+    "attach onChanged setEdit unsetEdit doubleClicked setupContextMenu getDisplayModes"
+    " onDelete".split()
+)
+_PARAM = re.compile(r"^_param_\('([^']+)', '[^']+', (\d+)\)$")
+
+
+def proxy_params(
+    kinds: dict[str, list[str]], pyattrs: list[dict], py_methods: dict[str, list[str]]
+) -> dict[tuple[str, int], str]:
+    """(function id, position) -> the C++ class of the object passed there: the first argument
+    of the callbacks, and the parameter whose ``Proxy`` the function sets. Only for classes that
+    are one kind of proxy."""
+    of = {"App": "App::DocumentObject", "Gui": "Gui::ViewProviderDocumentObject"}
+    side = {c: ps[0].split(".")[0] for c, ps in kinds.items() if len(ps) == 1}
+    out: dict[tuple[str, int], str] = {}
+    for name in _OBJECT_ARG | _VIEW_ARG | {"updateData"}:
+        for fid in py_methods.get(name, []):
+            s = side.get(fid.rsplit(".", 1)[0])
+            if name == "updateData" and s == "Gui":
+                out[(fid, 1)] = of["App"]
+            elif (s == "App" and name in _OBJECT_ARG) or (s == "Gui" and name in _VIEW_ARG):
+                out[(fid, 1)] = of[s]
+    for r in pyattrs:
+        s = side.get(r.get("cls") or "")
+        if r["write"] and r["name"] == "Proxy" and s:
+            for o in r.get("recv") or []:
+                if m := _PARAM.match(o):
+                    out[(m.group(1), int(m.group(2)))] = of[s]
+    return out
 
 
 # ---- Python source in C++ strings ---------------------------------------------------------------

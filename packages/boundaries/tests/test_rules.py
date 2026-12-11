@@ -175,3 +175,19 @@ def test_by_name_calls_with_too_many_candidates_are_not_linked():
     )
     assert not [lk for lk in lift.links if lk.rel == "USES"]
     assert lift.notes["uses_name_too_many_candidates"] == 1
+
+
+def test_a_type_is_named_as_add_type_names_it():
+    def typ(var, tp):
+        row = [None, {"s": tp, "at": "tp_name"}]
+        return {"var": f"{var}@Type", "type": "PyTypeObject", "file": "a", "line": 1, "rows": [row]}
+
+    def add(var, name):
+        args = [{"var": f"{var}@Type", "name": "T"}, None, {"s": name}]
+        return {"src": "init", "callee": "c:@N@Base@F@addType#*", "site": "a:1:1", "args": args}
+
+    inits = [typ("E", "Part.TopoShape"), typ("S", "Part.Shape"), typ("X", "Part.Other")]
+    lift = rules.Lift()
+    got = rules.public_type_names(lift, inits, [add("E", "Edge"), add("S", "Shape")])
+    assert [i["rows"][0][1]["s"] for i in got] == ["Part.Edge", "Part.Shape", "Part.Other"]
+    assert inits[0]["rows"][0][1]["s"] == "Part.TopoShape"  # the facts are not changed

@@ -71,7 +71,7 @@ SECTIONS: list[tuple[str, str, str]] = [
     ),
     (
         "Boundaries: how each side uses them",
-        "`exact` = the key is known; `pattern` = by name, at most 3 endpoints share it.",
+        "`exact`: the key is written out; `typed`: the type is inferred; `pattern`: by name.",
         "MATCH (u {project: $p})-[x:USES]->(e:Endpoint) "
         "RETURN CASE WHEN u:Symbol THEN 'C++' ELSE 'Python' END AS from_side, "
         "x.mechanism AS mechanism, e.scheme AS scheme, x.role AS role, x.trust AS trust, "
@@ -79,9 +79,10 @@ SECTIONS: list[tuple[str, str, str]] = [
     ),
     (
         "Python parts and the C++ parts they call (precise links only)",
-        "Exact uses, and uses by a name that one endpoint and no Python method has.",
+        "Exact and typed uses, and uses by a name that one endpoint and no Python method has.",
         "MATCH (u:PyFunc {project: $p})-[x:USES]->(e:Endpoint {scheme: 'py'}) "
-        "WHERE x.trust = 'exact' OR (x.candidates = 1 AND coalesce(x.py_candidates, 0) = 0) "
+        "WHERE x.trust IN ['exact', 'typed'] "
+        "OR (x.candidates = 1 AND coalesce(x.py_candidates, 0) = 0) "
         "MATCH (c:Function {project: $p})-[im:IMPLEMENTS]->(e) "
         "WHERE NOT coalesce(im.wrapper, false) "
         "WITH " + PART.format(f="u.file") + " AS python, " + PART.format(f="c.file") + " AS cpp, "
@@ -124,7 +125,7 @@ SECTIONS: list[tuple[str, str, str]] = [
         "WHERE NOT coalesce(im.wrapper, false) WITH DISTINCT e "
         "OPTIONAL MATCH (u:PyFunc {project: $p})-[x:USES]->(e) "
         "RETURN e.key AS endpoint, count(DISTINCT u) AS python_functions, "
-        "count(DISTINCT CASE WHEN x.trust = 'exact' THEN u END) AS exact "
+        "count(DISTINCT CASE WHEN x.trust IN ['exact', 'typed'] THEN u END) AS sure "
         "ORDER BY python_functions DESC LIMIT 30",
     ),
 ]
