@@ -64,3 +64,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: partial: `CO_CHANGED` and churn are per file and carry no dates
 - Missing or misleading fact: commits as nodes, with dates and the line ranges they touched
 - Would be fixed by: the planned `Commit` node, linked to the functions whose line ranges a commit touched
+
+## 2026-12-11 Which `.comp` file does a LinuxCNC component's code come from? (LinuxCNC profile)
+- Asked: while adding LinuxCNC (cadcam-kg brief `2026-12-10-codegraph-linuxcnc-profile`, step 4)
+- Graph answer: partial. Symbols of HAL components sit in `src/objects/hal/components/<name>.c`, the C that `halcompile` writes; their source of truth is `src/hal/components/<name>.comp`, which git history (churn, authors) covers but the C facts do not point at
+- Missing or misleading fact: a link from generated C to its `.comp`; `halcompile` emits `#line` directives, so libclang locations may already name the `.comp` for code from its function section (*verify* on the first loaded run)
+- Would be fixed by: a `GENERATED_FROM` edge (file -> file) from a per-project rule (`src/objects/hal/components/X.c` -> `src/hal/components/X.comp`), or by keeping `#line` locations
