@@ -117,9 +117,20 @@ def _str(spelling: str) -> str:
 def _value(c: ci.Cursor) -> dict | None:
     """What an argument or initialiser element is, when it is a key a boundary can join on:
     {"s": text} a string literal, {"enum": qname} an enum constant, {"fn": usr, "name": qname}
-    a function, {"field": usr, "path": "a.b.c"} an offsetof field path. None otherwise."""
+    a function, {"var": usr, "name": qname} a variable (e.g. a method table named in a
+    PyTypeObject), {"field": usr, "path": "a.b.c"} an offsetof field path. None otherwise.
+    A designated initialiser element (``.tp_name = "Part.Shape"``) adds {"at": "tp_name"}."""
     for _ in range(8):
         kind = _kind(c)
+        kids = list(c.get_children())
+        if (
+            kind == K.UNEXPOSED_EXPR
+            and len(kids) == 2
+            and _kind(kids[0]) == K.MEMBER_REF
+            and _kind(kids[1]) != K.MEMBER_REF
+        ):  # .field = value
+            v = _value(kids[1])
+            return v | {"at": kids[0].spelling} if v else None
         if kind == K.STRING_LITERAL:
             return {"s": _str(c.spelling)}
         if kind in (K.DECL_REF_EXPR, K.MEMBER_REF_EXPR):
@@ -129,6 +140,8 @@ def _value(c: ci.Cursor) -> dict | None:
                 return {"enum": _qname(ref)}
             if rk in FUNCTION_KINDS and ref.get_usr():
                 return {"fn": ref.get_usr(), "name": _qname(ref)}
+            if rk == K.VAR_DECL and ref.get_usr():
+                return {"var": ref.get_usr(), "name": _qname(ref)}
             return None
         children = [ch for ch in c.get_children() if _kind(ch) not in _NOT_VALUE]
         fields = [ch for ch in c.get_children() if _kind(ch) == K.MEMBER_REF]
@@ -297,7 +310,7 @@ class TuExtractor:
             if kind in SYMBOL_KINDS and not (kind == K.VAR_DECL and ctx is not None):
                 usr = self._symbol(c, kind, cls)
                 if kind == K.VAR_DECL and usr:
-                    self._initialiser(c, usr)
+                    self._initialiser(c, usr, usr)
                 if kind in FUNCTION_KINDS and c.is_definition():
                     fctx = {
                         "usr": usr,
@@ -332,6 +345,10 @@ class TuExtractor:
                     )
                     self.counts["inherits"] += 1
             elif ctx is not None:
+                if kind == K.VAR_DECL and c.storage_class == ci.StorageClass.STATIC:
+                    # static PyModuleDef def = {...} inside a function; refs belong to it
+                    if c.get_usr():
+                        self._initialiser(c, c.get_usr(), ctx["usr"])
                 if kind == K.CALL_EXPR:
                     ref = c.referenced
                     first = next(iter(c.get_children()), None)
@@ -385,9 +402,10 @@ class TuExtractor:
             self.w.write({"t": "callarg", "src": src, "callee": callee, "site": site, "args": args})
             self.counts["callarg"] += 1
 
-    def _initialiser(self, c: ci.Cursor, usr: str) -> None:
-        """A namespace-scope variable initialised with a brace list: its rows (one row for a
-        single struct, one per element for an array of structs), and its function refs."""
+    def _initialiser(self, c: ci.Cursor, usr: str, ref_src: str) -> None:
+        """A variable initialised with a brace list (namespace or class scope, or a static
+        local): its rows (one row for a single struct, one per element for an array of
+        structs), and its function refs, written from ``ref_src``."""
         init = next((ch for ch in c.get_children() if _kind(ch) == K.INIT_LIST_EXPR), None)
         if init is None:
             return
@@ -401,7 +419,7 @@ class TuExtractor:
             for e, v in zip(row, vals, strict=True):
                 if v and "fn" in v:
                     refs[(v["fn"], v["name"])].append(self._site(e))
-        if not any(v and ("s" in v or "fn" in v) for r in out for v in r):
+        if not any(v and ("s" in v or "fn" in v or "var" in v) for r in out for v in r):
             return
         f = c.location.file
         self.w.write(
@@ -415,7 +433,7 @@ class TuExtractor:
             }
         )
         self.counts["init"] += 1
-        self._write_refs(usr, refs)
+        self._write_refs(ref_src, refs)
 
     def _write_refs(self, src: str, refs: dict) -> None:
         for (dst, dname), sites in refs.items():

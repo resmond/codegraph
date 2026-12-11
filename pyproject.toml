@@ -13,6 +13,7 @@ dependencies = [
     "codegraph-freecad-types",
     "codegraph-annotations",
     "codegraph-proposer",
+    "codegraph-boundaries",
 ]
 
 [tool.uv]
@@ -30,6 +31,7 @@ codegraph-store = { workspace = true }
 codegraph-freecad-types = { workspace = true }
 codegraph-annotations = { workspace = true }
 codegraph-proposer = { workspace = true }
+codegraph-boundaries = { workspace = true }
 
 [dependency-groups]
 dev = [

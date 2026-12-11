@@ -46,6 +46,8 @@ names in line with them.
 | `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
 | `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
 | `:Workbench` | `name`, `menu_text`, `module`, `gui_class_name` |
+| `:Boundary` | a place where code crosses languages or programs (`docs/boundaries.md`): `id` (e.g. `freecad-python-cpp`), `title`, `mechanisms`, `description`; rebuilt by `cg-lift-boundaries` after the loads |
+| `:Endpoint` | a key both sides name, e.g. `ep:py:Part.Shape.fuse`: `uid` (`ep:<scheme>:<key>`), `scheme` (`py`), `key`, `endpoint_kind` (`type`, `method`, `attribute`, `module`, `function`); **no `project`** (like the FreeCAD type nodes) |
 | `:Annotation:RefactorProposal` | reviewed proposals: `key` (the target's usr), `proposal`, `status`, `reviewer`, `rationale`, `anchor_file`, `anchor_line` |
 
 Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegraph's.
@@ -71,6 +73,11 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 | `[:BASED_ON]` | Python feature type -> its `*Python` base type | - |
 | `[:PROVIDES_TYPE]` | `:Workbench` -> `:DocumentObjectType` | - |
 | `[:GUI_CLASS]` | `:Workbench` -> its C++ `Gui::Workbench` subclass | - |
+| `[:HAS_ENDPOINT]` | `:Boundary` -> `:Endpoint` | - |
+| `[:DECLARES]` | `:File` (a generated table, a `.pyi` stub) or `:Symbol` (a PyCXX module constructor) -> `:Endpoint` it names | `mechanism`, `evidence` (`file:line`), `trust`, `derived_by` |
+| `[:IMPLEMENTS]` | `:Function` (or a `:Field`, for a `PyMemberDef`) -> `:Endpoint` it runs for | as `DECLARES`, plus `role` (`call`/`get`/`set`), `wrapper` (true on generated `staticCallback_*`: skip them to reach the hand-written `XxxPy::m`), `path` |
+| `[:USES]` | `:PyFunc` / `:PyClass` / `:PyModule` -> `:Endpoint` it calls | `role`, `n`, `evidence` (`file:line:col`, max 20), `trust`: `exact` (a resolved import) or `pattern` (by attribute name; `candidates` = how many endpoints share it, at most 3) |
+| `[:GENERATES]` | `.pyi` `:File` -> the generated `*Py.cpp` `:File` | `derived_by` |
 | `[:PROPOSAL_TARGETS]` | `:RefactorProposal` -> `:Symbol` | - |
 
 ## Patterns

@@ -16,6 +16,9 @@ SCHEMA = Path(__file__).resolve().parents[2] / "schema" / "linkml" / "code_analy
 # Written outside store: the annotation overlay (packages/annotations).
 OVERLAY_LABELS = {"Annotation", "RefactorProposal"}
 OVERLAY_RELS = {"PROPOSAL_TARGETS"}
+# Written by the boundary lift (packages/boundaries, io.WRITES_*; checked there too).
+LIFT_LABELS = {"Boundary", "Endpoint"}
+LIFT_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
 
 
 def active(schema: Path) -> tuple[set[str], set[str]]:
@@ -33,12 +36,18 @@ def active(schema: Path) -> tuple[set[str], set[str]]:
 
 
 def test_labels_match_the_loader():
-    written = set(FACT_LABELS) | set(KIND_LABEL.values()) | {"Run", "External"} | OVERLAY_LABELS
+    written = (
+        set(FACT_LABELS)
+        | set(KIND_LABEL.values())
+        | {"Run", "External"}
+        | OVERLAY_LABELS
+        | LIFT_LABELS
+    )
     labels, _ = active(SCHEMA)
     assert labels == written
 
 
 def test_relationship_types_match_the_loader():
-    written = {rtype for rtype, _a, _b in REL_SPECS.values()} | OVERLAY_RELS
+    written = {rtype for rtype, _a, _b in REL_SPECS.values()} | OVERLAY_RELS | LIFT_RELS
     _, rels = active(SCHEMA)
     assert rels == written

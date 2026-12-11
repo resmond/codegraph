@@ -21,6 +21,7 @@
 #                   earlier night; FORCE_REINDEX=1 overrides)
 #   4. load-<p>     cg-load (replaces that project's facts only); FreeCAD's adds
 #                   --lift-types --scan-types --annotations
+#   4b. boundaries  cg-lift-boundaries after the loads (when any project was loaded)
 #   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
 #                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
 #                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
@@ -195,6 +196,18 @@ for P in $PROJECTS; do
     fi
   fi
 done
+
+# 4b. boundary lift: rebuild :Boundary / :Endpoint and their links from every loaded run,
+# after the loads (docs/boundaries.md); only when some project was loaded tonight
+lifted=0; for k in "${!RC[@]}"; do [[ $k == load-* && ${RC[$k]} == 0 ]] && lifted=1; done
+if ! want load; then
+  skip boundaries "not selected (runs with load)"
+elif ((lifted)); then
+  lift_boundaries() { cd "$REPO" && uv run cg-lift-boundaries; }
+  step boundaries lift_boundaries
+else
+  skip boundaries "nothing loaded"
+fi
 
 # 5. post-run hooks (user's own, outside this repo): name order, each its own step
 shopt -s nullglob

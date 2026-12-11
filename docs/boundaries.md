@@ -7,9 +7,11 @@ entries of 2026-12-07 in [graph-gaps.md](graph-gaps.md), the Python half of the 
 pilot (`experiments/llm-pilot-dag/`), and Coin3D, which shows up only as nameless `External`
 stubs.
 
-**Status: not in the graph yet.** The graph model is proposed in §2 and is in the LinkML fact
-schema as `status: planned` (2026-12-11). Nothing writes it yet. What each extractor
-reads today: [extraction-tools.md](extraction-tools.md).
+**Status (2026-12-11): boundary A is lifted; B and C are not yet.** `cg-lift-boundaries`
+(`packages/boundaries`) writes `:Boundary`, `:Endpoint`, `DECLARES`, `IMPLEMENTS`, `USES` and
+`GENERATES` for FreeCAD's Python/C++ boundary (§3, "The lift"). The night run runs it after the
+loads. `:BuildTarget`, `BUILT_FROM`, `LINKS` and `MATCHES` are still `planned` in the schema.
+What each extractor reads today: [extraction-tools.md](extraction-tools.md).
 
 ## 1. The mechanisms
 
@@ -28,7 +30,7 @@ boundary promises.
 | 6 | Events and callbacks | a member-function pointer, a signal name | Qt signals and slots, boost signals between App and Gui, HAL functions |
 | 7 | Link-time polymorphism | the same C symbol, defined once per program | LinuxCNC's canonical machining interface (§5) |
 
-## 2. The graph model (proposed 2026-12-11; `status: planned` in `code_analysis.yaml`)
+## 2. The graph model (accepted 2026-12-11; in `code_analysis.yaml`)
 
 ### 2.1 What the standards already define
 
@@ -151,8 +153,39 @@ literal or a simple format string, `ast` can parse it, and its calls join to the
   Receiver types come from `Final[...]` annotations in the stubs, from property types the lift
   already has (`DECLARES_PROPERTY`), and from `addObject("Type", ...)` return values.
 
+**The lift (`cg-lift-boundaries`, 2026-12-11).** Rules in `packages/boundaries/.../rules.py`
+(no database, unit-tested); the boundary itself is data in `boundaries.toml`.
+1. *Endpoints from the generated tables.* `init` records of type `PyTypeObject` give the
+   Python type name (`.tp_name = "Part.Shape"`) and its tables (`.tp_methods`, `.tp_getset`);
+   each `PyMethodDef` row is a method endpoint, each `PyGetSetDef` row an attribute, each
+   `PyMemberDef` row an attribute `IMPLEMENTS`-ed by the struct field it points at. A
+   `<Last>ModulePy::Methods` table with a `<dotted>.module.pyi` stub gives module functions
+   (`FreeCAD.newDocument`). The table row `DECLARES` the endpoint (from its `:File`).
+2. *PyCXX.* `callarg` records: the string given to `Py::ExtensionModule<>`'s constructor names
+   the module, and each `add_*_method("name", &Module::fn)` makes `py:<module>.<name>`, declared
+   by the constructor and implemented by `fn`.
+3. *Behind the wrappers.* The generated `staticCallback_<m>` is `IMPLEMENTS {wrapper: true}`;
+   the hand-written `XxxPy::<m>` it calls gets its own `IMPLEMENTS`.
+4. *Stubs.* Each class stub `<Name>.pyi` next to a generated `<Name>Py.cpp` `GENERATES` it,
+   and its members `DECLARES` the endpoints with a line (`TopoShape.pyi:246`). The stub text is
+   read with `git show` at the run's revision. *Deviation from the plan above:* the stubs are
+   read with `ast`, not through FreeCAD's `typedModel.py`; the generated tables carry the
+   binding facts, and the stubs only add the line. Moving to `typedModel.py` stays open.
+5. *Python uses.* From the unresolved `pycall` records: an `import`-tier call whose target is
+   an endpoint key is `USES {trust: exact}`; a call by attribute name (`shape.fuse(...)`) links
+   to every endpoint of that name when there are at most 3 (`trust: pattern`, `candidates`).
+   Names with more endpoints are counted, not linked.
+
+On the 7-TU dev run of FreeCAD `bee2c38680` (App, Base, Part bindings only): 349 endpoints;
+`ep:py:Part.Shape.fuse` is declared by `TopoShapePy.cpp` and `TopoShape.pyi:246`, implemented
+by `staticCallback_fuse` (wrapper) and `TopoShapePy::fuse`, and used by 57 Python functions,
+`importCSG` among them. Most pattern links are real API (`recompute`, `addObject`,
+`translate`); `recompute` is ambiguous between `App.Document` and `App.DocumentObject`
+(`candidates: 2`). The full FreeCAD lift comes with the first schema-0.5 night run.
+
 **What reasoning adds.** It resolves receivers that are dynamic (`getattr`, objects passed in
-from elsewhere). It also writes the contract text for each binding class.
+from elsewhere), and narrows the `pattern` links to the right class. It also writes the
+contract text for each binding class.
 
 **Competency questions.**
 - Which Python callers reach `App::DocumentObject::touch`?
@@ -257,7 +290,8 @@ structures (units, which process writes them, how often).
 
 ## 6. Open items
 
-1. **The graph model for boundaries.** *Proposed 2026-12-11 (§2), `planned` in the schema; open
+1. **The graph model for boundaries.** *Accepted 2026-12-11 (§2); active in the schema for what
+   the lift writes, `planned` for `BuildTarget`, `BUILT_FROM`, `LINKS`, `MATCHES`; open
    questions in §2.5.* Turn the working shape of §2 into proper edge and
    property definitions in the LinkML fact schema, to be imported into Neo4j as key
    relationships for Cypher and for reasoning queries. First check what the standards

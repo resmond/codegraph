@@ -1,0 +1,13 @@
+# Boundary records (docs/boundaries.md sections 3-5). The lift creates one :Boundary per entry
+# that it finds endpoints for, and links the endpoints of each scheme listed here to it.
+
+[[boundary]]
+id = "freecad-python-cpp"
+title = "FreeCAD: Python and C++"
+projects = ["freecad"]
+mechanisms = ["binding-table", "code-string", "name-registry"]
+description = """FreeCAD's Python API is C++ behind binding tables: classes generated from
+.pyi stubs (PyTypeObject + Methods + GetterSetter in build/.../*Py.cpp, written by hand in
+*PyImp.cpp), module functions generated from *.module.pyi stubs (*ModulePy::Methods), and PyCXX
+extension modules (Py::ExtensionModule + add_*_method). Python code uses them by import or by
+attribute name."""
