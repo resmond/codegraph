@@ -18,7 +18,7 @@
 id: https://w3id.org/codegraph/code        # placeholder namespace, not registered
 name: codegraph_facts
 title: codegraph fact schema
-version: 0.5.0
+version: 0.6.0
 license: LGPL-2.1-or-later
 prefixes:
   linkml: https://w3id.org/linkml/
@@ -189,6 +189,30 @@ classes:
       decorators: {multivalued: true}
       test: {range: boolean, description: "In test code (the File.test rule). Schema 0.5."}
     annotations: {neo4j_label: PyFunc, neo4j_key: id, profile: dev, provenance: added, status: active}
+  BasicBlock:
+    description: >-
+      A basic block of a Python function's control flow (schema 0.6; brief
+      2026-12-11-code-paths-and-trace-points): a run of statements that always execute together.
+      Each function has an entry and an exit block without statements. The key is the structural
+      path of the block's first statement in the function (body.2, body.1.orelse.0), so edits
+      elsewhere in the file keep it. Loaded when the project's profile says [flow] load, or with
+      cg-load --flow. Same notion as CodeQL's BasicBlock; Joern's code property graph keeps the
+      control-flow graph per statement instead.
+    attributes:
+      uid: {identifier: true, description: "<project>:<function id>#<key>."}
+      project: {}
+      id: {description: "<function id>#<key>."}
+      fn: {description: The PyFunc id the block belongs to.}
+      key: {description: "entry, exit, or the structural path of the first statement."}
+      kind: {description: "entry | exit | code | loop (a loop header) | handler (an except clause)."}
+      line: {range: integer}
+      end: {range: integer, description: Last line of the block's statements and of the test or header it ends with.}
+      stmts: {range: integer}
+      idom: {description: "Immediate dominator: the last block every path from entry passes before this one."}
+      every_path: {range: boolean, description: "On every path from entry to a normal exit (return, or the end of the body)."}
+      every_exit: {range: boolean, description: "On every path from entry to any exit, raising ones included."}
+      reachable: {range: boolean, description: From the entry block.}
+    annotations: {neo4j_label: BasicBlock, neo4j_key: id, profile: dev, provenance: added, status: active}
   PyExternal:
     description: An import target that does not resolve to an analysed module.
     attributes:
@@ -294,6 +318,29 @@ slots:
     any_of: [{range: PyClass}, {range: PyFunc}]
     multivalued: true
     annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  flow_contains:
+    description: PyFunc -> its basic blocks (schema 0.6).
+    domain: PyFunc
+    range: BasicBlock
+    multivalued: true
+    annotations: {neo4j_rel: CONTAINS, profile: dev, provenance: added, status: active}
+  next_block:
+    description: >-
+      Control flow between two blocks of one function (schema 0.6). kind: fall, true, false
+      (if / while test), loop, done (for), back (loop body to header), break, continue, return,
+      raise, except (try body to a handler), case, nomatch (match).
+    domain: BasicBlock
+    range: BasicBlock
+    multivalued: true
+    annotations: {neo4j_rel: NEXT, neo4j_rel_props: "kind", profile: dev, provenance: added, status: active}
+  into:
+    description: >-
+      The block holding a call that resolves inside the project -> the callee's entry block (a
+      class: its __init__). With NEXT, the interprocedural flow for chop queries (schema 0.6).
+    domain: BasicBlock
+    range: BasicBlock
+    multivalued: true
+    annotations: {neo4j_rel: INTO, neo4j_rel_props: "lines: list of call lines", profile: dev, provenance: added, status: active}
   declared_in:
     domain: Symbol
     range: File

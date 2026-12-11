@@ -43,6 +43,7 @@ names in line with them.
 | `:File` | `path`, `module`, `lang`, `test`, `generated`, `external`, `tu` (is a translation unit), git: `commits`, `authors`, `top_authors`, `added`, `deleted`, `first`, `last` |
 | `:Module` | `name` - a workbench or area (FreeCAD: `Mod/PartDesign`, `App`, `Gui`, ...) |
 | `:PyModule`, `:PyClass`, `:PyFunc`, `:PyExternal` | Python: `id`, `file`, `line`; `bases` on `:PyClass` is a list property, not edges; `args`, `decorators`, `method`, `cc` on `:PyFunc`; `test` on `:PyClass` and `:PyFunc` (schema 0.5) |
+| `:BasicBlock` | Python control flow (schema 0.6, only for projects whose profile sets `[flow] load = true`, today graphkit-core): `id` = `<function id>#<key>`, `fn` (the `:PyFunc` id), `key` (a structural path such as `body.1.orelse.0`, stable when code further down changes; `entry` and `exit` are the function's two ends), `kind` (`entry`, `exit`, `code`, `loop`, `handler`, `with`), `line`/`end`, `stmts`, `idom` (the id of the block every path from entry passes through just before this one), `every_path` (true when every normal run of the function passes through it; raising exits do not count), `every_exit` (also counting raising exits), `reachable` |
 | `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
 | `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
 | `:Workbench` | `name`, `menu_text`, `module`, `gui_class_name` |
@@ -60,7 +61,9 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 | `[:REFERENCES]` | `:Function` or `:Variable` -> `:Function` it names **without calling** it: callbacks, `&Class::method` passed to a registration call, function-pointer tables (`PyMethodDef` -> the C function). Schema 0.5: runs before it have none | `n`, `sites` (as on `CALLS`) |
 | `[:INHERITS]` | derived `:Class` -> base (`:Class`, `:External` for Qt and other libraries, or a `:Type` alias) | `access` |
 | `[:USES_TYPE]` | `:Symbol` -> type `:Symbol` it uses | - |
-| `[:CONTAINS]` | `:Module` -> `:File`; `:Class` -> member (`:Function`, `:Field`, `:Variable`, nested `:Class`, `:Type`); `:Namespace` -> `:Class`/`:Function`; `:PyModule` -> `:PyClass`/`:PyFunc`, `:PyClass` -> `:PyFunc`, `:PyFunc` -> nested `:PyFunc` | - |
+| `[:CONTAINS]` | `:Module` -> `:File`; `:Class` -> member (`:Function`, `:Field`, `:Variable`, nested `:Class`, `:Type`); `:Namespace` -> `:Class`/`:Function`; `:PyModule` -> `:PyClass`/`:PyFunc`, `:PyClass` -> `:PyFunc`, `:PyFunc` -> nested `:PyFunc`; `:PyFunc` -> its `:BasicBlock`s (schema 0.6) | - |
+| `[:NEXT]` | `:BasicBlock` -> the block control can go to next, within one function | `kind`: `fall`, `true`/`false` (an `if` or `while` test), `loop`/`done` (a `for` header), `back`, `break`, `continue`, `return`, `raise`, `except` (into a handler), `case`/`nomatch` |
+| `[:INTO]` | `:BasicBlock` holding a call -> the `entry` block of the `:PyFunc` called (a class call goes to its `__init__`); only for calls that resolve, as on Python `CALLS` | `lines` (the call lines in the block) |
 | `[:DECLARED_IN]` | `:Symbol` -> `:File`; `:PyModule` -> `:File` | - |
 | `[:INCLUDES]` | `:File` -> included `:File` | - |
 | `[:CO_CHANGED]` | `:File` -> `:File` changed in the same commits | `n` (commits) |
@@ -106,6 +109,11 @@ MATCH (f:Function {project: 'freecad'})-[:CALLS]->(x:External {project: 'freecad
 WHERE x.usr STARTS WITH 'c:@S@QWidget@F@setVisible'
 RETURN count(DISTINCT f) AS callers
 
+// control flow (schema 0.6): blocks of one function in order, and where each can go
+MATCH (f:PyFunc {project: 'graphkit-core', id: $fn})-[:CONTAINS]->(b:BasicBlock)
+OPTIONAL MATCH (b)-[n:NEXT]->(c:BasicBlock)
+RETURN b.key, b.line, b.end, b.every_path, collect(n.kind + ' ' + c.key) AS next ORDER BY b.line
+
 // which revision is loaded
 MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 ```
@@ -127,3 +135,8 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
   local 99% resolved, import 30%, self 49%, and none of the 273k calls made by attribute name
   alone. No edge from a Python function is not proof that it calls nothing in C++ or through an
   object. Framework dispatch (PLY grammar rules, Qt signals, command registration) has no edges.
+- Python control flow (schema 0.6) is per statement: `and`/`or`, conditional expressions and
+  comprehensions do not branch; `assert`, and exceptions raised outside a `try`, are not edges;
+  a `with` block is assumed not to swallow exceptions; a `return` or `break` inside `try` goes
+  straight out, not through `finally`; `yield` is not a branch. `INTO` has the same reach as
+  Python `CALLS`.

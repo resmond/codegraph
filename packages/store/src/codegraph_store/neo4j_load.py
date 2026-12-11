@@ -21,7 +21,16 @@ from neo4j import Driver
 
 from .model import Graph
 
-FACT_LABELS = ("Symbol", "File", "Module", "PyModule", "PyClass", "PyFunc", "PyExternal")
+FACT_LABELS = (
+    "Symbol",
+    "File",
+    "Module",
+    "PyModule",
+    "PyClass",
+    "PyFunc",
+    "PyExternal",
+    "BasicBlock",
+)
 CONSTRAINTS = [(label, "uid") for label in FACT_LABELS] + [("Run", "id")]
 # schema <= 0.3 keyed on these; unique only within one project, so dropped (indexes instead)
 OLD_CONSTRAINTS = [
@@ -49,6 +58,7 @@ INDEXES = [
     ("File", "module"),
     ("PyFunc", "name"),
     ("PyClass", "name"),
+    ("BasicBlock", "fn"),
 ]
 
 # rel key in Graph.rels -> (Cypher type, source match, target match); r.a / r.b are uids
@@ -68,6 +78,10 @@ REL_SPECS = {
     "PY_CONTAINS": ("CONTAINS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
     "IMPORTS": ("IMPORTS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
     "PY_CALLS": ("CALLS", "(a:{la} {{uid: r.a}})", "(b:{lb} {{uid: r.b}})"),
+    # control flow (schema 0.6)
+    "FLOW_CONTAINS": ("CONTAINS", "(a:PyFunc {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
+    "NEXT": ("NEXT", "(a:BasicBlock {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
+    "INTO": ("INTO", "(a:BasicBlock {uid: r.a})", "(b:BasicBlock {uid: r.b})"),
 }
 REL_PROPS = {
     "CALLS": ["n", "sites"],
@@ -76,6 +90,8 @@ REL_PROPS = {
     "CO_CHANGED": ["n"],
     "IMPORTS": ["how", "names"],
     "PY_CALLS": ["n", "sites", "tier"],
+    "NEXT": ["kind"],
+    "INTO": ["lines"],
 }
 
 Log = Callable[[str], None]
@@ -168,6 +184,12 @@ def load(driver: Driver, g: Graph, db: str = "neo4j", batch: int = 5000, log: Lo
     )
     for label, nodes in g.py.items():
         step(label, f"UNWIND $rows AS r CREATE (n:{label}) SET n = r", tag(nodes.values(), "id"))
+    if g.blocks:
+        step(
+            "BasicBlock",
+            "UNWIND $rows AS r CREATE (n:BasicBlock) SET n = r",
+            tag(g.blocks.values(), "id"),
+        )
 
     for key, (rtype, a, b) in REL_SPECS.items():
         rows = uids(g.rels.get(key, []))

@@ -1,0 +1,24 @@
+# graphkit-core: the logic, rules and stores behind qt-graphkit's hosts (pure Python, our own
+# code). First test bed for control flow (brief-2026-12-11-code-paths-and-trace-points): code we
+# know, so answers can be checked by eye. Not in the night run's PROJECTS yet.
+name = "graphkit-core"
+root = "~/src/graphkit-core"
+module_rule = "depth:3"            # src/graphkit_core/perspective/resolve.py -> src/graphkit_core/perspective
+
+[python]
+paths = ["src/graphkit_core/*.py"]
+strip_prefix = "src/"              # src/graphkit_core/perspective/resolve.py -> graphkit_core.perspective.resolve
+
+[git]
+paths = ["src"]
+suffixes = [".py"]
+
+[build]
+command = ""                       # pure Python: nothing to build
+
+[flow]
+load = true                        # load control-flow blocks (flow.jsonl) with the facts
+
+[sync]
+policy = "follow"
+branch = "main"

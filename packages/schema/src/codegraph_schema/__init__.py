@@ -25,6 +25,10 @@ Record types (schema 0.5):
   pycall    a Python call: src, callee text, line, col, tier (local | import | self | name),
             target (local / import) or cls (self), name (0.5)
   churn     per-file git statistics; cochange: file pair changed together
+  pyblock   a basic block of a Python function (flow.jsonl): id = <function id>#<key>, fn, key,
+            kind (entry | exit | code | loop | handler), line, end, stmts, idom, every_path,
+            every_exit, reachable (0.6)
+  pyflow    an edge between two blocks of one function: a, b, kind (0.6)
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ import json
 from pathlib import Path
 from typing import IO, Any
 
-SCHEMA_VERSION = "0.5"
+SCHEMA_VERSION = "0.6"
 
 __all__ = ["SCHEMA_VERSION", "JsonlWriter", "dumps", "module_of"]
 

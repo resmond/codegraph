@@ -24,6 +24,12 @@ within one project):
   (PyModule)-[:IMPORTS {names, how}]->(PyModule|PyExternal)
   (PyFunc|PyClass|PyModule)-[:CALLS {n, sites, tier}]->(PyFunc|PyClass|PyModule)   calls that
         resolve inside the project; tier = local | import | self (0.5)
+  (:BasicBlock {id, fn, key, kind, line, end, stmts, idom, every_path, every_exit, reachable})
+        a Python function's control flow (flow.jsonl; loaded with the profile's [flow] load or
+        cg-load --flow; 0.6): (PyFunc)-[:CONTAINS]->(BasicBlock),
+        (BasicBlock)-[:NEXT {kind}]->(BasicBlock), and (BasicBlock)-[:INTO {lines}]->(BasicBlock)
+        from the block holding a resolved call to the callee's entry block (a class: its
+        __init__)
 
 Dedup: a C++ symbol repeats once per worker that walked its header; one node per USR. Its
 location is the definition if there is one (else the first declaration, by path), and
@@ -79,6 +85,8 @@ class Graph:
         default_factory=lambda: {"PyModule": {}, "PyClass": {}, "PyFunc": {}, "PyExternal": {}}
     )
     notes: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    blocks: dict[str, dict] = field(default_factory=dict)  # BasicBlock id -> props (0.6)
+    call_sites: list[tuple[str, int, str]] = field(default_factory=list)  # (src, line, dst)
 
     def counts(self) -> dict[str, int]:
         c = {
@@ -88,6 +96,8 @@ class Graph:
             "Symbol:External": len(self.externals),
         }
         c |= {k: len(v) for k, v in self.py.items()}
+        if self.blocks:
+            c["BasicBlock"] = len(self.blocks)
         c |= {f"rel {k}": len(v) for k, v in sorted(self.rels.items())}
         return c
 
@@ -364,9 +374,53 @@ def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> Non
             (r["src"], dst), {"a": r["src"], "b": dst, "n": 0, "sites": [], "tier": tier}
         )
         e["n"] += 1
+        g.call_sites.append((r["src"], r["line"], dst))
         if len(e["sites"]) < MAX_SITES:
             e["sites"].append(f"{file}:{r['line']}:{r['col'] + 1}")
     g.rels["PY_CALLS"] = list(edges.values())
+
+
+def read_flow(g: Graph, path: Path) -> None:
+    """Control flow of Python functions (``pyblock`` / ``pyflow`` in flow.jsonl, schema 0.6).
+
+    After ``read_python``: blocks of functions the facts know, their edges, and ``INTO`` from
+    the block holding each resolved call to the callee's entry block."""
+    if not path.exists():
+        g.notes["flow_missing"] += 1
+        return
+    edges = []
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            r = json.loads(line)
+            if r["t"] == "pyblock" and r["fn"] in g.py["PyFunc"]:
+                g.blocks[r["id"]] = {k: v for k, v in r.items() if k != "t" and v is not None}
+            elif r["t"] == "pyflow":
+                edges.append(r)
+    g.rels["FLOW_CONTAINS"] = [{"a": b["fn"], "b": i} for i, b in g.blocks.items()]
+    g.rels["NEXT"] = [
+        {"a": e["a"], "b": e["b"], "kind": e["kind"]}
+        for e in edges
+        if e["a"] in g.blocks and e["b"] in g.blocks
+    ]
+    spans: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    for i, b in g.blocks.items():
+        if b["kind"] not in ("entry", "exit"):
+            spans[b["fn"]].append((b["line"], b["end"], i))
+    into: dict[tuple[str, str], dict] = {}
+    for src, line, dst in g.call_sites:
+        if dst in g.py["PyClass"]:
+            dst = f"{dst}.__init__"
+        target = f"{dst}#entry"
+        if target not in g.blocks:
+            continue
+        hits = [(e - s, i) for s, e, i in spans.get(src, ()) if s <= line <= e]
+        if not hits:
+            g.notes["flow_call_outside_blocks"] += 1
+            continue
+        a = min(hits)[1]
+        row = into.setdefault((a, target), {"a": a, "b": target, "lines": []})
+        row["lines"].append(line)
+    g.rels["INTO"] = list(into.values())
 
 
 def read_git(g: Graph, path: Path) -> None:
@@ -408,7 +462,8 @@ def run_project(run: Path) -> str:
     return found.pop() if found else DEFAULT_PROJECT
 
 
-def build_graph(run: Path, project: str | None = None) -> Graph:
+def build_graph(run: Path, project: str | None = None, flow: bool | None = None) -> Graph:
+    """``flow``: load control flow (flow.jsonl); None = as the profile's ``[flow] load`` says."""
     run = Path(run).expanduser()
     g = Graph(project=load_project(project or run_project(run)))
     runs_file = run / "runs.jsonl"
@@ -435,6 +490,8 @@ def build_graph(run: Path, project: str | None = None) -> Graph:
     }
     read_cpp(g, run)
     read_python(g, run / "python.jsonl")
+    if g.project.flow_load if flow is None else flow:
+        read_flow(g, run / "flow.jsonl")
     read_git(g, run / "git.jsonl")
     for f in g.files.values():
         if not f["external"]:

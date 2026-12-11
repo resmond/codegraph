@@ -46,6 +46,7 @@ class Project:
     git_suffixes: tuple[str, ...] = ()
     sync: dict = field(default_factory=dict)
     build_command: str = ""
+    flow_load: bool = False  # [flow] load: cg-load takes flow.jsonl (control flow, schema 0.6)
 
     # ---- paths --------------------------------------------------------------------------
     @property
@@ -138,6 +139,7 @@ def from_dict(d: dict, root: str | Path | None = None) -> Project:
         git_suffixes=_tuple(git.get("suffixes")),
         sync=dict(d.get("sync", {})),
         build_command=d.get("build", {}).get("command", ""),
+        flow_load=bool(d.get("flow", {}).get("load", False)),
     )
 
 
@@ -190,6 +192,7 @@ FIELDS = {
     "sync.ref": lambda p: p.sync.get("ref", ""),
     "cpp": lambda p: "yes" if p.cpp else "",
     "python": lambda p: "yes" if p.python_paths else "",
+    "flow": lambda p: "yes" if p.flow_load else "",
 }
 
 

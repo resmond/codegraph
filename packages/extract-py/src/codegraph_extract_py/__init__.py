@@ -14,6 +14,11 @@ record from the enclosing function (or class body, or module) with a resolution 
   bases (``pyclass.base_ids``);
 - ``name``: anything else (``obj.recompute()``), kept by name for the boundary lift.
 Calls to builtins (``len``, ``print``) that no import or definition shadows are not recorded.
+
+Control flow (schema 0.6, brief-2026-12-11-code-paths-and-trace-points): every function's basic
+blocks and the edges between them go to ``flow.jsonl`` (``pyblock`` / ``pyflow`` records, see
+``flow.py``); the loader takes them when the profile's ``[flow] load`` is true or with
+``cg-load --flow``.
 """
 
 from __future__ import annotations
@@ -27,6 +32,8 @@ from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, JsonlWriter
 from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project, names
+
+from . import flow
 
 
 def _files(p: Project) -> list[str]:
@@ -104,7 +111,13 @@ def _calls(body):
         stack.extend(ast.iter_child_nodes(n))
 
 
-def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "src/") -> None:
+def _extract(
+    w: JsonlWriter,
+    rel: str,
+    tree: ast.Module,
+    strip_prefix: str = "src/",
+    fw: JsonlWriter | None = None,
+) -> None:
     mod = _module_name(rel, strip_prefix)
     imports = _import_table(mod, tree)
     local = {
@@ -214,6 +227,9 @@ def _extract(w: JsonlWriter, rel: str, tree: ast.Module, strip_prefix: str = "sr
                     }
                 )
                 calls(n.body, fid, parent_id if in_class else None)
+                if fw is not None:
+                    for r in flow.records(fid, n):
+                        fw.write(r)
                 visit(n, fid, False)
             elif isinstance(n, ast.Import):
                 for a in n.names:
@@ -257,17 +273,17 @@ def main(argv: list[str] | None = None) -> int:
     proj, out = load_project(a.project, a.root), Path(a.out).expanduser()
     files = _files(proj)
     bad = 0
-    with JsonlWriter(out / "python.jsonl") as w:
-        w.write(
-            {
-                "t": "run",
-                "tool": "extract-py",
-                "schema": SCHEMA_VERSION,
-                "project": proj.name,
-                "rev": _rev(proj.root),
-                "files": len(files),
-            }
-        )
+    run = {
+        "t": "run",
+        "tool": "extract-py",
+        "schema": SCHEMA_VERSION,
+        "project": proj.name,
+        "rev": _rev(proj.root),
+        "files": len(files),
+    }
+    with JsonlWriter(out / "python.jsonl") as w, JsonlWriter(out / "flow.jsonl") as fw:
+        w.write(run)
+        fw.write(run)
         for rel in files:
             try:
                 tree = ast.parse((proj.root / rel).read_bytes(), filename=rel)
@@ -275,8 +291,9 @@ def main(argv: list[str] | None = None) -> int:
                 bad += 1
                 w.write({"t": "pyerror", "file": rel, "error": str(exc)[:200]})
                 continue
-            _extract(w, rel, tree, proj.python_strip_prefix)
+            _extract(w, rel, tree, proj.python_strip_prefix, fw)
     print(f"python: {len(files)} files, {bad} unparsable, {w.count} records -> {w.path}")
+    print(f"flow: {fw.count} records -> {fw.path}")
     return 0
 
 

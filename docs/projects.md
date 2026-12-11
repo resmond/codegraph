@@ -12,6 +12,7 @@ expect. The night run (`scripts/nightly.sh`) then syncs, builds, extracts and lo
 | FreeCAD | `~/src/FreeCAD` | C++ + Python | pixi `build-release` -> `build/release/compile_commands.json` | follow `main` (clean checkout only) |
 | OpenSCAD | `~/src/openscad` | C++17 | CMake + Ninja with clang-21 -> `build/release/compile_commands.json` | follow `master` |
 | NodeGraphQt | `~/src/NodeGraphQt` | Python | none (pure Python) | pin `v0.6.44` |
+| graphkit-core | `~/src/graphkit-core` | Python | none (pure Python) | follow `main` |
 | LinuxCNC | `~/src/linuxcnc` | C + C++ + Python | autotools in `src/` with clang-21 under `bear` -> `build/analytics/compile_commands.json` | follow `master` |
 
 All checkouts need full history: `cg-extract-git` reads churn, authors and co-change from it.
@@ -72,6 +73,15 @@ What gets parsed (counts at `master` edbc49b3e, 2026-11-30): `compile_commands.j
 Pure Python: nothing to build. The profile pins the tag `v0.6.44`, the release qt-graphkit runs,
 so the graph describes the code actually in use; `master` was `v0.6.44` + 4 commits
 (db8a1d1, 2026-03-12) when it was added. Move the pin when qt-graphkit moves.
+
+## graphkit-core
+
+The programme's own UI-free core behind qt-graphkit (schema 0.6): small (about 100 files), so it
+is the test bed for new layers before they reach the large projects. Its profile sets
+`[flow] load = true`, so its loads carry Python control flow (`:BasicBlock`, `NEXT`, `INTO`),
+and the starter queries for code-paths and trace-points run against it. It is not in the night
+run's `PROJECTS` yet: load it by hand (`cg-extract-py --project graphkit-core`, then `cg-load`),
+so the data the starter queries see only changes when someone reloads it.
 
 ## LinuxCNC
 

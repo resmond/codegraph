@@ -134,6 +134,19 @@ It parses every git-tracked file matching the profile's `[python]` paths. It rec
   (bee2c38680), of 366,524 calls: local 99% resolved, import 30%, self 49%, name (273,073) 0%.
   About 194k of the name calls are `addNode` / `addVolume` / `addFace` in FEM test meshes.
 - `pyerror`: files that do not parse
+- `pyblock` and `pyflow` (0.6), in their own file `flow.jsonl`: the control-flow graph of each
+  function (`flow.py`). A block is a run of statements with one way in; its key is a structural
+  path (`body.1.orelse.0`), so it stays put when code further down changes (ready for revision
+  time). Edges carry a kind (`true`, `false`, `loop`, `done`, `back`, `break`, `continue`,
+  `return`, `raise`, `except`, `case`, `nomatch`, `fall`). Each block also carries its immediate
+  dominator and two "on every path" flags from post-dominance: `every_path` ignores raising
+  exits, `every_exit` counts them. The loader takes the file only for a profile with
+  `[flow] load = true` (graphkit-core) or `cg-load --flow`, and adds `INTO` from the block
+  holding each resolved call to the callee's `entry` block.
+
+  Blind spots: `and`/`or`, conditional expressions and comprehensions do not branch; `assert`
+  and exceptions outside a `try` make no edge; a `with` is assumed not to swallow exceptions;
+  `return` or `break` inside a `try` skips its `finally`; `yield` is not a branch.
 
 What it does not record: attribute use, types, and inheritance as edges (`bases` is a list of
 strings). Calls that resolve outside the project are kept in `python.jsonl` but not loaded:

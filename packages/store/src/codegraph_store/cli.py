@@ -5,7 +5,8 @@ annotations and any data that does not carry codegraph's labels are kept).
     uv run cg-load --run ~/.cache/codegraph/runs/<run>             replace the project's facts
 
 The project comes from the run's records (runs before schema 0.4 are FreeCAD's); --project
-overrides it. --lift-types, --scan-types and --annotations are FreeCAD's.
+overrides it. --lift-types and --scan-types are FreeCAD's; --annotations (the overlay of all
+projects' annotation files) runs after any load. --flow / --no-flow: control flow (schema 0.6).
 
 Connection: --uri, else $NEO4J_URI, else ~/.config/codegraph/config.toml; credentials from
 $NEO4J_PASSWORD or an auth command (codegraph_store.settings; `uv run cg-config` shows what is
@@ -31,6 +32,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=5000)
     ap.add_argument("--dry-run", action="store_true", help="build the graph, print counts only")
     ap.add_argument("--project", default=None, help="override the run's project")
+    ap.add_argument(
+        "--flow",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="load control flow (flow.jsonl, schema 0.6); default: the profile's [flow] load",
+    )
     ap.add_argument(
         "--lift-types",
         action="store_true",
@@ -62,10 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     steps = [_post_load_step(n) for n in names]
 
     t = time.time()
-    g = build_graph(Path(a.run), a.project)
+    g = build_graph(Path(a.run), a.project, a.flow)
     project, rev = g.project.name, g.run["rev"]
-    if steps and project != "freecad":
-        ap.error(f"--lift-types/--scan-types/--annotations are FreeCAD's, not {project}'s")
+    if (a.lift_types or a.scan_types) and project != "freecad":
+        ap.error(f"--lift-types/--scan-types are FreeCAD's, not {project}'s")
     print(f"built graph from {g.run['id']} in {time.time() - t:.0f} s ({project} {rev})")
     counts = g.counts()
     for k, v in counts.items():
