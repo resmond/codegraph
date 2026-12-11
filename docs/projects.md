@@ -142,8 +142,9 @@ beside it in `src/hal/components/` (git history is read from the `.comp`). Pytho
 `[flow] load = true` loads a project's Python control flow (`flow.jsonl`, which every run
 writes); `[flow] cpp_paths = ["src/App/"]` makes `cg-extract-cpp` build C++ control flow for
 functions in files under those paths, which `cg-load` then loads (`--no-flow` skips both).
-Python flow is on for graphkit-core and NodeGraphQt; no profile sets `cpp_paths` yet
-(`cg-extract-cpp --flow-path src/App/` for a one-off; sizes in `extraction-tools.md` section 3).
+Python flow is on for graphkit-core and NodeGraphQt. FreeCAD sets `cpp_paths = ["src/App/"]`
+(decided 2026-12-11; sizes in `extraction-tools.md` section 3); `cg-extract-cpp --flow-path`
+for a one-off elsewhere.
 
 ## Adding a project
 

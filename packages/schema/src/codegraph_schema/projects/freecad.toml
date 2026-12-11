@@ -20,6 +20,10 @@ strip_prefix = "src/"              # src/Mod/Part/Init.py -> Mod.Part.Init
 paths = ["src"]
 suffixes = [".cpp", ".cxx", ".h", ".hpp", ".py", ".pyi", ".ui", ".xml"]
 
+[flow]
+cpp_paths = ["src/App/"]           # C++ control flow (schema 0.7): 34k blocks; Python flow stays off
+                                   # (decided 2026-12-11; cg-load --flow for a one-off)
+
 [build]
 command = "pixi run build-release"      # run in the checkout; writes compile_commands.json
 
