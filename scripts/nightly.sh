@@ -48,7 +48,9 @@ HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
 CACHE="$HOME/.cache/codegraph"
 QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
 WORK="${NIGHTLY_WORK:-$CACHE}"
-[[ $WORK == "$CACHE" ]] || export CODEGRAPH_RUNS="$WORK/runs:$CACHE/runs"
+if [[ $WORK != "$CACHE" ]]; then   # nothing outside $WORK may take a try for a real run
+  export CODEGRAPH_RUNS="$WORK/runs:$CACHE/runs" CODEGRAPH_HISTORY="$WORK/history"
+fi
 STATE="$WORK/nightly.state"        # FreeCAD: "<rev> <schema> [flow:...]" loaded by a night run
 state_file() { [[ $1 == freecad ]] && echo "$STATE" || echo "$WORK/nightly-$1.state"; }
 UNITS="$HOME/.config/systemd/user"

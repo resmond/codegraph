@@ -66,7 +66,8 @@ lifts, boundaries and structure - to see whether a change to codegraph holds up 
   can have two addresses, so its content decides. An empty one gets that node. Nothing in a try
   database is kept.
 - Its run folders and records are under `~/.cache/codegraph/try/`, so the main records never claim
-  a revision that only a try has loaded. Every extraction starts afresh (the C++ extractor
+  a revision that only a try has loaded; `cg-history` keeps its ledger there too, not in the
+  permanent one. Every extraction starts afresh (the C++ extractor
   otherwise continues an earlier one, made by other code). The newest two runs per project stay.
 - No post-run hooks, queue or baseline.
 - `--stage`: `sync` (move the project checkout first), `build` (default), `extract`, or `load`
