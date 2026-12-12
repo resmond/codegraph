@@ -37,7 +37,9 @@ def _try_check(a: argparse.Namespace) -> int:
     # what this machine uses without the environment: its main database
     main_uri = settings.configured_uri()
     rules.check_addresses(s.uri, main_uri)
-    with neo4j.GraphDatabase.driver(s.uri, auth=s.credentials()) as driver:
+    with neo4j.GraphDatabase.driver(
+        s.uri, auth=s.credentials(), notifications_min_severity="OFF"
+    ) as driver:
         r = driver.execute_query(
             "RETURN EXISTS { MATCH (t:TryDatabase) } AS marked, COUNT { (r:Run) } AS runs, "
             "COUNT { (x:Annotation) } AS annotations",
