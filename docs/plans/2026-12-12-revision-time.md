@@ -49,7 +49,8 @@ line was edited), 12 not found.
   Python records. A run has to record which rules made it.
 - **Noise.** Compiler-generated members and statics of class templates are seen or not depending
   on which file is parsed first (`docs/graph-gaps.md`, 2026-12-11). Over seven FreeCAD runs 88
-  facts went and came back. Most facts that no commit explains (the 6 to 9% above) look like this.
+  facts went and came back. The facts no commit explains (6 to 9% above) that were looked at
+  are mostly of this kind.
 - **Keys that are places.** Python ids are paths: rename a file or class and everything in it ends
   and begins again. clang puts file offsets in the keys of statics and locals, so some facts (108 of
   907 that went from FreeCAD, 182 of 423 from OpenSCAD) only moved.
@@ -67,8 +68,8 @@ line was edited), 12 not found.
    commits between them that touch its file.
 2. **On live facts, one property: `since`**, the commit (or the revision range, when several fit),
    only on facts that came after the first run. No `since` means "there when we began". The load
-   goes on replacing a project as now, and the step writes `since` again after it: some hundred to
-   some thousand facts a night.
+   goes on replacing a project as now, and the step writes `since` again after it, for every fact
+   that came since the first run: about 18,000 more each month at FreeCAD's present pace.
 3. **Existence only.** A moved line is not an event. A change in what a fact says (signature,
    complexity) can be recorded later; there are few.
 4. **No date rather than a wrong one.** Each run records the revision of the extractor's own code.
