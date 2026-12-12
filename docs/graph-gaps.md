@@ -80,6 +80,12 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Would be fixed by: brief-2026-12-11-code-paths-and-trace-points (cadcam-kg `program/briefs/`)
 - *Partly fixed 2026-12-11 (schema 0.6), Python only:* `:BasicBlock` with `NEXT {kind}` and `INTO`, loaded for graphkit-core; `NEXT` from the block holding a call already steps over it, so no separate `OVER` edge. Trace-points are annotations (`annotations/trace-points/`) linked `AT` a block. Starter queries 26-29: chop over `CALLS`, trace-points between two calls (chop over `NEXT`, then closure over `INTO`), calls on every path, always before / always followed by. C++ flow: schema 0.7, behind the profile's `[flow] cpp_paths` (measured on FreeCAD `src/App`; query 31). Per-field writes and reads: schema 0.7 (`WRITES`, `READS`; Python by block with flow)
 
+## 2026-12-11 Which Python tests create a Part::Box?
+- Asked: while building `cg-tests-for`: a recompute runs `execute` of the types a test created
+- Graph answer: C++ only (`USES_TYPE` from the test to the class). In Python, `addObject("Part::Box", ...)` is recorded as a call with a literal argument (`_value_`), not which literal
+- Missing or misleading fact: the type name a Python or C++ call creates, linked to its `DocumentObjectType`
+- Would be fixed by: the extractor keeping string literals of `addObject` / `newObject` calls, and a `CREATES` link (or `fc-type` endpoints) from the boundary lift
+
 ## 2026-12-11 When did this call edge appear?
 - Asked: the owner, same conversation
 - Graph answer: none. A load replaces a project's facts; history is per file only (`cg-extract-git`)
