@@ -37,10 +37,12 @@ is duplicated. `--dry-run` walks every command without running it.
 | `pipeline.sh setup` | one-time: configures each build directory that is not configured yet: FreeCAD `pixi run configure-release` (also initializes its submodules; `build-release` only builds), OpenSCAD the configure line in [projects.md](projects.md) |
 | `pipeline.sh sync [project...]` | fast-forwards this repository (clean, on its branch; then `uv sync`), then the project checkouts by their sync policy |
 | `pipeline.sh refresh full` | the same, then build, extract, load and post-run hooks for all projects |
+| `pipeline.sh try all` or `try <project...> [--stage S]` | a real build, extract and load that leaves the main database alone: see "Try runs" |
 | `pipeline.sh refresh <project...> --stage S` | from stage S on: `sync`, `build` (default), `extract` (re-parses even a revision that is already loaded), `load` (reloads the newest extracted run of the checked-out revision, no re-parse), `hooks` (post-run hooks only) |
 
 `--bg` runs `sync` or `refresh` as a transient user unit (`pipeline-<time>`) that survives the
-terminal or SSH session and blocks sleep while it runs; without linger (`loginctl enable-linger`)
+terminal or SSH session and blocks sleep while it runs (`scripts/no-sleep.sh`; where the system
+refuses that to a background session, it says so and runs anyway); without linger (`loginctl enable-linger`)
 it still stops when the user logs out of every session. Results: `~/.cache/codegraph/pipeline-<time>/`.
 
 Per-machine settings, optional: `~/.config/codegraph/pipeline.env` (or `$CODEGRAPH_PIPELINE_ENV`),
@@ -52,6 +54,40 @@ into its run folder until it finishes; such a folder is never loaded (a load rep
 project in the database), and if no complete folder is left the revision is extracted again. `PIPELINE_LOAD=no` covers the load
 step only: post-run hooks still run, so do not install a hook that writes to the database on
 such a machine.
+
+## Try runs
+
+`--dry-run` only walks the steps. `pipeline.sh try` does the work - build, extract, load, the
+lifts, boundaries and structure - to see whether a change to codegraph holds up on real source:
+
+- It loads into the **try database** (`TRY_NEO4J_URI` and `TRY_NEO4J_AUTH_COMMAND` in
+  `pipeline.env`), never into the main one. `cg-pipeline try-check` refuses the configured
+  database, and any database that has something loaded and no `:TryDatabase` node: one database
+  can have two addresses, so its content decides. An empty one gets that node. Nothing in a try
+  database is kept.
+- Its run folders and records are under `~/.cache/codegraph/try/`, so the main records never claim
+  a revision that only a try has loaded. Every extraction starts afresh (the C++ extractor
+  otherwise continues an earlier one, made by other code). The newest two runs per project stay.
+- No post-run hooks, queue or baseline.
+- `--stage`: `sync` (move the project checkout first), `build` (default), `extract`, or `load`
+  (only load the newest extraction: for changes to the loader and the lifts).
+
+Look at the result with `NEO4J_URI` and `NEO4J_AUTH_COMMAND` set to the try database.
+
+## On another machine: `--on HOST`
+
+`pipeline.sh status|sync|refresh|try ... --on HOST` runs the command there over SSH (`HOST` as in
+`~/.ssh/config`, key login) and shows each step as it finishes. The run is a transient unit on that
+machine: Ctrl-C or a lost connection only stops the display. `--bg` returns at once; `--dry-run`
+runs in front. The other machine's own `pipeline.env` applies, and it refuses while another run is
+active there.
+
+- `try` **sends this checkout's code as it is now**, uncommitted changes and new files included
+  (ignored files are not): a snapshot commit pushed to `refs/pipeline/try` there and checked out in
+  `~/.cache/codegraph/try-code`. Neither checkout is touched.
+- `status`, `sync` and `refresh` use that machine's own codegraph checkout, expected where the main
+  one is here (else set `PIPELINE_REMOTE_REPO`).
+- The project sources (FreeCAD, ...) are always that machine's checkouts.
 
 ## A page about what is loaded
 
@@ -87,5 +123,5 @@ one unanswered target is rejected.
 
 ## Planned
 
-- `pipeline.sh --on <host> ...` - run on another machine over SSH as a transient unit, with logs
-  fetched back.
+- A writer lock in the database, so that more than one machine may load the main one; then a
+  `publish` next to `try`, and a switch for which machine's night timer is on.
