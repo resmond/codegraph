@@ -130,3 +130,14 @@ def test_the_shape_of_an_answer_is_known():
         q(answer=None)
     lines = q(answer=None, expect=None, checked=None, text={"find": "f", "in": ["*.py"]})
     assert "path:line" in lines.shape
+
+
+@pytest.mark.parametrize(("dated", "verdict"), [([], "skip"), ([1], "WORSE")])
+def test_dates_are_asked_only_where_there_are_some(dated, verdict):
+    class Graph:
+        def run(self, query, **k):
+            rows = dated if query == qs.DATED else []
+            return type("R", (), {"value": lambda self: rows})()
+
+    asked = q(cypher="MATCH (f:PyFunc {project: $project}) RETURN f.since")
+    assert qs.check(asked, Graph(), {"freecad": "abc"}).verdict == verdict

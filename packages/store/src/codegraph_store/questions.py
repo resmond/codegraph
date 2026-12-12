@@ -12,7 +12,8 @@ revision, or a list checked by hand. Score per question:
 
 A question the graph cannot answer fully yet says why (`gap`) and what it does reach (`recall`,
 `precision`: its floor). Verdicts: `ok` (right), `gap` (at its floor), `WORSE` (below it),
-`better` (above it: raise the floor), `ERROR` (cannot be scored), `skip` (project not loaded).
+`better` (above it: raise the floor), `ERROR` (cannot be scored), `skip` (project not loaded, or no
+fact in it has a date yet and the question is about dates: cg-history).
 Exit 1 on WORSE or ERROR. Read-only.
 """
 
@@ -242,6 +243,9 @@ def search(t: Text, root: Path, rev: str) -> set[str]:
 # --------------------------------------------------------------------------------- the runner
 
 
+DATED = "MATCH (n {project: $project}) WHERE n.since IS NOT NULL RETURN 1 LIMIT 1"
+
+
 def check(q: Question, session, revs: dict[str, str], timeout: float = 120) -> Result:
     if q.project not in revs:
         return Result(q.id, "skip", note=f"{q.project} is not loaded")
@@ -253,6 +257,8 @@ def check(q: Question, session, revs: dict[str, str], timeout: float = 120) -> R
             right = search(q.text, projects.load_project(name).root, revs[name])
         else:
             right = set(q.expect or ())
+        if ".since" in q.cypher and not session.run(DATED, project=q.project).value():
+            return Result(q.id, "skip", note=f"no dates in {q.project} (cg-history stamp)")
         rows = session.run(Query(q.cypher, timeout=timeout), project=q.project).value()
     except Exception as exc:  # report and go on with the next question
         return Result(q.id, "ERROR", note=f"{type(exc).__name__}: {str(exc)[:200]}")
