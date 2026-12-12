@@ -18,6 +18,7 @@ workbenches) from the facts and the source.
 | `cg-load` | Loads one project's facts into Neo4j, replacing only that project's nodes |
 | `cg-lift-types`, `cg-scan-types` | FreeCAD's type system on top of the facts |
 | `cg-lift-boundaries` | Where code crosses languages or programs: `:Boundary`, `:Endpoint` and the declarations, implementations and uses on each side (`docs/boundaries.md`) |
+| `cg-structure` | Which files a module rests on and which belong together: users, size and cluster on each source file, `:Cluster` (`docs/plans/2026-12-11-structure-layer.md`) |
 | `cg-propose`, `cg-annotations` | Draft refactor proposals from graph evidence; human review lives in `annotations/` (files in git, overlaid on the graph) |
 | `queries/`, `cg-check-queries` | Starter Cypher for exploring, kept working by a check |
 | `scripts/nightly.sh` | Sync, build, extract and load every project unattended, then your own post-run hooks |

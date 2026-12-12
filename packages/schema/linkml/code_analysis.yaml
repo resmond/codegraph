@@ -85,7 +85,28 @@ classes:
       last: {range: integer, description: Last commit time (epoch s).}
       authors: {range: integer}
       top_authors: {multivalued: true}
+      unit: {description: "Structure step (cg-structure), on the project's own source files under src/ that declare something: the file with its header, as the path without suffix. The four properties below are the unit's, so every file of a unit has the same values; count distinct units."}
+      users: {range: integer, description: "Number of other units that call, use, read, write, derive from or name something in this unit."}
+      users_outside: {range: integer, description: "Those of `users` that are in other modules."}
+      unit_lines: {range: integer, description: "Lines inside the unit's C++ function definitions, or of the whole file for Python."}
+      cluster: {description: "Id of the unit's :Cluster; absent when its group has fewer than 3 units. Numbered anew by every run."}
     annotations: {neo4j_label: File, neo4j_key: path, profile: dev, provenance: added, status: active}
+
+  Cluster:
+    description: >-
+      A group of units (a source file with its header) of one module with more links among them
+      than to the rest (Louvain), written by cg-structure after a load; its files carry the id in
+      File.cluster. A hint, not a fact: see stability. Ids change with every load, so nothing
+      written by a person may refer to one.
+    attributes:
+      uid: {identifier: true, description: "<project>:cluster:<id>"}
+      project: {description: "The source tree this cluster belongs to."}
+      id: {description: "<module>#<n>, largest first, e.g. Mod/Part#1."}
+      module: {}
+      size: {range: integer, description: "Units in it, 3 or more."}
+      stability: {range: float, description: "Of the module, not of this cluster: of the pairs one run puts together, the share another run (other random seed) does too. Below about 0.7, do not call its clusters parts of the module."}
+      top: {multivalued: true, description: "Its five most used units; serves as its label."}
+    annotations: {neo4j_label: Cluster, neo4j_key: uid, profile: dev, provenance: added, status: active}
 
   # ---- C/C++ symbols (clang) ---------------------------------------------------------
   Symbol:

@@ -52,6 +52,7 @@ if ! step load load "$NEW"; then
   log "load failed: putting the fallback back"
   if step load-fallback load "$OLD"; then
     step boundaries-fallback uv run cg-lift-boundaries
+    [[ $P == freecad ]] && step structure-fallback uv run cg-structure --project "$P"
     log "done: LOAD FAILED; the fallback is loaded"; exit 3
   fi
   log "done: LOAD AND FALLBACK FAILED; $P is incomplete in the database"; exit 4
@@ -96,6 +97,7 @@ compare_lift() {
 }
 step counts compare_counts || bad=1
 if step boundaries uv run cg-lift-boundaries; then step boundary-counts compare_lift || bad=1; else bad=1; fi
+if [[ $P == freecad ]]; then step structure uv run cg-structure --project "$P" || bad=1; fi   # as nightly.sh
 step queries uv run cg-check-queries || bad=1
 step report uv run scripts/graph-report.py --project "$P" --out "$OUT/report.md" || bad=1
 if ((bad)); then log "done: loaded; some checks failed"; else log "done: all passed"; fi

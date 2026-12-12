@@ -1,7 +1,8 @@
 # Plan: a structure layer (who is used, who belongs together, what goes up a layer)
 
-Status: **proposed 2026-12-11**, after a trial on FreeCAD (`experiments/structure/`). Nothing is
-built into the pipeline yet; section 4 lists what has to be decided first.
+Status: **agreed and built 2026-12-12** as `cg-structure` (`packages/structure`), after a trial on
+FreeCAD (`experiments/structure/`). Section 5 says what was built; the owner's reading of a
+module's first 50 is still open.
 
 ## 1. Intent
 
@@ -55,7 +56,7 @@ resolved), so Python modules look looser than they are.
   (`class X;`) is therefore not reported either.
 - Global classes of the same name in two libraries are one node (`docs/graph-gaps.md`).
 
-## 4. Proposal and decisions
+## 4. Decisions
 
 1. **Compute in Python after the load, not in the database.** The deployed Neo4j Community has no
    Graph Data Science plugin; adding it means a server change. One more dependency: `networkx`
@@ -70,3 +71,20 @@ resolved), so Python modules look looser than they are.
 
 Done when a module's first 50 agree with the intuition of someone who knows it: `run.py` writes the
 list for one module, and the owner reads it.
+
+## 5. What was built
+
+- `cg-structure [--project freecad] [--dry-run]` reads the links back from Neo4j, so it needs no
+  run folder, and replaces its previous values in one transaction. FreeCAD: 16 seconds; 3,590
+  units on 5,133 files, 166 clusters of three units or more.
+- The night run does it after FreeCAD's load, as a step of its own: if it fails, the load still
+  counts. A `cg-load` by hand deletes the values; run `cg-structure` after it.
+- The values belong to a unit and are repeated on each of its files (`File.unit`).
+- `Cluster.stability` is measured per module, not per cluster. On `7b5a47867b` these are below
+  0.7: Gui and TechDraw 0.55, CAM 0.57, Points 0.64, PartDesign and Robot 0.65, Sketcher 0.66,
+  Draft 0.67.
+- Only files under `src/`, which suits FreeCAD, OpenSCAD and graphkit-core; NodeGraphQt and
+  LinuxCNC's Python keep code elsewhere. Only FreeCAD's results have been checked.
+- Starter queries 37 (what a module rests on), 38 (files that belong together), 39 (links up a
+  layer; needs no structure step) and 40 (large and often changed).
+- No record changed, so the schema version stays 0.7 and nothing is extracted again for it.

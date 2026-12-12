@@ -18,6 +18,8 @@ OVERLAY_LABELS = {"Annotation", "RefactorProposal", "TracePoint"}
 OVERLAY_RELS = {"PROPOSAL_TARGETS", "AT"}
 # Written by the boundary lift (packages/boundaries, io.WRITES_*; checked there too).
 LIFT_LABELS = {"Boundary", "Endpoint"}
+# Written by the structure step (packages/structure, neo4j_io.WRITES_LABELS; checked there too).
+STRUCTURE_LABELS = {"Cluster"}
 LIFT_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
 
 
@@ -42,6 +44,7 @@ def test_labels_match_the_loader():
         | {"Run", "External"}
         | OVERLAY_LABELS
         | LIFT_LABELS
+        | STRUCTURE_LABELS
     )
     labels, _ = active(SCHEMA)
     assert labels == written

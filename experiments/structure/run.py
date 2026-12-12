@@ -1,6 +1,6 @@
 """Structure trial over one extracted run: report and checks.
 
-    uv run --with networkx --with scipy python experiments/structure/run.py <run dir> \\
+    uv run --with scipy python experiments/structure/run.py <run dir> \\
         [--project freecad] [--module Mod/Part] [--out DIR] [--check]
 """
 
@@ -13,13 +13,12 @@ from pathlib import Path
 from codegraph_schema.projects import load_project
 from codegraph_store.model import build_graph
 from structure import Structure
-from validate import check_clusters, check_rank, cycles, stability, within_folders
+from validate import check_clusters, check_rank, cycles, within_folders
 
 
-def report(s: Structure, module: str) -> str:
+def report(s: Structure, g, module: str) -> str:
     short = f"src/{module}/"
-    users = Counter(b for _, b in s.links)
-    outside = Counter(b for a, b in s.links if s.units[a]["module"] != s.units[b]["module"])
+    users, outside = s.users()
     rank, bridge = s.rank(module), s.bridges(module)
     place = {u: i for i, u in enumerate(sorted(rank, key=rank.get, reverse=True), 1)}
     mine = sorted(rank, key=lambda u: (-users[u], u))
@@ -40,7 +39,7 @@ def report(s: Structure, module: str) -> str:
         names = [u.removeprefix(short) for u in sorted(c, key=lambda u: (-users[u], u))]
         more = f" and {len(names) - 12} more" if len(names) > 12 else ""
         out.append(f"{i}. **{len(c)} files:** {', '.join(names[:12])}{more}")
-    up = sorted({(r["from"], r["to"]) for r in s.upward})
+    up = sorted({(r["from"], r["to"]) for r in s.upward(g)})
     out += ["", f"## Links up a layer, whole project: {len(up)}", ""]
     out += [f"- {a} -> {b}" for a, b in up]
     out += ["", "## Modules that need each other", ""]
@@ -58,7 +57,7 @@ def checks(s: Structure, g, root: Path, cuts: list[str]) -> str:
         out.append(f"  {k}: {sum(r[k] * r['pairs'] for r in rows) / total:.1%}")
     n, hit, usual = within_folders(s, g, modules)
     out.append(f"pairs in one folder: {n}; in one cluster {hit:.1%}, any two files {usual:.1%}")
-    out.append("stability: " + ", ".join(f"{m} {stability(s, m):.2f}" for m in modules))
+    out.append("stability: " + ", ".join(f"{m} {s.stability(m):.2f}" for m in modules))
     for cut in cuts:
         out.append(f"fixes after {cut} in the first 100 files by:")
         out += [f"  {k}: {v:.1%}" for k, v in check_rank(s, root, cut).items() if k != "fixes"]
@@ -81,7 +80,7 @@ def main() -> None:
     g = build_graph(Path(a.run).expanduser(), a.project)
     s = Structure.of(g)
     path = out / f"{a.module.replace('/', '-')}.md"
-    path.write_text(report(s, a.module))
+    path.write_text(report(s, g, a.module))
     print(path)
     if a.check:
         text = checks(s, g, Path(load_project(a.project).root).expanduser(), a.cut)

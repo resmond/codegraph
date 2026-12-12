@@ -136,13 +136,3 @@ def within_folders(s: Structure, g, modules: list[str]) -> tuple[int, float, flo
                 hits.append(group[a] == group[b])
                 usual.append(same[f])
     return len(hits), mean(hits), mean(usual)
-
-
-def stability(s: Structure, module: str, seeds: int = 8) -> float:
-    """Of the pairs one run puts together, the share another run (other seed) does too."""
-    runs = []
-    for seed in range(seeds):
-        group = {u: i for i, c in enumerate(s.clusters(module, seed=seed)) for u in c}
-        us = sorted(group)
-        runs.append({(a, b) for i, a in enumerate(us) for b in us[i + 1 :] if group[a] == group[b]})
-    return mean(len(a & b) / len(a | b) for i, a in enumerate(runs) for b in runs[i + 1 :])
