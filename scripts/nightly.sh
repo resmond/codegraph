@@ -24,6 +24,8 @@
 #   4b. boundaries  cg-lift-boundaries after the loads (when any project was loaded)
 #   4c. structure   cg-structure after FreeCAD's load (users and clusters of its files)
 #   4d. history-<p> cg-history: what came and went since the last run; `since` on live facts
+#   4e. answers  cg-check-answers: questions with known answers (questions/), asked of the new
+#                load; fails when the graph answers worse than it did
 #   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
 #                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
 #                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
@@ -244,6 +246,17 @@ for P in $PROJECTS; do
     step "history-$P" history_of "${LOADED[$P]}" "$P"
   fi
 done
+
+# 4e. answers: ask the loaded graph the questions whose answers are known. Last, so that types,
+# boundaries and dates are there. A failure is news about the graph, not about the load.
+if ! want load; then
+  skip answers "not selected (runs with load)"
+elif ((lifted)); then
+  answers() { cd "$REPO" && uv run cg-check-answers --details --json "$OUT/answers.json"; }
+  step answers answers
+else
+  skip answers "nothing loaded"
+fi
 
 # 5. post-run hooks (user's own, outside this repo): name order, each its own step
 shopt -s nullglob

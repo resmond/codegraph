@@ -1,0 +1,253 @@
+# Before changing something: who calls it, what breaks, which tests, what moves with it.
+# Format and rules: README.md
+
+[[question]]
+id = "python-callers-checkobjshape"
+ask = "Which lines call importCSG.checkObjShape?"
+goal = "change-planning"
+north_star = true
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+cypher = '''
+MATCH ()-[c:CALLS]->(:PyFunc {project: $project, id: 'Mod.OpenSCAD.importCSG.checkObjShape'})
+UNWIND c.sites AS site RETURN site'''
+text = { find = '\bcheckObjShape\(', in = ["src/*.py"], not = '\bdef ' }
+
+[[question]]
+id = "python-callers-fuse"
+ask = "Which lines call importCSG.fuse (and not some shape's fuse method)?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+cypher = '''
+MATCH ()-[c:CALLS]->(:PyFunc {project: $project, id: 'Mod.OpenSCAD.importCSG.fuse'})
+UNWIND c.sites AS site RETURN site'''
+text = { find = '(?<![.\w])fuse\(', in = ["src/Mod/OpenSCAD/importCSG.py"], not = '\bdef ' }
+
+[[question]]
+id = "cpp-call-sites-enforcerecompute"
+ask = "Which lines of C++ force an object to recompute (enforceRecompute)?"
+goal = "change-planning"
+north_star = true
+project = "freecad"
+from = "dag-mutation pilot (one of its primitives)"
+cypher = '''
+MATCH (:Function)-[c:CALLS]->(:Function {project: $project, qname: 'App::DocumentObject::enforceRecompute'})
+UNWIND c.sites AS site RETURN site'''
+text = { find = '\benforceRecompute\(', in = ["src/*.cpp", "src/*.h"], not = '^\s*(void|PyObject\*) ' }
+
+[[question]]
+id = "cpp-call-sites-recomputefeature"
+ask = "Which lines call Document::_recomputeFeature?"
+goal = "change-planning"
+project = "freecad"
+from = "tool-tasks section B (the area to learn the queries on)"
+cypher = '''
+MATCH (:Function)-[c:CALLS]->(:Function {project: $project, qname: 'App::Document::_recomputeFeature'})
+UNWIND c.sites AS site RETURN site'''
+text = { find = '\b_recomputeFeature\(', in = ["src/*.cpp", "src/*.h"], not = '^\s*int (Document::)?_recompute' }
+
+[[question]]
+id = "overrides-execute-in-part"
+ask = "Where do Part's classes declare their own execute()?"
+goal = "change-planning"
+project = "freecad"
+from = "refactor pilots; execute() audit"
+cypher = '''
+MATCH (o:Function)-[:OVERRIDES*1..8]->(:Function {project: $project, qname: 'App::DocumentObject::execute'})
+UNWIND coalesce(o.locs, [o.file + ':' + o.line]) AS loc
+WITH DISTINCT loc WHERE loc =~ 'src/Mod/Part/App/.*[.]h:.*' RETURN loc'''
+text = { find = '\bDocumentObjectExecReturn\s*\*\s*execute\((void)?\)', in = ["src/Mod/Part/App/*.h"] }
+
+[[question]]
+id = "overrides-processsoevent"
+ask = "Where do navigation styles override processSoEvent (a new style's starting point)?"
+goal = "change-planning"
+project = "freecad"
+from = "alt-next identify step"
+cypher = '''
+MATCH (o:Function)-[:OVERRIDES*1..8]->(:Function {project: $project, qname: 'Gui::NavigationStyle::processSoEvent'})
+UNWIND coalesce(o.locs, [o.file + ':' + o.line]) AS loc
+WITH DISTINCT loc WHERE loc CONTAINS '.h:' RETURN loc'''
+text = { find = '\bprocessSoEvent\(.*\boverride\b', in = ["src/Gui/Navigation/*.h"] }
+
+[[question]]
+id = "includes-geofeature"
+ask = "Which files include App/GeoFeature.h themselves?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-11-29 (INCLUDES delta)"
+cypher = '''
+MATCH (a:File)-[:INCLUDES]->(:File {project: $project, path: 'src/App/GeoFeature.h'})
+WHERE a.path STARTS WITH 'src/' RETURN a.path'''
+text = { find = '^\s*#\s*include\s*[<"](App/)?GeoFeature\.h[>"]', in = ["src/*.cpp", "src/*.h"], give = "file" }
+
+[[question]]
+id = "includes-action"
+ask = "Which files include Gui/Action.h themselves?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-11-30 (a file split over two paths)"
+gap = "a file that this machine's build does not compile has no facts (src/Gui/3Dconnexion/navlib is for Windows and macOS)"
+recall = 0.98
+cypher = '''
+MATCH (a:File)-[:INCLUDES]->(:File {project: $project, path: 'src/Gui/Action.h'})
+WHERE a.path STARTS WITH 'src/' RETURN a.path'''
+text = { find = '^\s*#\s*include\s*[<"]((Gui|\.\.)/)?Action\.h[>"]', in = ["src/*.cpp", "src/*.h"], give = "file" }
+
+[[question]]
+id = "python-tests-calling-importcsg-open"
+ask = "Which test functions open a file with the CSG importer?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+cypher = '''
+MATCH (t:PyFunc {test: true})-[:CALLS]->(:PyFunc {project: $project, id: 'Mod.OpenSCAD.importCSG.open'})
+RETURN t.file + '::' + t.name'''
+text = { find = '\bimportCSG\.open\(', in = ["src/Mod/OpenSCAD/OpenSCADTest/*.py"], give = "function" }
+
+[[question]]
+id = "python-tests-creating-a-box"
+ask = "Which test functions create a Part::Box?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-11 (cg-tests-for)"
+gap = "calls keep no literal arguments outside the CSG handlers: nothing links addObject('Part::Box') to the type"
+recall = 0.0
+cypher = '''
+MATCH (t:PyFunc {project: $project, test: true})-[:CREATES]->(:DocumentObjectType {type_name: 'Part::Box'})
+RETURN t.file + '::' + t.name'''
+text = { find = 'addObject\(\s*["\x27]Part::Box["\x27]', in = ["src/Mod/Part/parttests/*.py", "src/Mod/Part/TestPart*.py"], give = "function" }
+
+[[question]]
+id = "csg-actions-creating-a-cut"
+ask = "Which functions of the CSG importer create a Part::Cut?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+cypher = '''
+MATCH (f:PyFunc {project: $project})-[u:USES]->(:Endpoint {scheme: 'csg-node'})
+WHERE 'Part::Cut' IN u.creates AND f.file ENDS WITH '/importCSG.py' RETURN DISTINCT f.file + '::' + f.name'''
+text = { find = 'addObject\(\s*["\x27]Part::Cut["\x27]', in = ["src/Mod/OpenSCAD/importCSG.py"], give = "function" }
+
+[[question]]
+id = "csg-actions-creating-a-multifuse"
+ask = "Which functions of the CSG importer create a Part::MultiFuse?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+gap = "`creates` is on the format links of grammar handlers only; the object is made in a helper, fuse()"
+recall = 0.0
+cypher = '''
+MATCH (f:PyFunc {project: $project})-[u:USES]->(:Endpoint {scheme: 'csg-node'})
+WHERE 'Part::MultiFuse' IN u.creates AND f.file ENDS WITH '/importCSG.py' RETURN DISTINCT f.file + '::' + f.name'''
+text = { find = 'addObject\(\s*["\x27]Part::MultiFuse["\x27]', in = ["src/Mod/OpenSCAD/importCSG.py"], give = "function" }
+
+[[question]]
+id = "history-checkobjshape"
+ask = "Which commits changed importCSG.checkObjShape?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+gap = "no Commit nodes: history is per file, or per fact since 2026-12-01 (cg-when)"
+recall = 0.0
+expect = ["6e7e94e342", "3a50f95be4", "4f3e4eff03"]
+checked = "git log -L449,456:src/Mod/OpenSCAD/importCSG.py at 7b5a47867b, 2026-12-12"
+cypher = '''
+MATCH (:PyFunc {project: $project, id: 'Mod.OpenSCAD.importCSG.checkObjShape'})<-[:TOUCHES]-(c:Commit)
+RETURN c.id'''
+
+[[question]]
+id = "new-function-cam-tooltips"
+ask = "Since which commit does RotarySurface's getToolTipList exist?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-11 (When did this call edge appear?)"
+expect = ["89897abb8c"]
+checked = "git log -S getToolTipList -- src/Mod/CAM/Path/Op/Gui/RotarySurface.py at 7b5a47867b, 2026-12-12"
+cypher = '''
+MATCH (f:PyFunc {project: $project, id: 'Mod.CAM.Path.Op.Gui.RotarySurface.TaskPanelOpPage.getToolTipList'})
+RETURN f.since'''
+
+[[question]]
+id = "field-writers-recomputelog"
+ask = "Which lines change the document's recompute log (_RecomputeLog)?"
+goal = "change-planning"
+project = "freecad"
+from = "code-paths brief, level 3 (field writes)"
+gap = "a non-const method that only reads (equal_range) counts as a write (schema guide, known limits)"
+precision = 0.75
+cypher = '''
+MATCH (:Function)-[w:WRITES]->(:Field {project: $project, qname: 'App::DocumentP::_RecomputeLog'})
+UNWIND w.sites AS site RETURN site'''
+text = { find = '\b_RecomputeLog\.(emplace|insert|clear|erase)\(', in = ["src/App/*.cpp", "src/App/*.h"] }
+
+[[question]]
+id = "preference-allowcrazyedge"
+ask = "Which Python functions set the preference allowCrazyEdge?"
+goal = "change-planning"
+project = "freecad"
+from = "execute() audit (a preference left switched on)"
+gap = "preference names are string arguments: nothing links the code that shares one"
+recall = 0.0
+cypher = '''
+MATCH (f:PyFunc {project: $project})-[:USES {role: 'writes'}]->(:Endpoint {uid: 'ep:preference:allowCrazyEdge'})
+RETURN f.file + '::' + f.name'''
+text = { find = 'SetBool\("allowCrazyEdge"', in = ["src/Mod/*.py"], give = "function" }
+
+[[question]]
+id = "openscad-tostring-overrides"
+ask = "Where do OpenSCAD's nodes declare the toString() that writes them to CSG?"
+goal = "change-planning"
+project = "openscad"
+from = "roadmap item 12 (the OpenSCAD boundary)"
+cypher = '''
+MATCH (o:Function)-[:OVERRIDES*1..6]->(:Function {project: $project, qname: 'AbstractNode::toString'})
+UNWIND coalesce(o.locs, [o.file + ':' + o.line]) AS loc
+WITH DISTINCT loc WHERE loc CONTAINS '.h:' RETURN loc'''
+text = { find = '\btoString\(\) const override', in = ["src/core/*.h"] }
+
+[[question]]
+id = "linuxcnc-callers-trajsetmode"
+ask = "Which lines switch LinuxCNC's trajectory mode (emcTrajSetMode)?"
+goal = "change-planning"
+project = "linuxcnc"
+from = "LinuxCNC profile brief"
+cypher = '''
+MATCH (:Function)-[c:CALLS]->(:Function {project: $project, name: 'emcTrajSetMode'})
+UNWIND c.sites AS site RETURN site'''
+text = { find = '\bemcTrajSetMode\(', in = ["src/*.cc", "src/*.c", "src/*.hh", "src/*.h"], not = '^\s*(extern )?int ' }
+
+[[question]]
+id = "nodegraphqt-callers-deserialize"
+ask = "Which lines of NodeGraphQt rebuild nodes from a saved graph (NodeGraph._deserialize)?"
+goal = "change-planning"
+project = "nodegraphqt"
+from = "qt-graphkit work on the pinned view engine"
+cypher = '''
+MATCH ()-[c:CALLS]->(:PyFunc {project: $project, id: 'NodeGraphQt.base.graph.NodeGraph._deserialize'})
+UNWIND c.sites AS site RETURN site'''
+text = { find = '\._deserialize\(', in = ["NodeGraphQt/*.py"] }
+
+[[question]]
+id = "nodegraphqt-undo-through-the-graph"
+ask = "Which lines outside the graph class start an undo step (begin_undo)?"
+goal = "change-planning"
+project = "nodegraphqt"
+from = "graph-gaps 2026-12-07 (Python calls by attribute)"
+gap = "calls on an object whose class is not inferred (self.graph.begin_undo()) are not edges"
+recall = 0.0
+cypher = '''
+MATCH (f)-[c:CALLS]->(:PyFunc {project: $project, id: 'NodeGraphQt.base.graph.NodeGraph.begin_undo'})
+WHERE f.file STARTS WITH 'NodeGraphQt/nodes/' UNWIND c.sites AS site RETURN site'''
+text = { find = '\.begin_undo\(', in = ["NodeGraphQt/nodes/*.py"] }
+
+[[question]]
+id = "nodegraphqt-importers-constants"
+ask = "Which NodeGraphQt files import its constants?"
+goal = "change-planning"
+project = "nodegraphqt"
+from = "starter query 16"
+cypher = '''
+MATCH (m:PyModule)-[:IMPORTS]->(:PyModule {project: $project, id: 'NodeGraphQt.constants'}) RETURN m.file'''
+text = { find = '^\s*(from (NodeGraphQt)?\.+constants import|from NodeGraphQt\.constants import|import NodeGraphQt\.constants)', in = ["NodeGraphQt/*.py"], give = "file" }

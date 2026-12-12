@@ -111,3 +111,22 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: wrong for Sketcher and TechDraw. `Sketcher/Gui/CommandConstraints.cpp` seems to read a field in `TechDraw/Gui/CommandCreateDims.cpp`
 - Missing or misleading fact: both files define a class `GeomSelectionSizes` at global scope. clang gives both the same USR, so they are one node, filed where it was parsed first. `DependencyList`, `Vertex` and `Edge` (`App/private/DocumentP.h`, `Spreadsheet/App/Sheet.cpp`) are the same case
 - Would be fixed by: in the extractor, making the USR of a global symbol defined in two `.cpp` files distinct per file; until then, distrust a link between modules that rests on one global name
+
+## 2026-12-12 Which object types does Part define? (first run of the question set)
+- Asked: while checking `questions/` against the source
+- Graph answer: wrong. 25 unit test classes are `DocumentObjectType` nodes (e.g. `Mod.Test.TestDocument.DocumentBasicCases`), so counts of object types are too high
+- Missing or misleading fact: `cg-scan-types` took every Python class that calls `addProperty` for a feature, and test cases call it on the objects they make. Types that only tests define (`Part::PreviewTestFeature`, in `tests/`) are real but not marked
+- Would be fixed by: leaving test cases out of the scan; a `test` property on the type nodes
+- **Test cases fixed in the scan (2026-12-12), in the graph from the next load**
+
+## 2026-12-12 Which TechDraw classes does Sketcher use? (first run of the question set)
+- Asked: the module cycle of the 2026-12-11 structure trial, as a question
+- Graph answer: wrong, for a second reason besides the shared USR: `QFont`, `QPainter` and `QContextMenuEvent` are project classes filed under TechDraw headers
+- Missing or misleading fact: a Qt class that a project header only declares (`class QFont;`) becomes a project `Class` at that line instead of an `:External`, and every user of it links there
+- Would be fixed by: in the extractor, recording a class with only declarations in the project, and its definition outside, as external
+
+## 2026-12-12 Who includes Gui/Action.h? (first run of the question set)
+- Asked: the include fan-in of 2026-11-30, against the source
+- Graph answer: 52 of 53. `src/Gui/3Dconnexion/navlib/NavlibCmds.cpp` is missing
+- Missing or misleading fact: files this machine's build does not compile (Windows and macOS code) have no facts, and nothing in the graph says which files those are
+- Would be fixed by: a `:File` node for every source file in the checkout, marked as not parsed

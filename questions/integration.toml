@@ -1,0 +1,139 @@
+# Where languages, programs and modules meet.
+# Format and rules: README.md
+
+[[question]]
+id = "csg-nodes-freecad-cannot-read"
+ask = "Which CSG nodes can OpenSCAD write that FreeCAD's importer has no handler for?"
+goal = "integration"
+north_star = true
+project = "openscad"
+from = "roadmap item 12; starter query 23"
+expect = ["fill", "list", "roof", "root"]
+checked = "node names in src/core/*.cc and *.h at 50ae69940f against the rules in importCSG.py at 7b5a47867b, 2026-12-12"
+cypher = '''
+MATCH (:Function {project: $project})-[:USES {role: 'emits'}]->(e:Endpoint {scheme: 'csg-node'})
+WHERE NOT EXISTS { (:PyFunc {project: 'freecad'})-[:USES {role: 'parses'}]->(e) } RETURN DISTINCT e.key'''
+
+[[question]]
+id = "linear-extrude-both-sides"
+ask = "Who writes linear_extrude in OpenSCAD, and who reads it in FreeCAD?"
+goal = "integration"
+project = "openscad"
+from = "boundaries.md"
+expect = ["LinearExtrudeNode::toString", "Mod.OpenSCAD.importCSG.p_linear_extrude_with_transform"]
+checked = "LinearExtrudeNode.cc:115 at 50ae69940f and importCSG.py:787 at 7b5a47867b, 2026-12-12"
+gap = "the link starts at name(), which returns the word, not at toString(), which writes it"
+recall = 0.5
+precision = 0.5
+cypher = '''
+MATCH (f)-[u:USES]->(:Endpoint {uid: 'ep:csg-node:linear_extrude'})
+WHERE (f.project = $project AND u.role = 'emits') OR (f.project = 'freecad' AND u.role = 'parses')
+RETURN DISTINCT coalesce(f.qname, f.id)'''
+
+[[question]]
+id = "linuxcnc-command-methods"
+ask = "Which methods does linuxcnc.command offer to Python?"
+goal = "integration"
+project = "linuxcnc"
+from = "starter query 24; CAM bridge (P2) research"
+expect = ["debug", "teleop_enable", "traj_mode", "wait_complete", "state", "mdi", "mode", "feedrate", "rapidrate", "maxvel", "spindleoverride", "spindle", "tool_offset", "mist", "flood", "brake", "load_tool_table", "abort", "task_plan_synch", "override_limits", "home", "unhome", "jog", "reset_interpreter", "program_open", "auto", "set_optional_stop", "set_block_delete", "set_min_limit", "set_max_limit", "set_feed_override", "set_spindle_override", "set_feed_hold", "set_adaptive_feed", "set_digital_output", "set_analog_output", "error_msg", "text_msg", "display_msg"]
+checked = "Command_methods in src/emc/usr_intf/axis/extensions/emcmodule.cc at 56a6aefab2, 2026-12-12"
+cypher = '''
+MATCH (:Function {project: $project})-[:IMPLEMENTS {role: 'call'}]->(e:Endpoint {scheme: 'py'})
+WHERE e.key STARTS WITH 'linuxcnc.command.' RETURN DISTINCT split(e.key, '.')[2]'''
+
+[[question]]
+id = "linuxcnc-command-users"
+ask = "Which Python files create a linuxcnc.command channel (and so can drive the machine)?"
+goal = "integration"
+north_star = true
+project = "linuxcnc"
+from = "CAM bridge (P2) research"
+cypher = '''
+MATCH (u {project: $project})-[:USES {role: 'calls'}]->(:Endpoint {uid: 'ep:py:linuxcnc.command'}) RETURN DISTINCT u.file'''
+text = { find = '\blinuxcnc\.command\(', in = ["lib/python/*.py", "src/*.py", "share/qtvcp/*.py"], not = '^\s*#', give = "file" }
+
+[[question]]
+id = "generated-c-source"
+ask = "Which file is and2.c generated from?"
+goal = "integration"
+project = "linuxcnc"
+from = "graph-gaps 2026-12-11 (LinuxCNC profile)"
+gap = "generated C is marked as generated, with no link to its .comp"
+recall = 0.0
+expect = ["src/hal/components/and2.comp"]
+checked = "src/Makefile's rule for .comp files, 2026-12-11"
+cypher = '''
+MATCH (:File {project: $project, path: 'src/objects/hal/components/and2.c'})-[:GENERATED_FROM]->(f:File) RETURN f.path'''
+
+[[question]]
+id = "python-makebox-in-cpp"
+ask = "Which C++ function runs when Python calls Part.makeBox?"
+goal = "integration"
+project = "freecad"
+from = "boundaries.md"
+expect = ["Part::Module::makeBox"]
+checked = "add_varargs_method(\"makeBox\", &Module::makeBox, ...) in AppPartPy.cpp at 7b5a47867b, 2026-12-12"
+cypher = '''
+MATCH (c:Function {project: $project})-[i:IMPLEMENTS]->(:Endpoint {uid: 'ep:py:Part.makeBox'})
+WHERE NOT coalesce(i.wrapper, false) RETURN DISTINCT c.qname'''
+
+[[question]]
+id = "python-users-of-makebox"
+ask = "Which Python lines of the Part module's tests call Part.makeBox?"
+goal = "integration"
+project = "freecad"
+from = "boundaries.md"
+cypher = '''
+MATCH (f:PyFunc {project: $project})-[u:USES {role: 'calls'}]->(:Endpoint {uid: 'ep:py:Part.makeBox'})
+WHERE f.file STARTS WITH 'src/Mod/Part/parttests/' UNWIND u.evidence AS site RETURN DISTINCT site'''
+text = { find = '\bPart\.makeBox\(', in = ["src/Mod/Part/parttests/*.py"], not = '^\s*#' }
+
+[[question]]
+id = "files-using-coin-in-sketcher"
+ask = "Which Sketcher files touch the Coin scene graph directly (include its headers)?"
+goal = "integration"
+project = "freecad"
+from = "worked example: where does the Qt GUI touch the Coin3D scene?"
+cypher = '''
+MATCH (a:File {project: $project})-[:INCLUDES]->(b:File)
+WHERE a.path STARTS WITH 'src/Mod/Sketcher/' AND b.path CONTAINS '/Inventor/' RETURN DISTINCT a.path'''
+text = { find = '^\s*#\s*include\s*<Inventor/', in = ["src/Mod/Sketcher/*.cpp", "src/Mod/Sketcher/*.h"], give = "file" }
+
+[[question]]
+id = "sketcher-needs-techdraw"
+ask = "Which TechDraw classes and fields does Sketcher's code use?"
+goal = "integration"
+project = "freecad"
+from = "graph-gaps 2026-12-11 (structure trial)"
+gap = "two classes of one name share a node, and Qt classes that a TechDraw header only declares (class QFont;) are filed there"
+precision = 0.0
+expect = []
+checked = "git grep TechDraw -- src/Mod/Sketcher at 7b5a47867b: one comment and one font path, 2026-12-12"
+cypher = '''
+MATCH (a:Symbol {project: $project})-[:CALLS|READS|WRITES|USES_TYPE|INHERITS|REFERENCES]->(b:Symbol)
+WHERE a.file STARTS WITH 'src/Mod/Sketcher/' AND b.file STARTS WITH 'src/Mod/TechDraw/' RETURN DISTINCT b.qname'''
+
+[[question]]
+id = "qt-signal-new-object"
+ask = "Which lines of C++ listen for a new document object (signalNewObject.connect)?"
+goal = "integration"
+project = "freecad"
+from = "graph-gaps 2026-12-11 (signals and observers are not edges)"
+cypher = '''
+MATCH (f:Function)-[r:READS|WRITES]->(:Field {project: $project, name: 'signalNewObject'})
+MATCH (f)-[c:CALLS]->(g) WHERE g.usr CONTAINS '@F@connect#'
+WITH [s IN r.sites | split(s, ':')[0..2]] AS used, [s IN c.sites | split(s, ':')[0..2]] AS connects
+UNWIND used AS line WITH line WHERE line IN connects RETURN DISTINCT line[0] + ':' + line[1]'''
+text = { find = '\bsignalNewObject\.connect\(|^\s*FC_PY_ELEMENT_ARG1\(CreatedObject, NewObject\)', in = ["src/*.cpp", "src/*.h"] }
+
+[[question]]
+id = "python-execute-called-from"
+ask = "Which C++ functions call a Python feature's execute method?"
+goal = "integration"
+project = "freecad"
+from = "starter query 33"
+expect = ["App::FeaturePythonImp::execute"]
+checked = "FC_PY_FEATURE_PYTHON list and FeaturePythonImp::execute in src/App/FeaturePython.cpp at 7b5a47867b, 2026-12-12"
+cypher = '''
+MATCH (c:Function {project: $project})-[:USES]->(:Endpoint {uid: 'ep:py-callback:App.FeaturePython.execute'}) RETURN DISTINCT c.qname'''

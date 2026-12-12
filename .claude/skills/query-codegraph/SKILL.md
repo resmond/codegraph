@@ -33,7 +33,8 @@ description: Answer questions about an indexed codebase (FreeCAD, OpenSCAD, Node
 - **Too many rows:** overloads share a `qname` (use `usr`), or the anchor lacks a project filter.
 - **Suspicious counts:** compare with the loaded revision (`MATCH (r:Run {project: ...}) RETURN r.rev`).
 - If the graph cannot answer the question (a fact it does not record), say so and add an entry to
-  `docs/graph-gaps.md` (asked, graph answer, missing fact, would be fixed by).
+  `docs/graph-gaps.md` (asked, graph answer, missing fact, would be fixed by), and a question with
+  its right answer to `questions/` (`questions/README.md`), so the fix can be seen to work.
 
 ## Reporting
 Give the answer with the query that produced it, the project and revision it reflects, and any
