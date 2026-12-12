@@ -21,7 +21,9 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .callers import Passed, PyNames
+from codegraph_store.pynames import Passed, PyNames
+from codegraph_store.pytypes import VALUE, Func, Many, Module, PyClassRef, PyInst, PyModel
+
 from .rules import Lift
 
 DOCUMENT_OBJECT = "App::DocumentObject"
@@ -41,26 +43,7 @@ class Inst:
     cpp: str | None = None  # usr of the C++ class
 
 
-@dataclass(frozen=True)
-class Many:
-    """A list or tuple (or the values of a dict) of one type."""
-
-    of: object
-
-
-@dataclass(frozen=True)
-class Func:
-    """Something callable, with what calling it gives."""
-
-    returns: object
-
-
-@dataclass(frozen=True)
-class Module:
-    name: str
-
-
-VALUE = "value"  # a number, string, container of those: never one of our types
+_NOT_OBJECTS = (Module, Func, PyClassRef)
 _VALUES = frozenset("str int float bool bytes complex None NoneType".split())
 _MANY = frozenset("list List tuple Tuple Sequence Iterable set Set frozenset Iterator".split())
 # stub folders whose classes the other stubs name (any other folder's class of that name is not
@@ -70,7 +53,7 @@ _MAKES = frozenset(["addObject", "newObject"])
 _WRAPPERS = frozenset("Final Optional ClassVar Annotated".split())
 
 
-class TypeModel:
+class TypeModel(PyModel):
     def __init__(
         self,
         lift: Lift,
@@ -84,15 +67,23 @@ class TypeModel:
         returns: dict[str, list[str]] | None = None,
         passed: dict[str, list[Passed]] | None = None,
         names: PyNames | None = None,
+        py_bases: dict[str, list[str]] | None = None,
+        py_fields: dict[tuple[str, str], list[str] | None] | None = None,
+        py_properties: set[str] | None = None,
     ) -> None:
         """``classes``: usr -> qname of C++ classes; ``inherits``: usr -> base usrs; ``py_of``:
         C++ class usr -> usr of the binding class its getPyObject constructs; ``params``:
         (Python function id, position) -> C++ class name of the object C++ passes there;
         ``returns``: Python function id -> the origins of what it returns; ``passed``: function
         id -> what each call to it passes (only functions whose callers are all seen)."""
-        self.passed = passed or {}
-        self.returns = returns or {}
-        self.names = names or PyNames(dict.fromkeys(self.returns, "PyFunc"))
+        super().__init__(
+            names or PyNames(dict.fromkeys(returns or {}, "PyFunc")),
+            py_bases,
+            returns,
+            passed,
+            py_fields,
+            py_properties,
+        )
         self.lift, self.inherits, self.params = lift, inherits, params
         self.qnames = classes
         self.by_qname = {q: u for u, q in classes.items()}
@@ -122,7 +113,6 @@ class TypeModel:
                 self.derived[b].add(sub)
         self.modules = {u for u, e in lift.endpoints.items() if e.kind == "module"}
         self._below: dict[Inst, tuple[set[str], set[str]]] = {}
-        self._memo: dict[str, object] = {}
         self._read_stubs(
             stubs, {i["file"]: i["var"] for i in inits if i["type"].endswith("PyTypeObject")}
         )
@@ -321,64 +311,21 @@ class TypeModel:
 
     # ---- evaluation ----
 
-    def type_of(self, origin: str) -> object:
-        if origin not in self._memo:
-            self._memo[origin] = None  # a function that returns its own call
-            try:
-                node = ast.parse(origin, mode="eval").body
-            except SyntaxError:
-                node = None
-            self._memo[origin] = self._eval(node) if node is not None else None
-        return self._memo[origin]
-
-    def _eval(self, n: ast.expr) -> object:
-        if isinstance(n, ast.Name):
-            return {"_value_": VALUE, "_items_": Many(None)}.get(n.id) or Module(n.id)
-        if isinstance(n, ast.Attribute):
-            return self._attribute(self._eval(n.value), n.attr)
-        if isinstance(n, ast.Subscript):
-            base = self._eval(n.value)
-            return base.of if isinstance(base, Many) else VALUE if base == VALUE else None
-        if isinstance(n, ast.Call):
-            if isinstance(n.func, ast.Name) and n.func.id == "_param_":
-                fid, name = n.args[0].value, n.args[1].value
-                pos = ast.literal_eval(n.args[2])
-                q = self.params.get((fid, pos))
-                return self.cpp_object(q) if q else self._parameter(fid, name, pos)
-            if isinstance(n.func, ast.Attribute) and n.func.attr in _MAKES and n.args:
+    def _called(self, n: ast.Call) -> object:
+        if isinstance(n.func, ast.Attribute) and n.args:
+            if n.func.attr in _MAKES:
                 return self.cpp_object(n.args[0].value)
-            if isinstance(n.func, ast.Attribute) and n.func.attr == "LazyLoader" and n.args:
+            if n.func.attr == "LazyLoader":
                 return Module(n.args[0].value)
-            f = self._eval(n.func)
-            return f.returns if isinstance(f, Func) else VALUE if f == VALUE else None
-        return None
+        return super()._called(n)
 
     def _parameter(self, fid: str, name: str, pos: int) -> object:
-        """What every seen caller passes: one type, or the nearest base of several. A caller that
-        passes something unknown makes the parameter unknown; None and an argument left out
-        say nothing."""
-        me = f"_param_({fid!r}, {name!r}, {pos})"
-        got: object = None
-        for call in self.passed.get(fid, ()):
-            origins = call.argument(name, pos)
-            if origins is None:
-                return None
-            for o in origins:
-                if o == me:
-                    continue  # a recursive call handing it on
-                t = self.type_of(o)
-                if t is None or isinstance(t, (Module, Func)):
-                    return None
-                got = t if got is None else self._common(got, t)
-                if got is None:
-                    return None
-        return got
+        q = self.params.get((fid, pos))  # what C++ passes
+        return self.cpp_object(q) if q else super()._parameter(fid, name, pos)
 
     def _common(self, a: object, b: object) -> object:
-        if a == b:
-            return a
         if not (isinstance(a, Inst) and isinstance(b, Inst)):
-            return None  # a string here, an object there
+            return super()._common(a, b)
         if a.cpp and b.cpp:
             line = set(self.lineage(b.cpp))
             for c in self.lineage(a.cpp):
@@ -394,12 +341,8 @@ class TypeModel:
         return self._inst(base) if base in self.key else None
 
     def _attribute(self, base: object, name: str) -> object:
-        if base == VALUE:
-            return VALUE
-        if isinstance(base, Module):
-            return self._module_member(base.name, name)
         if not isinstance(base, Inst):
-            return None  # a list's own methods, an unknown
+            return super()._attribute(base, name)
         cls = self._property(base, name)
         if cls is not None:
             return self._property_value(cls)
@@ -422,11 +365,7 @@ class TypeModel:
         if key in self.ann or key in self.callables:
             got = self._declared(key, module)
             return Func(got) if key in self.callables else got
-        own = self.names.find(key)
-        if own in self.returns:
-            got = {self.type_of(o) for o in self.returns[own]}
-            return Func(got.pop() if len(got) == 1 else None)
-        return Module(key)
+        return super()._module_member(module, name)
 
     def _reexport(self, module: str, name: str) -> str | None:
         """``FreeCAD.Vector`` is ``Base.Vector``: the Base and App types are in FreeCAD."""
@@ -439,7 +378,9 @@ class TypeModel:
     def member(self, origins: list[str] | None, name: str) -> tuple[str, list[str]] | None:
         """See the module docstring. Several origins must all be known; their answers add up."""
         types = [self.type_of(o) for o in origins or []]
-        if not types or any(t is None or isinstance(t, (Module, Func)) for t in types):
+        if any(isinstance(t, PyInst) and not self.closed(t.cls) for t in types):
+            return None  # a class of ours on one from elsewhere, which may have the member
+        if not types or any(t is None or isinstance(t, _NOT_OBJECTS) for t in types):
             if len(types) == 1 and isinstance(types[0], Module):
                 return self._module_endpoint(types[0].name, name)
             return None

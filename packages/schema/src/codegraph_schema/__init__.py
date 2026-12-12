@@ -36,6 +36,8 @@ Record types (schema 0.5):
             text of another object), name, write, ops (assign | augment | del | item | call |
             define), lines, recv (origins of another object: extract-py's receivers.py) (0.7)
   pyret     What a Python function returns: src, recv (origins) (0.7)
+  pyfield   What a class's attribute is given, in its body or by self.name = ...: cls, name,
+            recv (origins; null when one value is not understood) (0.7)
 """
 
 from __future__ import annotations

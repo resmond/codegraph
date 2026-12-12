@@ -2,8 +2,8 @@
 
 import pytest
 from codegraph_boundaries import freecad, rules
-from codegraph_boundaries.callers import Passed
 from codegraph_boundaries.types import TypeModel
+from codegraph_store.pynames import Passed
 
 B = "freecad-python-cpp"
 

@@ -43,7 +43,7 @@ from codegraph_schema import SCHEMA_VERSION, JsonlWriter
 from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project, names
 
 from . import flow
-from .receivers import Origins, Scope, SelfAttrs, scope_of
+from .receivers import Origins, Scope, SelfAttrs, class_attrs, scope_of
 
 
 def _files(p: Project) -> list[str]:
@@ -322,6 +322,8 @@ def _extract(
             for n in ast.iter_child_nodes(node):
                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     scopes[n] = scope_of(n.body, scope, n, f"{parent_id}.{n.name}", attrs)
+            for name, recv in origins.fields(attrs).items():
+                w.write({"t": "pyfield", "cls": parent_id, "name": name, "recv": recv})
         for n in ast.iter_child_nodes(node):
             if isinstance(n, ast.ClassDef):
                 cid = f"{parent_id}.{n.name}"
@@ -343,7 +345,7 @@ def _extract(
                 calls(n.body, cid, None, scope)  # class-body statements run once, at class creation
                 for r in _class_defines(n, cid):
                     w.write(r)
-                visit(n, cid, True, scope, SelfAttrs())
+                visit(n, cid, True, scope, class_attrs(cid, n.body, scope))
             elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fid = f"{parent_id}.{n.name}"
                 cc = 1 + sum(

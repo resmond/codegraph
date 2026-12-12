@@ -166,6 +166,13 @@ It parses every git-tracked file matching the profile's `[python]` paths. It rec
   exits, `every_exit` counts them. The loader takes the file only for a profile with
   `[flow] load = true` (graphkit-core) or `cg-load --flow`, and adds `INTO` from the block
   holding each resolved call to the callee's `entry` block.
+- *Objects of project classes* (2026-12-11): `pyfield` records what each class attribute is given, and
+  origins name `self`, `cls` and `super()`. The loader (`codegraph_store/pytypes.py`, any Python
+  project) turns `op.run()` into `CALLS {tier: 'typed'}` when every assignment seen to `op` is
+  understood. FreeCAD: 2,382 more edges; in 3,229 of its Python tests the predicted method ran at
+  947 of the 954 call sites exercised, a subclass's override at the other 7. Not followed:
+  objects stored on a module of another package (`FreeCADGui.draftToolBar`), `with ... as`,
+  tuple unpacking.
 
   Size (2026-12-11, extraction only): graphkit-core 7,543 blocks, 8,638 `NEXT`, 1,153 `INTO`;
   NodeGraphQt 5,659 / 6,121 / 775; FreeCAD Python 160,546 / 184,725 / 30,541 (`flow.jsonl`

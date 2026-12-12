@@ -144,8 +144,10 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 - A run's `rev` is the revision of the whole run; re-parsed subsets are not tracked per file
   (graph-gaps 2026-11-30).
 - Python `CALLS` (schema 0.5) cover about a tenth of FreeCAD's Python calls: on bee2c38680,
-  local 99% resolved, import 30%, self 49%, and none of the 273k calls made by attribute name
-  alone. No edge from a Python function is not proof that it calls nothing in C++ or through an
+  local 99% resolved, import 30%, self 49%, and 2.9k of the 273k calls made by attribute name
+  (tier `typed`: the object is known to be of a project class; most of the others are calls on
+  FreeCAD, Qt and built-in objects). A `typed` edge names the method of the known class; a
+  subclass's override may run instead. No edge from a Python function is not proof that it calls nothing in C++ or through an
   object. Framework dispatch (PLY grammar rules, Qt signals, command registration) has no edges.
 - Python control flow (schema 0.6) is per statement: `and`/`or`, conditional expressions and
   comprehensions do not branch; `assert`, and exceptions raised outside a `try`, are not edges;

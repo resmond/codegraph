@@ -1,6 +1,6 @@
-"""Who calls a Python function with what (codegraph_boundaries.callers)."""
+"""Who calls a Python function with what (codegraph_store.pynames)."""
 
-from codegraph_boundaries.callers import PyNames, passed_to
+from codegraph_store.pynames import PyNames, passed_to
 
 LABELS = {
     "Mod.A.a": "PyModule",

@@ -196,7 +196,7 @@ literal or a simple format string, `ast` can parse it, and its calls join to the
    its methods of those names implement the endpoints. Classes that could be either kind of
    proxy are linked to both as `pattern`.
 
-10. *Receiver types* (`types.py`). The Python extractor follows a receiver to where it comes from
+10. *Receiver types* (`types.py`, on the general Python part in `codegraph_store/pytypes.py`). The Python extractor follows a receiver to where it comes from
     (`recv`: `doc = FreeCAD.newDocument(); box = doc.addObject("Part::Box")` makes `box`
     `FreeCAD.newDocument().addObject('Part::Box')`; also through `self.x`, loops, closures and
     what project functions return, `pyret`). The lift works out its type from facts both sides
@@ -207,7 +207,7 @@ literal or a simple format string, `ast` can parse it, and its calls join to the
     - only types derived from it have it: `pattern` among those;
     - the type is known and has no such member: no link (a property the Python code added);
     - the receiver is not known: by name, as before.
-11. *Parameters* (`callers.py`). A parameter has the type that every call passes (the nearest
+11. *Parameters* (`codegraph_store/pynames.py`). A parameter has the type that every call passes (the nearest
     common base of several), when all calls to the function can be seen. Calls are followed
     through re-exports (`Draft.make_line`), constructors, `self` calls and their overrides, and
     functions handed over as arguments (`mesh_from_existing(create_nodes, ...)`). A function is

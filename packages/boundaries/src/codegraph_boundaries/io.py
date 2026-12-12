@@ -16,9 +16,11 @@ from importlib import resources
 from pathlib import Path
 
 from codegraph_schema.projects import load_project
+from codegraph_store.pynames import PyNames, passed_to
+from codegraph_store.pytypes import property_ids
 from neo4j import Driver
 
-from . import callers, cppbind, csg, freecad, rules
+from . import cppbind, csg, freecad, rules
 from .types import TypeModel
 
 RUNS_ROOT = Path("~/.cache/codegraph/runs").expanduser()
@@ -59,6 +61,8 @@ class RunFacts:
     py_imports: dict[str, list[tuple[str, list[str]]]] = field(default_factory=dict)
     py_static: set[str] = field(default_factory=set)  # methods without a self
     py_returns: dict[str, list[str]] = field(default_factory=dict)  # function -> origins
+    py_fields: dict[tuple[str, str], list[str] | None] = field(default_factory=dict)
+    py_properties: set[str] = field(default_factory=set)  # methods read without a call
     classes: dict[str, str] = field(default_factory=dict)  # C++ class usr -> qualified name
     inherits: dict[str, list[str]] = field(default_factory=dict)  # C++ class -> bases
     py_of: dict[str, str] = field(default_factory=dict)  # C++ class -> its binding class
@@ -143,6 +147,7 @@ def read_run(run: Path) -> RunFacts:
                     f.py_files[r["id"]] = r["file"]
                     if t == "pyfunc" and r.get("method"):
                         f.py_methods.setdefault(r["name"], []).append(r["id"])
+                        f.py_properties |= property_ids({r["id"]: r})
                         if "staticmethod" in r.get("decorators", ()):
                             f.py_static.add(r["id"])
                     elif t == "pyclass":
@@ -151,6 +156,8 @@ def read_run(run: Path) -> RunFacts:
                     f.py_imports.setdefault(r["src"], []).append((r["dst"], r["names"]))
                 elif t == "pyret":
                     f.py_returns[r["src"]] = r["recv"]
+                elif t == "pyfield":
+                    f.py_fields[(r["cls"], r["name"])] = r["recv"]
                 elif t == "pyattr":
                     if r["base"] not in ("self", "cls", "class"):
                         f.pyattrs.append(r)
@@ -211,7 +218,7 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
         f.py_methods,
         bid,
     )
-    names = callers.PyNames(f.py_labels, f.py_imports)
+    names = PyNames(f.py_labels, f.py_imports)
     types = TypeModel(
         lift,
         pyi,
@@ -222,8 +229,11 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
         f.fields,
         freecad.proxy_params(kinds, f.pyattrs, f.py_methods),
         f.py_returns,
-        callers.passed_to(f.py_own_calls, f.pycalls, names, f.py_bases, f.py_static),
+        passed_to(f.py_own_calls, f.pycalls, names, f.py_bases, f.py_static),
         names,
+        f.py_bases,
+        f.py_fields,
+        f.py_properties,
     )
     rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods, types)
     freecad.attribute_uses(lift, f.pyattrs, f.py_labels, f.py_files, types)

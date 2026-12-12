@@ -32,7 +32,8 @@ within one project):
   (PyModule|PyClass)-[:CONTAINS]->(PyClass|PyFunc)   (PyModule)-[:DECLARED_IN]->(File)
   (PyModule)-[:IMPORTS {names, how}]->(PyModule|PyExternal)
   (PyFunc|PyClass|PyModule)-[:CALLS {n, sites, tier}]->(PyFunc|PyClass|PyModule)   calls that
-        resolve inside the project; tier = local | import | self (0.5)
+        resolve inside the project; tier = local | import | self (0.5) | typed (an object of
+        a project class, pytypes.py)
   (:BasicBlock {id, fn, key, kind, line, end, stmts, idom, every_path, every_exit, reachable})
         a Python function's control flow (flow.jsonl; loaded with the profile's [flow] load or
         cg-load --flow; 0.6): (PyFunc)-[:CONTAINS]->(BasicBlock),
@@ -57,6 +58,9 @@ from pathlib import Path
 from typing import Any
 
 from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project
+
+from .pynames import PyNames, passed_to
+from .pytypes import PyModel, property_ids
 
 KIND_LABEL = {
     "FUNCTION_DECL": "Function",
@@ -336,6 +340,8 @@ def read_python(g: Graph, path: Path) -> None:
         g.notes["python_missing"] += 1
         return
     imports, pycalls, attrs, bases = [], [], [], {}
+    returns: dict[str, list[str]] = {}
+    fields: dict[tuple[str, str], list[str] | None] = {}
     with path.open(encoding="utf-8") as fh:
         for line in fh:
             r = json.loads(line)
@@ -357,6 +363,10 @@ def read_python(g: Graph, path: Path) -> None:
                 pycalls.append(r)
             elif t == "pyattr":
                 attrs.append(r)
+            elif t == "pyret":
+                returns[r["src"]] = r["recv"]
+            elif t == "pyfield":
+                fields[(r["cls"], r["name"])] = r["recv"]
             elif t == "pyerror":
                 g.notes["py_parse_errors"] += 1
 
@@ -388,7 +398,7 @@ def read_python(g: Graph, path: Path) -> None:
         seen[key] = {"a": src, "b": target, "how": how, "names": sorted(set(r.get("names", [])))}
     g.rels["IMPORTS"] = list(seen.values())
 
-    _py_calls(g, pycalls, bases)
+    _py_calls(g, pycalls, bases, py_model(g, imports, pycalls, bases, returns, fields))
     _py_attrs(g, attrs, bases)
 
     # Python nodes in test code (same rule as File.test), so "tests for a function" works.
@@ -497,14 +507,33 @@ def _py_attrs(g: Graph, attrs: list[dict], bases: dict[str, list[str]]) -> None:
         g.rels[key].append(e)
 
 
-def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> None:
+def py_model(g: Graph, imports, pycalls, bases, returns, fields) -> PyModel:
+    """What the project's Python objects are (pytypes.py), from one run's records."""
+    labels = {i: la for la in ("PyModule", "PyClass", "PyFunc") for i in g.py[la]}
+    named: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
+    for r in imports:
+        if r.get("names"):
+            named[r["src"]].append((r["dst"], r["names"]))
+    names = PyNames(labels, named)
+    funcs = g.py["PyFunc"]
+    static = {i for i, f in funcs.items() if "staticmethod" in f.get("decorators", ())}
+    own = [r for r in pycalls if r["tier"] != "name"]
+    passed = passed_to(own, [r for r in pycalls if r["tier"] == "name"], names, bases, static)
+    return PyModel(names, bases, returns, passed, fields, property_ids(funcs))
+
+
+def _py_calls(
+    g: Graph, pycalls: list[dict], bases: dict[str, list[str]], types: PyModel | None = None
+) -> None:
     """Resolve ``pycall`` records to project functions, classes and modules (schema 0.5).
 
     ``local`` / ``import`` targets match a Python id exactly, else by a unique dotted suffix
     (FreeCAD imports workbench modules by their short name: ``importCSG`` is
     ``Mod.OpenSCAD.importCSG``). ``self`` calls look the method up in the class, then in its
-    bases (``base_ids``, resolved the same way), breadth first. Calls that resolve outside the
-    project, and ``name`` calls, are not loaded: the boundary lift joins them to endpoints."""
+    bases (``base_ids``, resolved the same way), breadth first. ``name`` calls on an object of a
+    project class (``types``) are linked with tier ``typed``. Calls that resolve outside the
+    project, and the other ``name`` calls, are not loaded: the boundary lift joins them to
+    endpoints."""
     ids, find = _finder(g)
 
     def method(cls: str, name: str) -> str | None:
@@ -528,19 +557,26 @@ def _py_calls(g: Graph, pycalls: list[dict], bases: dict[str, list[str]]) -> Non
             dst = find(r["target"])
         else:
             dst = None
+        dsts = [dst] if dst else []
         g.notes[f"pycall_{tier}"] += 1
-        if dst is None or r["src"] not in ids:
+        if tier == "name" and types is not None and r.get("recv"):
+            hits = types.called(r["recv"], r["name"])
+            if hits is not None:
+                g.notes["pycall_typed" if hits else "pycall_typed_no_such_method"] += 1
+                dsts, tier = hits, "typed"
+        if not dsts or r["src"] not in ids:
             g.notes[f"pycall_{tier}_unresolved"] += 1
             continue
         file = g.py["PyFunc"].get(r["src"], g.py["PyClass"].get(r["src"], {})).get("file")
         file = file or g.py["PyModule"].get(r["src"], {}).get("file", "?")
-        e = edges.setdefault(
-            (r["src"], dst), {"a": r["src"], "b": dst, "n": 0, "sites": [], "tier": tier}
-        )
-        e["n"] += 1
-        g.call_sites.append((r["src"], r["line"], dst))
-        if len(e["sites"]) < MAX_SITES:
-            e["sites"].append(f"{file}:{r['line']}:{r['col'] + 1}")
+        for dst in dsts:
+            e = edges.setdefault(
+                (r["src"], dst), {"a": r["src"], "b": dst, "n": 0, "sites": [], "tier": tier}
+            )
+            e["n"] += 1
+            g.call_sites.append((r["src"], r["line"], dst))
+            if len(e["sites"]) < MAX_SITES:
+                e["sites"].append(f"{file}:{r['line']}:{r['col'] + 1}")
     g.rels["PY_CALLS"] = list(edges.values())
 
 

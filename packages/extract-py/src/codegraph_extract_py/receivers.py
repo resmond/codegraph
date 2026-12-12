@@ -9,6 +9,8 @@ text, normalised so that the lift can parse it again:
 - ``x[0]``: an element of ``x`` (a subscript, or the variable of a loop over ``x``);
 - ``_param_('<function id>', 'obj', 1)``: the parameter at that position (``self`` is 0;
   -1 for one that can only be given by name);
+- ``_self_('<class id>')``: an object of the class (or of one derived from it), ``_class_('<class
+  id>')`` the class itself, ``_super_('<class id>')`` the object seen as its base classes;
 - ``_value_``: a literal, a comparison, an f-string: never an object of another language;
 - ``_items_``: a list, tuple, set, dict or comprehension; its elements are not followed.
 
@@ -67,9 +69,26 @@ class Scope:
 
 @dataclass(eq=False)
 class SelfAttrs:
-    """``self.x = value`` in all methods of one class: name -> [(value, the method's scope)]."""
+    """``self.x = value`` in all methods of one class, and ``x = value`` in its body:
+    name -> [(value, the scope it is written in)]."""
 
+    cls: str = ""  # the class's id
     names: dict[str, list[tuple[object, Scope]]] = field(default_factory=dict)
+
+
+def class_attrs(cls: str, body, scope: Scope) -> SelfAttrs:
+    """A class's attributes, so far those its body assigns."""
+    out = SelfAttrs(cls)
+    for n in body:
+        targets = n.targets if isinstance(n, ast.Assign) else []
+        if isinstance(n, ast.AnnAssign) and n.value is not None:
+            targets = [n.target]
+        for t in targets:
+            names: dict[str, list] = {}
+            _bind(t, n.value, names, [], None)
+            for name, values in names.items():
+                out.names.setdefault(name, []).extend((v, scope) for v in values)
+    return out
 
 
 def _in_scope(body):
@@ -109,11 +128,16 @@ def scope_of(
     if fn is not None:
         a = fn.args
         params = [*a.posonlyargs, *a.args]
-        static = any(isinstance(d, ast.Name) and d.id == "staticmethod" for d in fn.decorator_list)
-        if cls is not None and params and not static:
+        decorators = {d.id for d in fn.decorator_list if isinstance(d, ast.Name)}
+        if cls is not None and params and "staticmethod" not in decorators:
             s.self_name = params[0].arg
         for i, p in enumerate(params):
             s.names[p.arg] = [_Param(f"_param_({fid!r}, {p.arg!r}, {i})")]
+        if s.self_name and cls.cls:
+            of_class = "classmethod" in decorators or fn.name in ("__new__", "__init_subclass__")
+            s.names[s.self_name] = [
+                _Param(f"{'_class_' if of_class else '_self_'}({cls.cls!r})"),
+            ]
         for p in a.kwonlyargs:
             s.names[p.arg] = [_Param(f"_param_({fid!r}, {p.arg!r}, -1)")]
         for p in (a.vararg, a.kwarg):
@@ -247,15 +271,20 @@ class Origins:
                 and scope.attrs is not None
             ):
                 values = scope.attrs.names.get(n.attr)
-                if not values:
-                    return None
-                return self._binding((scope.attrs, n.attr), values, seen, depth)
+                if values:
+                    return self._binding((scope.attrs, n.attr), values, seen, depth)
+                # a method, or a base class's attribute: what the class is, is known
             return self._suffix(self._expr(n.value, scope, seen, depth + 1), f".{n.attr}")
         if isinstance(n, ast.Subscript):
             if isinstance(n.slice, ast.Slice):
                 return self._expr(n.value, scope, seen, depth + 1)
             return self._suffix(self._expr(n.value, scope, seen, depth + 1), "[0]")
         if isinstance(n, ast.Call):
+            if isinstance(n.func, ast.Name) and n.func.id == "super" and not n.args:
+                s = scope
+                while s is not None and s.attrs is None:
+                    s = s.parent
+                return frozenset([f"_super_({s.attrs.cls!r})"]) if s and s.attrs.cls else None
             first = n.args[0] if n.args else None
             for k in n.keywords:
                 if first is None and k.arg == "type":
@@ -266,8 +295,6 @@ class Origins:
         return None
 
     def _name(self, name: str, scope: Scope, seen, depth) -> frozenset[str] | None:
-        if name == scope.self_name:
-            return None  # the class itself: calls and fields of self are resolved elsewhere
         s = scope
         while s is not None:
             if name in s.names:
@@ -284,3 +311,14 @@ class Origins:
             return None
         got = self._union(self._expr(v, scope, (), 0) for v in values)
         return sorted(got) if got else None
+
+    def fields(self, attrs: SelfAttrs) -> dict[str, list[str] | None]:
+        """What each attribute of a class is given; ``None`` when one value is unknown. Left out
+        when only ``None`` is."""
+        out = {}
+        for name, values in sorted(attrs.names.items()):
+            self._steps = 0
+            got = self._binding((attrs, name), values, (), 0)
+            if got != frozenset():
+                out[name] = None if got is None else sorted(got)
+        return out

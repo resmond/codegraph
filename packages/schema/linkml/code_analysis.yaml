@@ -466,12 +466,13 @@ slots:
       A Python call that resolves inside the project: PyFunc, PyClass (class body) or PyModule
       (module level) -> the PyFunc, PyClass or PyModule called. Schema 0.5. tier: local (a
       name defined in the same module), import (through the module's imports, matched exactly or
-      by a unique dotted suffix), self (self.m() / cls.m(), found in the class or its bases).
+      by a unique dotted suffix), self (self.m() / cls.m(), found in the class or its bases),
+      typed (obj.m() where obj is known to be of a project class; an override may run instead).
       Calls that resolve outside the project and calls by attribute name alone stay in
       python.jsonl for the boundary lift.
     any_of: [{range: PyFunc}, {range: PyClass}, {range: PyModule}]
     multivalued: true
-    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; tier: local|import|self", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; tier: local|import|self|typed", profile: dev, provenance: added, status: active}
   uses_type:
     domain: Function
     range: Symbol
