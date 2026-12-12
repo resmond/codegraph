@@ -1,6 +1,6 @@
 # Cypher queries
 
-`starter/`: 20 read-only queries for getting to know the graph (schema, callers/callees, class
+`starter/`: read-only queries for getting to know the graph (schema, callers/callees, class
 hierarchy, members, workbench coupling, hotspots, untested complex code, tests for a function,
 change impact, include fan-in, git co-change, Python importers; schema 0.2: overriders,
 call sites for an edit list, callers through virtual dispatch, override chains).

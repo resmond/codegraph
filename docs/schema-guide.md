@@ -137,6 +137,16 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 - `test: true` (on `:Function`, `:File`, and from schema 0.5 `:PyFunc` and `:PyClass`) means "in test code": test cases, but also fixtures
   and helpers (`SetUp`, test-helper classes). FreeCAD's gtest cases are `*_Test::TestBody`;
   filter on that when the question is about test cases only.
+- "Which tests cover this function?": `uv run cg-tests-for <name>` (or `--diff A..B`) rather than a
+  variable-length `CALLS` pattern. Nearly every test reaches nearly everything through a few
+  busy functions; the tool ranks by how specific the path is, crosses between Python and C++,
+  and prints the commands that run the tests. Query 36 is the plain-Cypher short version.
+  It ranks likely tests, it does not prove coverage. Checked on 2026-12-11 by running the suggested
+  tests under a debugger (freecad, bee2c38680): of 104 sampled functions that had an answer, one
+  of the top three tests entered the function for 61 (59%; three random tests: 10%). By trust word:
+  `sure` 75%, `typed` 68%, `by name` 35%, `likely` 18%; by cost: under 3, 95%; 3 to 6, 56%; over 6,
+  33%. Left out: 272 of the 400 functions drawn, for which the tool found no test, and 23 the
+  debugger could not observe (the compiler folds them into their callers).
 
 ## Known limits
 - Methods declared by a macro (`PROPERTY_HEADER_WITH_OVERRIDE`, Qt's `Q_OBJECT`, ...) are
@@ -157,7 +167,9 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 - C++ control flow (schema 0.7) is built from statement cursors: `&&`, `||` and `?:` do not
   branch; only a `throw` statement raises (not the calls that throw); `abort()` and
   `[[noreturn]]` calls fall through; macros that hide control flow (`Q_ASSERT`, `PY_TRY`) are
-  one statement. "On every path" for a set of calls: use the cut (query 31), not one block's
+  one statement. A constructor's written initializer list is one block, `init`, before the body;
+  calls in default arguments belong to no block. When two files define the same USR (`main`),
+  only the definition the symbol points at has blocks. "On every path" for a set of calls: use the cut (query 31), not one block's
   flag, when the calls sit in different branches.
 - Field writes and reads (schema 0.7) are syntactic. C++: a non-const method called on a field
   counts as a write even if it changes nothing; writes through references or pointers to a

@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from codegraph_store.model import build_graph
+from codegraph_store.model import Graph, build_graph, read_cpp
 
 
 def _w(path: Path, recs: list[dict]) -> None:
@@ -191,3 +191,62 @@ def test_python_imports(tmp_path):
     assert g.rels["PY_CONTAINS"] == [
         {"a": "Mod.Part.A", "b": "Mod.Part.A.K", "la": "PyModule", "lb": "PyClass"}
     ]
+
+
+def _flow_tu(file: str, line: int, body: list[str], call: int) -> list[dict]:
+    """A TU defining ``main`` with a straight line of blocks, calling ``f`` on line ``call``."""
+    keys = ["entry", *body, "exit"]
+    blocks = [
+        {
+            "t": "cppblock",
+            "id": f"main#{k}",
+            "fn": "main",
+            "key": k,
+            "kind": k if k in ("entry", "exit") else "code",
+            "line": line + i,
+            "end": line + i,
+        }
+        for i, k in enumerate(keys)
+    ]
+    return [
+        _sym("main", file, line, True, kind="FUNCTION_DECL"),
+        *blocks,
+        *(
+            {"t": "cppflow", "a": f"main#{a}", "b": f"main#{b}", "kind": "fall"}
+            for a, b in zip(keys, keys[1:], strict=False)
+        ),
+        {
+            "t": "edge",
+            "k": "calls",
+            "src": "main",
+            "dst": "f",
+            "n": 1,
+            "sites": [f"{file}:{call}:3"],
+        },
+    ]
+
+
+def test_two_definitions_of_one_usr_are_not_mixed(tmp_path):
+    run = tmp_path / "run"
+    (run / "tus").mkdir(parents=True)
+    f = [
+        _sym("f", "src/f.cpp", 1, True),
+        {"t": "cppblock", "id": "f#entry", "fn": "f", "key": "entry", "kind": "entry", "line": 1},
+    ]
+    _w(run / "tus" / "a.jsonl", f + _flow_tu("src/MainB.cpp", 50, ["body.0", "body.1"], 52))
+    _w(run / "tus" / "b.jsonl", _flow_tu("src/MainA.cpp", 10, ["body.0"], 11))
+    g = Graph()
+    read_cpp(g, run)
+    assert g.symbols["main"]["file"] == "src/MainA.cpp"
+    assert {i: b["line"] for i, b in g.blocks.items() if b["fn"] == "main"} == {
+        "main#entry": 10,
+        "main#body.0": 11,
+        "main#exit": 12,
+    }
+    assert {(r["a"], r["b"]) for r in g.rels["NEXT"]} == {
+        ("main#entry", "main#body.0"),
+        ("main#body.0", "main#exit"),
+    }
+    assert g.rels["INTO"] == [{"a": "main#body.0", "b": "f#entry", "lines": [11]}]
+    assert g.notes["cpp_flow_function_defined_twice"] == 1
+    assert g.notes["cpp_flow_calls_in_another_file"] == 1

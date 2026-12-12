@@ -162,3 +162,60 @@ PyObject* m(PyObject* args) {
     assert ("body.1.then.0", "exit", "raise") in edges(f)
     assert p["body.2"]["every_path"] and p["body.2"]["every_valid_path"]
     assert not p["body.2"]["every_exit"]
+
+
+INIT = """
+struct Ui { Ui(int); };
+namespace ns { struct Base { Base(int); }; }
+struct D : ns::Base {
+  D(int n);
+  D();
+  template <class T> D(T t, int n) : ns::Base(n), m(n) { m = 2; }
+  int m; Ui* ui; int plain = 3;
+};
+D::D(int n)
+  : ns::Base(n)
+  , m(n)
+  , ui(new Ui(n))
+{
+  if (n) { m = 1; }
+}
+D::D() : D(0) {}
+struct E { E(int = 1); int m; };
+E::E(int) { m = 1; }
+template <class T> struct F { T a; F(T t) : a(t) { a = t; } };
+template <class T> auto g(T t) -> decltype(t) { return t; }
+"""
+
+
+def _all(tmp_path: Path, src: str) -> list:
+    if not LIB.exists():
+        pytest.skip("libclang 21 not installed")
+    if not ci.Config.loaded:
+        ci.Config.set_library_file(str(LIB))
+    f = tmp_path / "f.cpp"
+    f.write_text(src)
+    tu = ci.Index.create().parse(str(f), args=["-std=c++17"])
+    assert not [d for d in tu.diagnostics if d.severity >= ci.Diagnostic.Error]
+    found = [c for c in tu.cursor.walk_preorder() if c.kind.is_declaration() and c.is_definition()]
+    return [(c, flow.build(c)) for c in found if flow.build(c)]
+
+
+def test_initializer_list_is_a_block_before_the_body(tmp_path):
+    fns = {(c.spelling, c.location.line): x for c, x in _all(tmp_path, INIT)}
+    f, p = fns[("D", 10)]
+    b = f.blocks["init"]
+    assert (b.kind, b.line, b.end, b.stmts) == ("code", 11, 13, 3)
+    assert {("entry", "init", "fall"), ("init", "body.0", "fall")} <= edges(f)
+    assert p["init"]["every_path"] and "init" in p["body.0.then.0"]["doms"]
+    f, _ = fns[("D", 17)]  # delegates, with an empty body
+    assert {("entry", "init", "fall"), ("init", "exit", "fall")} == edges(f)
+    assert f.blocks["init"].stmts == 1
+
+
+def test_initializer_list_of_templates_and_what_is_not_one(tmp_path):
+    fns = {c.spelling.split("<")[0] + str(c.location.line): x[0] for c, x in _all(tmp_path, INIT)}
+    assert fns["D7"].blocks["init"].stmts == 2
+    assert fns["F20"].blocks["init"].stmts == 1
+    assert "init" not in fns["E19"].blocks
+    assert "init" not in fns["g21"].blocks  # a trailing return type is not an initializer
