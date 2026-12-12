@@ -104,3 +104,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Missing or misleading fact: they derive from `MeasureBaseExtendable<...>`, and clang records each instance of that template as a class of its own with no bases, so the chain to `App::DocumentObject` stops there. The type lift bridges to the template only when the instance is not in the graph
 - Would be fixed by: in `cg-lift-types`, going on at the class template when an instance has no bases (as `cpp_effects.py` in `experiments/execute-audit/` now does)
 - **Fixed in the type lift (2026-12-11), in the graph from the next load:** compared on the loaded graph without writing: 7 types added (314 -> 321 from the lift), each deriving from `Measure::MeasureBase`, with 21 properties; nothing removed or changed
+
+## 2026-12-11 Which modules need each other? (structure trial)
+- Asked: cycles between FreeCAD's modules, from the links between their files
+- Graph answer: wrong for Sketcher and TechDraw. `Sketcher/Gui/CommandConstraints.cpp` seems to read a field in `TechDraw/Gui/CommandCreateDims.cpp`
+- Missing or misleading fact: both files define a class `GeomSelectionSizes` at global scope. clang gives both the same USR, so they are one node, filed where it was parsed first. `DependencyList`, `Vertex` and `Edge` (`App/private/DocumentP.h`, `Spreadsheet/App/Sheet.cpp`) are the same case
+- Would be fixed by: in the extractor, making the USR of a global symbol defined in two `.cpp` files distinct per file; until then, distrust a link between modules that rests on one global name
