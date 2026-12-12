@@ -78,6 +78,15 @@ Reported as unmatched, correctly: 68 `getViewProviderName` owners that are templ
 names that are not view-provider types; 6 Python property types that are not property types;
 1 template parent and 1 workbench class (`_TEMPLATE_`, a code-generator stub) not in the graph.
 
+**`CREATES` (2026-12-12).** The scan also links code to the types it makes objects of:
+`addObject("T")`, `newObject`, `newObjectAt`, C++ `addObject<T>()` and the same calls inside command
+strings, in both languages, also when the string is built in a variable first. On 7b5a47867b: 2,583
+links, with 16 places not linked: 6 whose name is no registered type and 10 outside any function the
+graph has. `cg-scan-types` lists the unregistered names. Docstrings, comments and code put out of use
+in quotes do not count; a name put together at run time (`"Part::LinkArray" + kind`) is not seen. A
+command's place is the line its string starts on. Compared place by place with `git grep` over the
+Python files, each difference was one of these, or a call over several lines that grep misses.
+
 ## Pitfalls found while checking
 
 - **Extension counts.** 295 classes derive from `App::Extension`, but most are objects or view

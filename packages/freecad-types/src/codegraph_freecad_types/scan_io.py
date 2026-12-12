@@ -123,6 +123,18 @@ def read_inputs(driver: Driver, db: str) -> tuple[GraphInputs, list[str]]:
             r["f"]
             for r in rows("MATCH (m:PyModule {project: 'freecad'}) RETURN m.file AS f ORDER BY f")
         ]
+        modules = {
+            r["f"]: r["u"]
+            for r in rows("MATCH (m:PyModule {project: 'freecad'}) RETURN m.file AS f, m.uid AS u")
+        }
+        functions: dict[str, list[tuple[int, int, str, str]]] = {}
+        for r in rows(
+            "MATCH (f:Function {project: 'freecad'}) WHERE f.def RETURN f.file AS f, f.line AS l, "
+            "f.end AS e, f.uid AS u, f.qname AS q UNION ALL "
+            "MATCH (f:PyFunc {project: 'freecad'}) RETURN f.file AS f, f.line AS l, f.end AS e, "
+            "f.uid AS u, f.id AS q"
+        ):
+            functions.setdefault(r["f"], []).append((r["l"], r["e"], r["u"], r["q"]))
         cpp_files = [
             r["p"]
             for r in rows(
@@ -141,6 +153,8 @@ def read_inputs(driver: Driver, db: str) -> tuple[GraphInputs, list[str]]:
         pyclass_ids,
         pymodule_files,
         fields,
+        functions,
+        modules,
     ), cpp_files
 
 
@@ -175,7 +189,7 @@ def write_scan(driver: Driver, db: str, r: ScanResult) -> dict[str, int]:
             "DETACH DELETE t RETURN count(*)"
         )
         run(
-            "MATCH ()-[x:HAS_VIEW_PROVIDER|BASED_ON|PROVIDES_TYPE|GUI_CLASS]->() DELETE x "
+            "MATCH ()-[x:HAS_VIEW_PROVIDER|BASED_ON|PROVIDES_TYPE|GUI_CLASS|CREATES]->() DELETE x "
             "RETURN count(*)"
         )
         run(
@@ -288,7 +302,22 @@ def write_scan(driver: Driver, db: str, r: ScanResult) -> dict[str, int]:
             rows=[{"w": a, "t": t} for a, t in r.provides],
         )
 
+        rows = [
+            {"u": u, "t": t, "how": how, "sites": sites} for (u, t, how), sites in r.creates.items()
+        ]
+        w["CREATES"] = sum(
+            run(
+                f"UNWIND $rows AS x MATCH (c:{label} {{uid: x.u}}) "
+                "MATCH (t:DocumentObjectType {type_name: x.t}) "
+                "CREATE (c)-[:CREATES {how: x.how, n: size(x.sites), sites: x.sites}]->(t) "
+                "RETURN count(*)",
+                rows=rows,
+            )
+            for label in ("Symbol", "PyFunc", "PyModule")
+        )
+
         expected = {
+            "CREATES": len(r.creates),
             "DERIVES_FROM": len(r.derives),
             "HAS_VIEW_PROVIDER": len(r.view_providers),
             "BASED_ON": len(r.based_on),

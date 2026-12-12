@@ -108,15 +108,15 @@ text = { find = '\bimportCSG\.open\(', in = ["src/Mod/OpenSCAD/OpenSCADTest/*.py
 
 [[question]]
 id = "python-tests-creating-a-box"
-ask = "Which test functions create a Part::Box?"
+ask = "Which test functions of the Part module create a Part::Box?"
 goal = "change-planning"
 project = "freecad"
 from = "graph-gaps 2026-12-11 (cg-tests-for)"
-gap = "calls keep no literal arguments outside the CSG handlers: nothing links addObject('Part::Box') to the type"
+gap = "CREATES (type scan, 2026-12-12) is in the graph from the next FreeCAD load: then drop this gap"
 recall = 0.0
 cypher = '''
 MATCH (t:PyFunc {project: $project, test: true})-[:CREATES]->(:DocumentObjectType {type_name: 'Part::Box'})
-RETURN t.file + '::' + t.name'''
+WHERE t.file STARTS WITH 'src/Mod/Part/' RETURN t.file + '::' + t.name'''
 text = { find = 'addObject\(\s*["\x27]Part::Box["\x27]', in = ["src/Mod/Part/parttests/*.py", "src/Mod/Part/TestPart*.py"], give = "function" }
 
 [[question]]
@@ -136,12 +136,25 @@ ask = "Which functions of the CSG importer create a Part::MultiFuse?"
 goal = "change-planning"
 project = "freecad"
 from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
-gap = "`creates` is on the format links of grammar handlers only; the object is made in a helper, fuse()"
+gap = "CREATES (type scan, 2026-12-12) is in the graph from the next FreeCAD load: then drop this gap"
 recall = 0.0
 cypher = '''
-MATCH (f:PyFunc {project: $project})-[u:USES]->(:Endpoint {scheme: 'csg-node'})
-WHERE 'Part::MultiFuse' IN u.creates AND f.file ENDS WITH '/importCSG.py' RETURN DISTINCT f.file + '::' + f.name'''
+MATCH (f:PyFunc {project: $project})-[:CREATES]->(:DocumentObjectType {type_name: 'Part::MultiFuse'})
+WHERE f.file ENDS WITH '/importCSG.py' RETURN f.file + '::' + f.name'''
 text = { find = 'addObject\(\s*["\x27]Part::MultiFuse["\x27]', in = ["src/Mod/OpenSCAD/importCSG.py"], give = "function" }
+
+[[question]]
+id = "cpp-creating-a-link"
+ask = "Which lines of C++ create an App::Link, directly or through a Python command?"
+goal = "change-planning"
+project = "freecad"
+from = "graph-gaps 2026-12-07 (objects created by type name)"
+gap = "CREATES (type scan, 2026-12-12) is in the graph from the next FreeCAD load: then drop this gap"
+recall = 0.0
+cypher = '''
+MATCH (f:Function {project: $project})-[c:CREATES]->(:DocumentObjectType {type_name: 'App::Link'})
+WHERE f.file STARTS WITH 'src/' UNWIND c.sites AS site RETURN site'''
+text = { find = 'addObject(<App::Link>\(|\(\\?["\x27]App::Link\\?["\x27])', in = ["src/*.cpp", "src/*.h"], not = '^\s*(//|\*)' }
 
 [[question]]
 id = "history-checkobjshape"
