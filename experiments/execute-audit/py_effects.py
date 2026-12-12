@@ -14,7 +14,7 @@ from collections import defaultdict, deque
 from dataclasses import replace
 
 from codegraph_store.pynames import PyNames
-from cpp_effects import WRITTEN, Effect, Source
+from cpp_effects import WRITTEN, Effect, Source, last_name
 
 DOC_CALLS = {
     "copyObject", "moveObject", "removeObject", "openTransaction", "commitTransaction",
@@ -59,6 +59,7 @@ class PyAudit:
         source: Source,
         properties: set[str],  # property names declared anywhere, C++ or Python
         output: set[str] = frozenset(),
+        links: set[str] = frozenset(),  # properties declared as links to an object
     ) -> None:
         self.funcs = {r["id"]: r for r in records if r["t"] == "pyfunc"}
         self.classes = {r["id"]: r for r in records if r["t"] == "pyclass"}
@@ -72,7 +73,7 @@ class PyAudit:
         for r in calls:
             for site in r["sites"]:
                 self.resolved[(r["a"], site.split(":", 1)[1])].add(r["b"])
-        self.s, self.properties, self.output = source, properties, output
+        self.s, self.properties, self.output, self.links = source, properties, output, links
         labels = {r["id"]: "PyModule" for r in records if r["t"] == "pymod"}
         labels |= dict.fromkeys(self.classes, "PyClass") | dict.fromkeys(self.funcs, "PyFunc")
         names = PyNames(labels)
@@ -149,9 +150,35 @@ class PyAudit:
     def effects(self, cls: str) -> dict[Effect, tuple[str, ...]]:
         found: dict[Effect, tuple[str, ...]] = {}
         self._walk(cls, self.method(cls, "execute"), found, None)
+        return self._changed(cls, found, set())
+
+    def reaction(self, cls: str, changed: set[str]) -> dict[Effect, tuple[str, ...]]:
+        """What the proxy does when someone else changes these properties of its object."""
+        return self._changed(cls, {}, changed)
+
+    def _class_text(self, cls: str) -> str:
+        return "\n".join(
+            "\n".join(self.s.lines(r["file"])[r["line"] - 1 : r["end"]])
+            for r in map(self.classes.get, self.line(cls))
+        )
+
+    def references(self, cls: str) -> set[str]:
+        """The properties it adds that name faces or edges of another object."""
+        kinds = r"App::Property(?:LinkSub|XLinkSub|XLink)(?:List)?(?:Global|Child|Hidden)?"
+        return set(re.findall(rf'"{kinds}",\s*"(\w+)"', self._class_text(cls)))
+
+    def declared(self, cls: str) -> set[str]:
+        return set(re.findall(r'"App::Property\w+",\s*"(\w+)"', self._class_text(cls)))
+
+    def extensions(self, cls: str) -> set[str]:
+        """C++ extensions it gives its object at run time."""
+        found = re.findall(r'(?<!v)obj\.addExtension\(\s*"([\w:]+)"', self._class_text(cls))
+        return {re.sub("Python$", "", x) for x in found}
+
+    def _changed(self, cls: str, found: dict, seed: set[str]) -> dict:
         written: set[str] = set()
-        for _ in range(3):  # setting a property calls the proxy's onChanged(obj, name)
-            now = {e.what.rsplit(".", 1)[-1] for e in found if e.kind in WRITTEN}
+        for _ in range(4):  # setting a property calls the proxy's onChanged(obj, name)
+            now = seed | {last_name(e.what) for e in found if e.kind in WRITTEN}
             if now == written:
                 break
             written = now
@@ -231,6 +258,17 @@ class PyAudit:
                 return k
         return "value"
 
+    def _linked(self, fn: str, mine: frozenset, name: str) -> bool:
+        """A local variable only ever set from a property of the object that is a link."""
+        if not re.fullmatch(r"\w+", name):
+            return False
+        f = self.funcs[fn]
+        text = "\n".join(self.s.lines(f["file"])[f["line"] - 1 : f["end"]])
+        sets = re.findall(rf"^\s*{name}\s*=\s*(.+)$", text, re.M)
+        own = "|".join(sorted(mine)) or "(?!)"
+        got = [re.fullmatch(rf"(?:{own})\.(\w+)", x.strip()) for x in sets]
+        return bool(got) and all(m and m.group(1) in self.links for m in got)
+
     def _step(self, cls: str, fn: str, mine: frozenset):
         f = self.funcs.get(fn)
         if not f:
@@ -249,6 +287,8 @@ class PyAudit:
                 kind = "object" if foreign and self.method(f["parent"], "execute") else "own"
             if kind == "object" and name == "Value":  # obj.Length.Value = x sets obj.Length
                 kind, base, name = "own", base.rsplit(".", 1)[0], base.rsplit(".", 1)[-1]
+            if kind == "unknown" and self._linked(fn, mine, base):
+                kind = "object"
             for line in r["lines"]:
                 if kind == "own":
                     if name == "Placement":

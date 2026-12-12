@@ -18,7 +18,9 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from codegraph_schema.projects import load_project
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from codegraph_schema.projects import load_project  # noqa: E402
+from cpp_effects import WRITTEN, last_name  # noqa: E402
 
 MODULES = """TestArch TestAssemblyWorkbench TestCAMApp TestDraft TestFemApp TestOpenSCADApp
 TestPartApp TestPartDesignApp TestSketcherApp TestSpreadsheet TestTechDrawApp Document""".split()
@@ -51,7 +53,7 @@ def observe(module: str, out: Path, root: Path) -> None:
         )
 
 
-def compare(rows: list[dict], types: list[str], seen: list[dict]) -> str:
+def compare(rows: list[dict], types: list[str], reactions: list[dict], seen: list[dict]) -> str:
     effects = {t: [] for t in types}
     for r in rows:
         effects[f"{r['side']} {r['type']}"].append(r)
@@ -66,36 +68,63 @@ def compare(rows: list[dict], types: list[str], seen: list[dict]) -> str:
         cpp = effects.get("cpp " + re.sub("Python$", "", base), [])
         return None if len(hits) > 1 else (effects["py " + hits[0]] if hits else []) + cpp
 
+    def base_of(key: str) -> tuple[list[str], str]:
+        """(its type names in the audit: proxy, C++ type; readable name)"""
+        name, _, base = key.partition("|")
+        cpp = "cpp " + re.sub("Python$", "", base or name)
+        hits = [t for t in py if t == name[3:] or t.endswith("." + name[3:])]
+        return ([f"py {hits[0]}"] if base and len(hits) == 1 else []) + [cpp], name[-40:]
+
+    size = defaultdict(int)  # type -> how many properties it has
+    for r in reactions:
+        size[f"{r['side']} {r['type']}"] = r["properties"]
+    react = defaultdict(dict)  # type -> trigger -> properties the holder ends up changing
+    for r in reactions:
+        sets = {last_name(e["what"]) for e in r["effects"] if e["kind"] in WRITTEN}
+        react[f"{r['side']} {r['type']}"][r["trigger"]] = sets | set(r["changed"])
+
+    def reacts(holder: str, trigger: str) -> set[str]:
+        """What the holder changes of itself: its proxy's and its C++ type's parts together."""
+        return set().union(*(react[t].get(trigger, ()) for t in base_of(holder)[0]))
+
     recomputed, own, out = Counter(), defaultdict(set), defaultdict(set)
     for d in seen:
         recomputed.update(d["recomputed"])
-        for me, what, who, _other, prop, _n in d["changes"]:
+        for me, what, who, other, prop, _n in d["changes"]:
             if what == "changed" and who == "own":
                 own[me].add(prop)
             elif what != "changed" or who == "other":
-                out[me].add(prop if what == "changed" else what)
+                out[me].add((other, prop) if what == "changed" else ("", what))
     known = {k: p for k in recomputed if (p := predicted(k)) is not None}
 
     def names(k: str, own_too: bool) -> set[str]:
         return {
-            re.split(r"::|\.|->", r["what"])[-1]
+            last_name(r["what"])
             for r in known[k]
             if own_too or r["kind"] in STRONG or r["kind"] == "new-object"
         }
 
     hit = sum(len(own[k] & names(k, True)) for k in known)
     total = sum(len(own[k]) for k in known)
-    sorts, left = Counter(), []
+    sorts, left, lucky = Counter(), [], []
     for k in sorted(known):
         kinds = {r["kind"] for r in known[k]}
-        for what in sorted(out[k]):
-            if ACTIONS.get(what, {what}) & names(k, False):
-                sort = "that very change predicted"
+        for holder, what in sorted(out[k]):
+            named = names(k, False)
+            if ACTIONS.get(what, {what}) & named:
+                sort = "set by the recompute itself, predicted"
+            elif holder and "link-update" in kinds and what in reacts(holder, "shape"):
+                sort = "knock-on of the changed shape, predicted"
+                # a property of the holder picked at random would be in the prediction this often
+                has = sum(size[t] for t in base_of(holder)[0])
+                lucky.append(len(reacts(holder, "shape")) / max(has, 1))
+            elif holder and any(what in reacts(holder, p) for p in named):
+                sort = "knock-on of a property it set, predicted"
             elif "property-by-pointer" in kinds and what not in ACTIONS:
                 sort = "only as 'some property, by pointer'"
             else:
                 sort = "not predicted"
-                left.append(f"  {k.removeprefix('py:')}: {what}")
+                left.append(f"  {base_of(k)[1]}: {base_of(holder)[1] if holder else ''} {what}")
             sorts[sort] += 1
     strong = {
         k for k, p in known.items() if any(r["trust"] == "sure" and r["kind"] in STRONG for r in p)
@@ -106,8 +135,10 @@ def compare(rows: list[dict], types: list[str], seen: list[dict]) -> str:
             f"{sum(d['tests'][0] for d in seen)} tests, {sum(recomputed.values())} recomputes, "
             f"{len(recomputed)} object types ({len(known)} in the audit)",
             f"own properties seen to change: {hit} of {total} predicted by name",
-            f"changes outside the object (type and property or action): {sorts.total()}",
+            f"changes outside the object (type, other type, property or action): {sorts.total()}",
             *(f"  {k}: {n}" for k, n in sorts.most_common()),
+            f"a random property of the same holders would count as a shape knock-on "
+            f"{sum(min(x, 1) for x in lucky) / max(len(lucky), 1):.0%} of the time",
             f"types with a sure outside effect: {len(strong)}, "
             f"seen having one: {len(strong & did)}; "
             f"of the other {len(known) - len(strong)} types: {len(did - strong)}",
@@ -121,6 +152,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("audit")
     ap.add_argument("--modules", nargs="*", default=MODULES)
+    ap.add_argument("--name", default="check.txt", help="file for the comparison")
     ap.add_argument("--reuse", action="store_true", help="compare with the last observations")
     a = ap.parse_args()
     base = Path(a.audit).expanduser()
@@ -132,8 +164,10 @@ def main() -> int:
             list(pool.map(lambda m: observe(m, out, root), a.modules))
     rows = [json.loads(x) for x in (base / "effects.jsonl").open()]
     seen = [json.loads((out / f"{m}.json").read_text()) for m in a.modules]
-    text = compare(rows, json.loads((base / "types.json").read_text()), seen)
-    (base / "check.txt").write_text(text + "\n")
+    reactions = [json.loads(x) for x in (base / "reactions.jsonl").open()]
+    types = json.loads((base / "types.json").read_text())
+    text = compare(rows, types, reactions, seen)
+    (base / a.name).write_text(text + "\n")
     print(text)
     return 0
 

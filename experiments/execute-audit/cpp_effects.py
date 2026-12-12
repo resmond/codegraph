@@ -12,6 +12,7 @@ import re
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import cache
 
 from codegraph_freecad_types.lift import TEMPLATE_DEFAULT_BASES
 from codegraph_freecad_types.scan_cpp import split_args, strip_comments
@@ -39,7 +40,17 @@ ENTRY = {
     "recompute": _EXEC, "execute": _EXEC, "extensionExecute": _EXEC,
     "onChanged": _CHANGED, "extensionOnChanged": _CHANGED,
 }  # fmt: skip
+GEOMETRY = {"Shape", "Mesh", "Points", "FemMesh", "Path"}  # what getPropertyOfGeometry returns
+REFERENCES = (
+    "App::PropertyLinkSub", "App::PropertyLinkSubList", "App::PropertyXLink",
+    "App::PropertyXLinkSubList",
+)  # fmt: skip
 WRITTEN = {"own-input", "own-result", "own-placement"}
+
+
+def last_name(what: str) -> str:
+    """``App::GeoFeature::Placement``, ``joint->Placement1``, ``obj.Link.Label`` -> the name."""
+    return re.split(r"::|->|\.", what)[-1]
 
 
 @dataclass(frozen=True)
@@ -131,7 +142,7 @@ class Facts:
 
 class Source:
     def __init__(self, read: Callable[[str], str]) -> None:
-        self._read, self._files = read, {}
+        self._read, self._files, self._bodies = read, {}, {}
 
     def lines(self, path: str) -> list[str]:
         if path not in self._files:
@@ -148,7 +159,11 @@ class Source:
         return "\n".join([*above, ls[n][:c]]), "\n".join([ls[n][c:], *ls[n + 1 : n + 3]])
 
     def body(self, s: dict) -> str:
-        return "\n".join(self.lines(s["file"])[s["line"] - 1 : s.get("end", s["line"])])
+        key = (s["file"], s["line"])
+        if key not in self._bodies:
+            lines = self.lines(s["file"])[s["line"] - 1 : s.get("end", s["line"])]
+            self._bodies[key] = "\n".join(lines)
+        return self._bodies[key]
 
 
 _MEMBER = re.compile(r"(?:->|\.)\s*$")
@@ -177,12 +192,14 @@ def receiver_before(before: str) -> str | None:
     return None if expr == "this" else expr
 
 
+@cache
 def call_receiver(text: str, name: str) -> str | None:
     """The same for a call site, which starts at the whole expression (``a->b().name(``)."""
     m = re.search(rf"\b{re.escape(name)}\s*(?:<[^;(]*>)?\s*\(", text) if name else None
     return receiver_before(text[: m.start()]) if m else None
 
 
+@cache
 def is_own(expr: str | None, body: str) -> bool:
     """Does the receiver name the object being recomputed? ``this``, what an extension gets
     from ``getExtendedObject()``, or a local variable set from one of them."""
@@ -202,6 +219,7 @@ def is_own(expr: str | None, body: str) -> bool:
     return False
 
 
+@cache
 def from_parameter(expr: str | None, body: str) -> bool:
     """Does the receiver start at a parameter of the function (also through one cast)? Then it
     can be any object the caller passes, the recomputed one included."""
@@ -214,6 +232,7 @@ def from_parameter(expr: str | None, body: str) -> bool:
     return any(re.search(rf"[\s*&]{n}\s*[,)=]", head) for n in names)
 
 
+@cache
 def branches(body: str, first: int) -> list[tuple[int, int, set[str]]]:
     """The ``if (prop == &X || prop == &Y) { ... }`` blocks of an onChanged: (first line, last
     line, names). What is written there happens only when one of those properties changes."""
@@ -225,6 +244,8 @@ def branches(body: str, first: int) -> list[tuple[int, int, set[str]]]:
             i += 1
         cond = body[m.end() : i]
         names = set(re.findall(r"==\s*&\s*(?:this->)?(\w+)", cond))
+        if re.search(r"==\s*(?:this->)?getPropertyOfGeometry\(\)", cond):
+            names |= GEOMETRY
         if not names or "!=" in cond:
             continue
         rest = re.match(r"\s*\{", body[i:])
@@ -239,6 +260,26 @@ def branches(body: str, first: int) -> list[tuple[int, int, set[str]]]:
     return out
 
 
+@cache
+def named_property(expr: str, body: str) -> tuple[str, str] | None:
+    """(object expression, property name) of a pointer got with ``getPropertyByName``."""
+    get = (
+        r"(?:([\w>().-]+?)\s*(?:->|\.)\s*)?getPropertyByName\s*(?:<[^;(]*>)?\s*\(\s*\"(\w+)\"\s*\)"
+    )
+    if m := re.search(get, expr):
+        return m.group(1) or "this", m.group(2)
+    if re.fullmatch(r"\w+", expr):
+        found = {
+            (m.group(1) or "this", m.group(2))
+            for x in re.findall(rf"\b{expr}\s*=\s*([^;{{]*)", body)
+            if (m := re.search(get, x))
+        }
+        if len(found) == 1:
+            return found.pop()
+    return None
+
+
+@cache
 def is_new(expr: str | None, body: str) -> bool:
     """A receiver the same function created (``auto* o = doc->addObject(...)``)."""
     m = expr and re.match(r"^\w+", expr)
@@ -266,6 +307,11 @@ class Audit:
                     for name, fl in property_flags(body).items():
                         self.flags[(facts.owner.get(u, ""), name)] = fl
         self._kind: dict[str, str] = {}
+        self.property_names = {
+            s["name"]
+            for u, s in facts.symbols.items()
+            if s["label"] == "Field" and "Property" in (s.get("type") or "")
+        }
 
     # -- what a field is ---------------------------------------------------------------
     def field_type(self, fld: str) -> str | None:
@@ -341,10 +387,36 @@ class Audit:
         """Each effect of recomputing an object of exactly ``cls``, with its shortest path."""
         found: dict[Effect, tuple[str, ...]] = {}
         self._walk(cls, self.entries(cls), found, None)
-        # setting a property calls the object's onChanged: the branches for what was written
+        return self._changed(cls, found, set())
+
+    def reaction(self, cls: str, changed: set[str]) -> dict[Effect, tuple[str, ...]]:
+        """What an object of ``cls`` does when someone else changes these properties of it."""
+        return self._changed(cls, {}, changed)
+
+    def properties(self, cls: str) -> set[str]:
+        return {
+            self.f.symbols[m]["name"]
+            for c in self.f.line(cls)
+            for m in self._members.get(c, ())
+            if self.f.symbols[m]["label"] == "Field" and self.field_kind(m) != "state"
+        }
+
+    def references(self, cls: str) -> set[str]:
+        """Its properties that name faces or edges of another object: FreeCAD rewrites them when
+        that object's shape changes (``PropertyLinkBase::updateElementReferences``)."""
+        out = set()
+        for c in self.f.line(cls):
+            for m in self._members.get(c, ()):
+                s = self.f.symbols[m]
+                if s["label"] == "Field" and self.f.derives(self.field_type(m), *REFERENCES):
+                    out.add(s["name"])
+        return out
+
+    def _changed(self, cls: str, found: dict, seed: set[str]) -> dict:
+        """Setting a property calls the object's onChanged: the branches for what was written."""
         written: set[str] = set()
-        for _ in range(3):
-            now = {e.what.rsplit("::", 1)[-1] for e in found if e.kind in WRITTEN}
+        for _ in range(4):
+            now = seed | {last_name(e.what) for e in found if e.kind in WRITTEN}
             if now == written:
                 break
             written = now
@@ -459,6 +531,17 @@ class Audit:
                 if self.f.derives(holder, "App::Property"):
                     # a property reached by pointer; one that is a field has a WRITES fact
                     last = re.split(r"->|\.", who)[-1].strip() if who else ""
+                    got = re.fullmatch(r"(?:(.+?)(?:->|\.))?get(\w+)\(\)", who or "")
+                    if got and got.group(2) in self.property_names:  # getPlacement().setValue(x)
+                        if not QUIET.match(name) and not (callee.get("sig") or "").endswith(
+                            "const"
+                        ):
+                            mine = own and is_own(got.group(1), body)
+                            at = "own-input" if mine else "other-object"
+                            if mine and got.group(2) == "Placement":
+                                at = "own-placement"
+                            yield effect(at, f"{who}->{got.group(2)}", site, "likely")
+                        continue
                     if (
                         not QUIET.match(name)
                         and not (callee.get("sig") or "").endswith("const")
@@ -466,7 +549,12 @@ class Audit:
                         and who
                         and re.search(rf"\b{re.escape(last)}\s*(->)\s*{name}\b", text)
                     ):
-                        yield effect("property-by-pointer", f"{who}->{name}", site, "likely")
+                        if got := named_property(who, body):
+                            mine = own and is_own(got[0], body)
+                            at = "own-input" if mine else "other-object"
+                            yield effect(at, f"{got[0]}->{got[1]}", site, "likely")
+                        else:
+                            yield effect("property-by-pointer", f"{who}->{name}", site, "likely")
                     continue
                 is_object = self.f.derives(holder, "App::DocumentObject", "App::Extension")
                 if is_object and name in TOUCH:

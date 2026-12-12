@@ -5,7 +5,8 @@
 ``run`` is an extraction run with C++ and Python facts (``~/.cache/codegraph/runs/<date>-freecad-
 <rev>``); the checkout must be at its revision, because receivers and property flags are read
 from the source. Writes ``effects.jsonl`` (one line per object type and effect, with the path from
-execute) and ``report.md``. No model, no database.
+execute), ``reactions.jsonl`` (what each type does when a shape it refers to changes, or when
+another object's execute sets one of its properties) and ``report.md``. No model, no database.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codegraph_schema.projects import load_project  # noqa: E402
 from codegraph_store.model import build_graph  # noqa: E402
-from cpp_effects import Audit, Facts, Source  # noqa: E402
+from cpp_effects import Audit, Facts, Source, last_name  # noqa: E402
 from py_effects import PyAudit  # noqa: E402
 
 KINDS = {  # in the order a reader should worry
@@ -50,6 +51,16 @@ KINDS = {  # in the order a reader should worry
 LISTED = list(KINDS)[: list(KINDS).index("own-input")]
 
 
+def link_names(g, records: list[dict], source: Source) -> set[str]:
+    """Property names declared as a link to one object, and never as anything else."""
+    link, other = set(), set()
+    for path in {r["file"] for r in records if r["t"] == "pymod"}:
+        text = "\n".join(source.lines(path))
+        for t, n in re.findall(r'addProperty\(\s*"App::Property(\w+)",\s*"(\w+)"', text):
+            (link if re.match(r"X?Link(Global|Child|Hidden)?$", t) else other).add(n)
+    return link - other
+
+
 def property_names(g, records: list[dict], source: Source) -> set[str]:
     names = {
         s["name"]
@@ -62,19 +73,20 @@ def property_names(g, records: list[dict], source: Source) -> set[str]:
     return {n for n in names if not n.startswith("_")}
 
 
-def audit(run: Path, root: Path) -> tuple[list[dict], list[str]]:
-    """(effects, every type looked at)"""
+def audit(run: Path, root: Path) -> tuple[list[dict], list[str], list[dict]]:
+    """(effects, every type looked at, what each type does when a reference of it is rewritten)"""
     g = build_graph(run, "freecad")
     source = Source(lambda p: (root / p).read_text(errors="replace"))
-    out, types = [], []
+    out, types, reactions = [], [], []
 
-    def add(side: str, type_name: str, found: dict, name) -> None:
-        types.append(f"{side} {type_name}")
+    def add(side: str, type_name: str, found: dict, name, to: list | None = None) -> None:
+        if to is None:
+            types.append(f"{side} {type_name}")
         sure = {(e.kind, e.what, e.site) for e in found if e.trust == "sure"}
         for e, path in found.items():
             if e.trust != "sure" and (e.kind, e.what, e.site) in sure:
                 continue  # reached in two ways: the better one counts
-            out.append(
+            (out if to is None else to).append(
                 {
                     "side": side,
                     "type": type_name,
@@ -91,13 +103,73 @@ def audit(run: Path, root: Path) -> tuple[list[dict], list[str]]:
     for c in cpp.types():
         add("cpp", facts.name(c), cpp.effects(c), facts.name)
     records = [json.loads(x) for x in (run / "python.jsonl").open()]
-    py = PyAudit(records, g.rels["PY_CALLS"], source, property_names(g, records, source))
+    py = PyAudit(
+        records,
+        g.rels["PY_CALLS"],
+        source,
+        property_names(g, records, source),
+        links=link_names(g, records, source),
+    )
     for c in py.types():
         add("py", c, py.effects(c), str)
-    return out, types
+        for x in py.extensions(c):  # what FreeCAD runs for an extension added at run time
+            if u := facts.by_qname.get(x):
+                types.pop()
+                add("py", c, cpp.effects(u), facts.name)
+
+    def react(side: str, type_name: str, trigger: str, changed: set[str], found: dict, name, has):
+        if found or trigger == "shape":
+            row = {"side": side, "type": type_name, "trigger": trigger, "changed": sorted(changed)}
+            row["properties"] = len(has)  # how many it has, to judge how specific the answer is
+            row["effects"] = []
+            add(side, type_name, found, name, row["effects"])
+            reactions.append(row)
+
+    set_by_others = {last_name(r["what"]) for r in out if r["kind"] == "other-object"}
+    for c in cpp.types():
+        if refs := cpp.references(c):
+            react(
+                "cpp",
+                facts.name(c),
+                "shape",
+                refs,
+                cpp.reaction(c, refs),
+                facts.name,
+                cpp.properties(c),
+            )
+        for p in sorted(set_by_others & cpp.properties(c)):
+            react("cpp", facts.name(c), p, {p}, cpp.reaction(c, {p}), facts.name, cpp.properties(c))
+    for c in py.types():
+        if refs := py.references(c):
+            react("py", c, "shape", refs, py.reaction(c, refs), str, py.declared(c))
+        for p in sorted(set_by_others & py.declared(c)):
+            react("py", c, p, {p}, py.reaction(c, {p}), str, py.declared(c))
+    return out, types, reactions
 
 
-def report(rows: list[dict], rev: str) -> str:
+def knock_on(reactions: list[dict]) -> list[str]:
+    """The report's section on what a changed shape sets off in the objects that refer to it."""
+    own = {"own-input", "own-result", "own-placement"}
+    out = ["", "## Knock-on: what a changed shape sets off in the objects that refer to it", ""]
+    out += ["A recompute that changes a shape rewrites the references other objects hold to it,"]
+    out += [
+        "and each holder then reacts at once, in its `onChanged`, before its own recompute.",
+        "",
+    ]
+    out += ["| Holder | References | Properties of its own it then sets | Beyond itself |"]
+    out += ["|---|---|---|---|"]
+    shape = [r for r in reactions if r["trigger"] == "shape"]
+    for r in sorted(shape, key=lambda r: (r["side"], r["type"])):
+        sets = {last_name(e["what"]) for e in r["effects"] if e["kind"] in own}
+        sets -= set(r["changed"])
+        far = sorted({e["kind"] for e in r["effects"] if e["kind"] in LISTED})
+        if sets or far:
+            cells = [", ".join(x) for x in (r["changed"], sorted(sets), far)]
+            out.append(f"| {r['type']} | " + " | ".join(cells) + " |")
+    return out
+
+
+def report(rows: list[dict], rev: str, reactions: list[dict]) -> str:
     out = [f"# What execute() changes besides its result ({rev})", ""]
     types = {(r["side"], r["type"]) for r in rows}
     out += [f"{len(types)} object types with an effect of any kind.", ""]
@@ -122,7 +194,7 @@ def report(rows: list[dict], rev: str) -> str:
             shown = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
             path = " > ".join(".".join(re.split(r"::|\.", p)[-2:]) for p in v[0]["path"])
             out.append(f"| `{what}` | {site} | {v[0]['trust']} | {shown} | {path} |")
-    return "\n".join(out) + "\n"
+    return "\n".join(out + knock_on(reactions)) + "\n"
 
 
 def main() -> int:
@@ -140,13 +212,15 @@ def main() -> int:
     if not head.startswith(rev.rsplit("g", 1)[-1]) and not a.force:
         print(f"{root} is at {head[:10]}, the run at {rev}: check it out, or --force")
         return 2
-    rows, types = audit(run, root)
+    rows, types, reactions = audit(run, root)
     out = Path(a.out or f"~/.cache/codegraph/reports/execute-audit-{run.name}").expanduser()
     out.mkdir(parents=True, exist_ok=True)
     with (out / "effects.jsonl").open("w") as fh:
         fh.writelines(json.dumps(r) + "\n" for r in rows)
+    with (out / "reactions.jsonl").open("w") as fh:
+        fh.writelines(json.dumps(r) + "\n" for r in reactions)
     (out / "types.json").write_text(json.dumps(types))
-    (out / "report.md").write_text(report(rows, rev))
+    (out / "report.md").write_text(report(rows, rev, reactions))
     print(f"{len(rows)} effects -> {out}")
     return 0
 
