@@ -73,7 +73,7 @@ status)
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,35p' "$0"; exit 2 ;;
+*) sed -n '2,37p' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
