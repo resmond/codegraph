@@ -18,6 +18,10 @@ Rules:
   change was applied, built and tested on a branch before the dossier was written. "Build
   pending" is not ready (a missing-override change that marks only some methods of a class
   `override` fails `-Winconsistent-missing-override` for the whole header).
+- **Options as they were weighed.** "Considered options" in section 2 lists only what was really
+  considered, in the project's terms. Give a reason only if there was one at the time, and leave the
+  cell empty otherwise. Copy it from your own record of decisions as text, without its names, ids or
+  internal remarks.
 - **Honest about automation.** Section 7 says what tools did and what a person checked, following
   the upstream project's policy on AI-assisted and tool-generated contributions (check it first).
 
@@ -56,6 +60,18 @@ Found with static analysis and reviewed by hand; details of the method and the f
 
 ## 2. Why
 <The rationale in the project's terms, with one concrete example from this change.>
+
+### Considered options
+<What else was weighed for this change, one table per question. Leave the part out when there was no
+real alternative.>
+
+**<The question, e.g. "Which fix removes the crash without slowing the import?">**
+
+| Option | Outcome | Why |
+|---|---|---|
+| <the one in this PR> | accepted | <its reason, with the measurement if there is one> |
+| <another that was tried or weighed> | rejected | <its reason> |
+| <one left for later> | deferred | <its reason>. Look again when: <condition> |
 
 ## 3. How the candidates were found
 - Method: <proposal kind, in plain words: what pattern is searched for and why it matters>
