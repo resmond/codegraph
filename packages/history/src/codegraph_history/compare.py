@@ -142,6 +142,12 @@ def commit_of(root: Path, described: str) -> str:
     return git(root, "rev-parse", "--verify", f"{described}^{{commit}}").strip()
 
 
+def is_older(root: Path, rev: str, than: str) -> bool:
+    """Is ``rev`` an ancestor of ``than`` (and not the same commit)?"""
+    args = ["git", "-C", str(root), "merge-base", "--is-ancestor", rev, than]
+    return rev != than and subprocess.run(args, capture_output=True).returncode == 0
+
+
 def commits_between(root: Path, old: str, new: str) -> list[tuple[str, set[str]]]:
     """(hash, files) of each commit in ``old..new``, newest first; merges left out, since what
     they bring in is listed with the commits themselves."""

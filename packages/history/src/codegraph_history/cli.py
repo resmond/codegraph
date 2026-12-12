@@ -102,13 +102,17 @@ def add(a: argparse.Namespace) -> int:
             print(f"{run.name}: already in the ledger")
             continue
         t = time.time()
+        info = info_of(run, project, a.todays_rules)
+        if known and c.is_older(project.root, info.rev, known[-1].info.rev):
+            print(f"{run.name}: older than the ledger's last run; not added")
+            continue
         if known and before is None:
             last = known[-1].info
             if folder(last.name).is_dir():
                 before = snapshot(folder(last.name), name, last)
             else:
                 print(f"the folder of {last.name} is gone: {run.name} starts again without it")
-        now = snapshot(run, name, info_of(run, project, a.todays_rules))
+        now = snapshot(run, name, info)
         events = None
         if before:
             between = c.commits_between(project.root, before.info.rev, now.info.rev)

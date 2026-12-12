@@ -81,6 +81,9 @@ def test_ledger_and_dates(repo):
     r4 = commit(b="3")
     assert c.commits_between(root, r1, r3) == [(r3, {"b.cpp"}), (r2, {"a.cpp"})]
     assert c.commit_of(root, r2[:10]) == r2
+    assert (
+        c.is_older(root, r1, r2) and not c.is_older(root, r2, r1) and not c.is_older(root, r1, r1)
+    )
 
     ledger, before = Ledger(":memory:"), None
     for now in (

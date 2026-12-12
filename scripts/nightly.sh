@@ -23,6 +23,7 @@
 #                   --lift-types --scan-types --annotations
 #   4b. boundaries  cg-lift-boundaries after the loads (when any project was loaded)
 #   4c. structure   cg-structure after FreeCAD's load (users and clusters of its files)
+#   4d. history-<p> cg-history: what came and went since the last run; `since` on live facts
 #   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
 #                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
 #                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
@@ -73,7 +74,7 @@ status)
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,37p' "$0"; exit 2 ;;
+*) sed -n '2,38p' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
@@ -84,7 +85,7 @@ flock -n 9 || { echo "another night run holds $CACHE/nightly.lock" >&2; exit 1; 
 ((DRY)) || [[ -n ${NIGHTLY_OUT:-} ]] || ln -sfn "$OUT" "$CACHE/nightly-latest"   # the night run's own folder only
 SUMMARY="$OUT/summary.txt"
 log() { echo "$(date '+%F %T') $*" | tee -a "$OUT/steps.log" >> "$SUMMARY"; }
-declare -A RC
+declare -A RC LOADED
 step() {  # step NAME CMD...: run, log rc and duration, keep the output in NAME.log
   local name=$1; shift
   local t0=$SECONDS
@@ -168,6 +169,7 @@ for P in $PROJECTS; do
     if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"; return 0; fi
     LOADRUN=$1; extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
     load() { cd "$REPO" && uv run cg-load --run "$LOADRUN" "${extra[@]}"; }
+    LOADED[$P]=$LOADRUN
     step "load-$P" load && ! ((DRY)) && echo "$NOW" > "$ST"
     return 0
   }
@@ -223,6 +225,15 @@ elif [[ ${RC[load-freecad]:-} == 0 ]]; then
 else
   skip structure "FreeCAD was not loaded"
 fi
+
+# 4d. history: compare each run loaded tonight with the one before it, and write `since` on the
+# loaded facts (a load deletes it). Its own step: a failure leaves the load recorded as done.
+for P in $PROJECTS; do
+  if [[ ${RC[load-$P]:-} == 0 ]]; then
+    history_of() { cd "$REPO" && uv run cg-history add "$1" && uv run cg-history stamp --project "$2"; }
+    step "history-$P" history_of "${LOADED[$P]}" "$P"
+  fi
+done
 
 # 5. post-run hooks (user's own, outside this repo): name order, each its own step
 shopt -s nullglob
