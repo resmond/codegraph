@@ -1,0 +1,88 @@
+"""Decisions about remote and try runs; no I/O."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+#: Commands that run in this checkout's code on the other machine; the others use its own checkout.
+SHIPS_CODE = {"try"}
+#: Commands that take long: run as a background unit there, followed from here.
+LONG = {"try", "refresh", "sync"}
+#: Commands that may be sent to another machine at all (setup asks nothing, but is done on site).
+REMOTE = LONG | {"status"}
+
+_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*")
+_RUN = re.compile(r"\d{4}-\d{2}-\d{2}-(?P<project>.+)-[0-9a-f]{10}")
+
+
+class Refused(Exception):
+    """The run must not start; the message says why."""
+
+
+@dataclass(frozen=True)
+class RemoteRun:
+    host: str
+    args: tuple[str, ...]  # for pipeline.sh there
+    ships_code: bool
+    follow: bool  # wait here and show the steps
+    background: bool  # a transient unit there
+
+
+def remote_run(host: str, args: list[str]) -> RemoteRun:
+    if not _HOST.fullmatch(host):  # also keeps an option out of ssh's argument list
+        raise Refused(f"not a host name: {host!r}")
+    command = next((a for a in args if not a.startswith("-")), None)
+    if command not in REMOTE:
+        raise Refused(f"--on works with {', '.join(sorted(REMOTE))}; not with {command}")
+    dry, asked_bg = "--dry-run" in args, "--bg" in args
+    background = command in LONG and not dry
+    rest = [a for a in args if a != "--bg"] + (["--bg"] if background else [])
+    return RemoteRun(
+        host, tuple(rest), command in SHIPS_CODE, background and not asked_bg, background
+    )
+
+
+def _address(uri: str) -> tuple[str, int]:
+    u = urlsplit(uri)
+    host = (u.hostname or "").lower()
+    return ("localhost" if host in {"127.0.0.1", "::1"} else host, u.port or 7687)
+
+
+def check_addresses(try_uri: str, main_uri: str | None) -> None:
+    """First check, without connecting: the try database is set and is not the configured one."""
+    if not try_uri:
+        raise Refused("no try database: set TRY_NEO4J_URI (and TRY_NEO4J_AUTH_COMMAND)")
+    if main_uri and _address(try_uri) == _address(main_uri):
+        raise Refused(f"TRY_NEO4J_URI is the main database ({main_uri})")
+
+
+def check_database(marked: bool, loaded_runs: int, annotations: int) -> bool:
+    """Second check, on what is in it. Returns whether to mark it as a try database.
+
+    Two addresses can lead to one database (a tunnel), so only the content decides: a database
+    without the mark is accepted only while nothing is loaded in it."""
+    if marked:
+        return False
+    if loaded_runs or annotations:
+        raise Refused(
+            f"that database has {loaded_runs} loaded run(s) and {annotations} annotation(s) and is "
+            "not marked as a try database: it may be the real one"
+        )
+    return True
+
+
+def old_runs(names: list[str], keep: int) -> list[str]:
+    """Run folders of earlier tries to delete: all but the newest ``keep`` of each project."""
+    by_project: dict[str, list[str]] = {}
+    for n in sorted(names, reverse=True):
+        if m := _RUN.fullmatch(n):
+            by_project.setdefault(m["project"], []).append(n)
+    return sorted(n for runs in by_project.values() for n in runs[max(keep, 1) :])
+
+
+def outcome(summary: str) -> bool | None:
+    """Of a run's summary.txt: True all fine, False something failed, None not finished."""
+    lines = [x for x in summary.splitlines() if "night run done" in x]
+    return None if not lines else "failed:" not in lines[-1]

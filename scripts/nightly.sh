@@ -35,7 +35,10 @@
 # extract load hooks queue baseline"; the others are logged as skipped; load without extract
 # loads the newest runs/*-<p>-<rev> of the checked-out revision); NIGHTLY_OUT = the results
 # folder (default ~/.cache/codegraph/nightly-<date>; nightly-latest points to it - only then:
-# a run with its own NIGHTLY_OUT, e.g. a pipeline.sh run, leaves nightly-latest alone).
+# a run with its own NIGHTLY_OUT, e.g. a pipeline.sh run, leaves nightly-latest alone);
+# NIGHTLY_WORK = where run folders and the loaded / extracted records are kept (default
+# ~/.cache/codegraph). With its own NIGHTLY_WORK (pipeline.sh try) an extraction never continues
+# an earlier one, and `load` without an extraction there falls back to the usual run folders.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
@@ -44,8 +47,10 @@ want() { [[ $STEPS == *" $1 "* ]]; }
 HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
 CACHE="$HOME/.cache/codegraph"
 QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
-STATE="$CACHE/nightly.state"        # FreeCAD: "<rev> <schema> [flow:...]" loaded by a night run
-state_file() { [[ $1 == freecad ]] && echo "$STATE" || echo "$CACHE/nightly-$1.state"; }
+WORK="${NIGHTLY_WORK:-$CACHE}"
+[[ $WORK == "$CACHE" ]] || export CODEGRAPH_RUNS="$WORK/runs:$CACHE/runs"
+STATE="$WORK/nightly.state"        # FreeCAD: "<rev> <schema> [flow:...]" loaded by a night run
+state_file() { [[ $1 == freecad ]] && echo "$STATE" || echo "$WORK/nightly-$1.state"; }
 UNITS="$HOME/.config/systemd/user"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the login PATH
 
@@ -79,7 +84,7 @@ esac
 
 # ---------------------------------------------------------------------------------- the run
 OUT="${NIGHTLY_OUT:-$CACHE/nightly-$(date +%F)}$( ((DRY)) && echo -dry)"
-mkdir -p "$OUT" "$CACHE"   # $CACHE too: holds the lock, and need not exist on a new machine
+mkdir -p "$OUT" "$CACHE" "$WORK"   # $CACHE too: holds the lock, and need not exist on a new machine
 exec 9> "$CACHE/nightly.lock"
 flock -n 9 || { echo "another night run holds $CACHE/nightly.lock" >&2; exit 1; }
 ((DRY)) || [[ -n ${NIGHTLY_OUT:-} ]] || ln -sfn "$OUT" "$CACHE/nightly-latest"   # the night run's own folder only
@@ -151,7 +156,7 @@ for P in $PROJECTS; do
   # 3 + 4. extract and load. Two records per project: ST = "<rev> <schema>" loaded into the
   # database by a run here; EX = the same, extracted here (loaded or not), so a machine that
   # only extracts (PIPELINE_LOAD=no) does not parse the same revision again on every run.
-  RUN="$CACHE/runs/$(date +%F)-$P-$REV"
+  RUN="$WORK/runs/$(date +%F)-$P-$REV"
   ST=$(state_file "$P"); EX="$ST.extracted"
   # the flow settings are part of the state: a wider [flow] means a new extraction and load
   FLOW=$(echo "$(prof "$P" flow) $(prof "$P" flow.cpp_paths)" | xargs)
@@ -159,9 +164,11 @@ for P in $PROJECTS; do
   # newest complete extraction of this revision (a folder with INCOMPLETE is a failed or
   # interrupted extraction: never loaded, since a load replaces the project in the database)
   newest_run() {
-    local d
-    for d in $(ls -1d "$CACHE/runs/"*"-$P-$REV" 2>/dev/null | sort -r); do
-      [[ -e $d/INCOMPLETE ]] || { echo "$d"; return 0; }
+    local d w
+    for w in "$WORK" $([[ $WORK == "$CACHE" ]] || echo "$CACHE"); do
+      for d in $(ls -1d "$w/runs/"*"-$P-$REV" 2>/dev/null | sort -r); do
+        [[ -e $d/INCOMPLETE ]] || { echo "$d"; return 0; }
+      done
     done
   }
   load_run() {  # load_run RUNDIR: load an extracted run (if load is selected), record it
@@ -188,6 +195,7 @@ for P in $PROJECTS; do
   else
     CPP=$(prof "$P" cpp); PY=$(prof "$P" python)
     extract() {
+      [[ $WORK == "$CACHE" ]] || rm -rf "$RUN"   # a try: other code, so nothing to continue
       mkdir -p "$RUN" && touch "$RUN/INCOMPLETE" && cd "$REPO" \
         && { [[ -z "$CPP" ]] || uv run cg-extract-cpp --project "$P" --out "$RUN" --workers "${NIGHTLY_WORKERS:-6}"; } \
         && { [[ -z "$PY" ]] || uv run cg-extract-py --project "$P" --out "$RUN"; } \

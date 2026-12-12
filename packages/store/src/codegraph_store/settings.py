@@ -56,6 +56,11 @@ def _file_settings() -> dict:
     return data
 
 
+def configured_uri() -> str | None:
+    """The config file's database, whatever the environment says: this machine's main one."""
+    return _file_settings().get("uri")
+
+
 @dataclass(frozen=True)
 class Neo4jSettings:
     uri: str

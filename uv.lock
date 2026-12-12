@@ -16,6 +16,7 @@ members = [
     "codegraph-extract-py",
     "codegraph-freecad-types",
     "codegraph-history",
+    "codegraph-pipeline",
     "codegraph-proposer",
     "codegraph-schema",
     "codegraph-store",
@@ -275,6 +276,7 @@ dependencies = [
     { name = "codegraph-extract-py" },
     { name = "codegraph-freecad-types" },
     { name = "codegraph-history" },
+    { name = "codegraph-pipeline" },
     { name = "codegraph-proposer" },
     { name = "codegraph-schema" },
     { name = "codegraph-store" },
@@ -298,6 +300,7 @@ requires-dist = [
     { name = "codegraph-extract-py", editable = "packages/extract-py" },
     { name = "codegraph-freecad-types", editable = "packages/freecad-types" },
     { name = "codegraph-history", editable = "packages/history" },
+    { name = "codegraph-pipeline", editable = "packages/pipeline" },
     { name = "codegraph-proposer", editable = "packages/proposer" },
     { name = "codegraph-schema", editable = "packages/schema" },
     { name = "codegraph-store", editable = "packages/store" },
@@ -419,6 +422,21 @@ requires-dist = [
     { name = "codegraph-extract-cpp", editable = "packages/extract-cpp" },
     { name = "codegraph-extract-py", editable = "packages/extract-py" },
     { name = "codegraph-schema", editable = "packages/schema" },
+    { name = "codegraph-store", editable = "packages/store" },
+    { name = "neo4j", specifier = ">=6.4,<7" },
+]
+
+[[package]]
+name = "codegraph-pipeline"
+version = "0.0.1"
+source = { editable = "packages/pipeline" }
+dependencies = [
+    { name = "codegraph-store" },
+    { name = "neo4j" },
+]
+
+[package.metadata]
+requires-dist = [
     { name = "codegraph-store", editable = "packages/store" },
     { name = "neo4j", specifier = ">=6.4,<7" },
 ]

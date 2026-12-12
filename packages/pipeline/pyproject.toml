@@ -1,0 +1,20 @@
+[project]
+name = "codegraph-pipeline"
+version = "0.0.1"
+description = "Where a pipeline run happens and what it may write to: remote runs and `try` runs."
+license = "LGPL-2.1-or-later"
+requires-python = ">=3.13"
+dependencies = ["codegraph-store", "neo4j>=6.4,<7"]
+
+[project.scripts]
+cg-pipeline = "codegraph_pipeline.cli:main"
+
+[tool.uv.sources]
+codegraph-store = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "codegraph_pipeline"

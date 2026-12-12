@@ -17,13 +17,22 @@
 #                                                  (re-parses even an already loaded revision),
 #                                                  load = reload the newest extracted run,
 #                                                  hooks = post-run hooks only
+#   scripts/pipeline.sh try all|<project...> [--stage sync|build|extract|load] [--dry-run] [--bg]
+#                                                  really build, extract and load, but into the
+#                                                  try database; the main one, its run folders
+#                                                  and its records are not touched
+#   ... --on HOST                                  (status, sync, refresh, try) do it on another
+#                                                  machine over SSH and follow it; `try` sends
+#                                                  this checkout's code along as it is now,
+#                                                  uncommitted changes included
 # --bg  runs it as a transient user unit (pipeline-<time>) that survives closing the terminal
-#       or SSH session and blocks sleep while it runs; follow: journalctl --user -fu pipeline-<time>
+#       or SSH session and blocks sleep while it runs (where allowed); follow: journalctl --user -fu pipeline-<time>
 #
 # Settings (optional): ~/.config/codegraph/pipeline.env, a shell file of variables:
 #   NIGHTLY_PROJECTS  projects (default: freecad openscad nodegraphqt linuxcnc)
 #   NIGHTLY_WORKERS   cg-extract-cpp workers (default 6)
 #   PIPELINE_LOAD     no = never run load on this machine (default yes); see "One writer at a time"
+#   TRY_NEO4J_URI, TRY_NEO4J_AUTH_COMMAND   the database `try` loads into (nothing in it is kept)
 # Results: ~/.cache/codegraph/pipeline-<time>/ (summary.txt, one log per step); a --bg run's
 # own output is in its unit's journal.
 set -euo pipefail
@@ -37,7 +46,14 @@ WORKERS="${NIGHTLY_WORKERS:-6}"
 LOAD="${PIPELINE_LOAD:-yes}"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
 
-usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+ON=""; REST=()   # --on HOST: hand everything else to the other machine
+while (( $# )); do case "$1" in
+  --on) ON=${2:-}; [[ -n $ON ]] || { echo "--on needs a host" >&2; exit 2; }; shift ;;
+  *) REST+=("$1") ;;
+esac; shift; done
+if [[ -n $ON ]]; then cd "$REPO" && exec uv run --quiet cg-pipeline on "$ON" -- "${REST[@]}"; fi
+set -- "${REST[@]}"
 CMD=${1:-}; [[ -n $CMD ]] || usage; shift
 DRY=0; BG=0; STAGE=""; ARGS=()
 while (( $# )); do case "$1" in
@@ -134,7 +150,7 @@ run_steps() {  # run_steps "<steps>" "<projects>"
   done
   [[ -n $dropped ]] && echo "note: load dropped - PIPELINE_LOAD=$LOAD in $CONF"
   [[ -n $steps ]] || { echo "Nothing left to run."; return 1; }
-  local base out n=1; base="$CACHE/pipeline-$(date +%Y%m%d-%H%M%S)"; out=$base
+  local base out n=1; base="$CACHE/${PIPELINE_RUN:-pipeline-$(date +%Y%m%d-%H%M%S)}"; out=$base
   while [[ -e $out || -e $out-dry ]]; do out="$base-$((++n))"; done   # two runs in one second
   (( DRY )) && out+=-dry   # nightly.sh appends -dry itself; this is where it will be
   echo "== steps: $steps | projects: $2 | workers: $WORKERS | results: $out"
@@ -151,13 +167,13 @@ in_background() {  # re-run this command as a transient user unit
   local unit; unit="pipeline-$(date +%Y%m%d-%H%M%S)"
   local re=("$REPO/scripts/pipeline.sh" "$CMD" "${ARGS[@]}")
   [[ -n $STAGE ]] && re+=(--stage "$STAGE"); (( DRY )) && re+=(--dry-run)
-  local envs=() v   # the settings this shell was given, which a user unit would not inherit
+  local envs=(-E "PIPELINE_RUN=$unit") v   # the settings this shell was given, which a user unit would not inherit
   for v in CODEGRAPH_PIPELINE_ENV NIGHTLY_HOOKS NIGHTLY_PROJECTS NIGHTLY_WORKERS PIPELINE_LOAD \
-           CODEGRAPH_CONFIG NEO4J_URI NEO4J_DATABASE NEO4J_USER NEO4J_AUTH_COMMAND FORCE_REINDEX; do
+           TRY_NEO4J_URI TRY_NEO4J_AUTH_COMMAND CODEGRAPH_CONFIG NEO4J_URI NEO4J_DATABASE NEO4J_USER NEO4J_AUTH_COMMAND FORCE_REINDEX; do
     [[ -n ${!v:-} ]] && envs+=(-E "$v=${!v}")
   done
   systemd-run --user --unit="$unit" --collect --same-dir -p Nice=5 "${envs[@]}" \
-    systemd-inhibit --what=sleep:idle --who=codegraph --why="codegraph pipeline run" "${re[@]}"
+    "$REPO/scripts/no-sleep.sh" "${re[@]}"
   echo "started $unit; follow: journalctl --user -fu $unit   (or: $0 status)"
   [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == yes ]] \
     || echo "note: linger is off - the run stops if you log out of every session (sudo loginctl enable-linger $USER)"
@@ -196,5 +212,26 @@ case "$CMD" in
       (( BG )) && { in_background; exit 0; }
       run_steps "$steps" "${ARGS[*]}"
     fi ;;
+  try)
+    (( ${#ARGS[@]} )) || { echo "try what? all, or project name(s): $PROJECTS" >&2; exit 2; }
+    [[ ${ARGS[0]} == all ]] && WHAT="$PROJECTS" || { check_projects "${ARGS[@]}"; WHAT="${ARGS[*]}"; }
+    case "${STAGE:-build}" in
+      sync)    steps="sync build extract load" ;;
+      build)   steps="build extract load" ;;
+      extract) steps="extract load" ;;
+      load)    steps="load" ;;
+      *) echo "Unknown stage for try: $STAGE (sync|build|extract|load)" >&2; exit 2 ;;
+    esac
+    (( BG )) && { in_background; exit 0; }
+    # From here every command sees the try database and nothing else.
+    unset NEO4J_PASSWORD NEO4J_USER NEO4J_DATABASE
+    export NEO4J_URI="${TRY_NEO4J_URI:?no try database: set TRY_NEO4J_URI in $CONF}"
+    export NEO4J_AUTH_COMMAND="${TRY_NEO4J_AUTH_COMMAND:?set TRY_NEO4J_AUTH_COMMAND in $CONF}"
+    export NIGHTLY_WORK="$CACHE/try" FORCE_REINDEX=1 LOAD=yes
+    mkdir -p "$NIGHTLY_WORK/runs"
+    (cd "$REPO" && uv run --quiet cg-pipeline try-check $( (( DRY )) && echo --dry-run))
+    rc=0; run_steps "$steps" "$WHAT" || rc=$?
+    (( DRY )) || (cd "$REPO" && uv run --quiet cg-pipeline try-prune "$NIGHTLY_WORK/runs")
+    exit $rc ;;
   *) usage ;;
 esac
