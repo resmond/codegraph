@@ -5,7 +5,8 @@ The C++ counterpart of ``codegraph_extract_py.flow``, on the shared core
 trace-points, step 4. libclang's Python binding has no control-flow graph, so the blocks are
 built from the statement cursors. Keys are structural paths of the body (``body.3``,
 ``body.3.then.0``, ``body.5.body.1``, ``body.7.case.2``, ``body.9.handlers.0.body.0``), stable
-under edits elsewhere in the file.
+under edits elsewhere in the file. A constructor's written initializer list (``: a(1), Base(x)``)
+runs before its body and is one block of its own, ``init``.
 
 libclang leaves out the parts a statement does not have (an ``if`` without ``else``, a ``for``
 without a condition), so the body of a loop is its last child and an ``if`` has an ``else``
@@ -20,7 +21,8 @@ Known blind spots: branching inside expressions (``&&``, ``||``, ``?:``), except
 calls (only a ``throw`` statement makes an edge), functions that never return (``abort``,
 ``[[noreturn]]``), destructors run on scope exit, statements built by macros (taken as one
 statement where the macro expands to an expression; a macro that hides control flow, such as
-``Q_ASSERT`` or FreeCAD's ``PY_TRY``, is not followed), and ``co_await``.
+``Q_ASSERT`` or FreeCAD's ``PY_TRY``, is not followed), ``co_await``, default member
+initializers (``int n = 0;`` in the class), and constructors whose body is a ``try`` block.
 """
 
 from __future__ import annotations
@@ -65,6 +67,38 @@ def _has_else(a: ci.Cursor, b: ci.Cursor) -> bool:
     return b"else" in gap
 
 
+def _initializers(fn: ci.Cursor, body: ci.Cursor) -> list[ci.Cursor]:
+    """The cursors of a constructor's written initializer list, in source order: those between
+    its parameters and its body (libclang has no cursor for the list or for one initializer)."""
+    kind = _kind(fn)
+    if kind != K.CONSTRUCTOR:
+        cls = fn.semantic_parent  # a constructor template is a FUNCTION_TEMPLATE
+        if kind != K.FUNCTION_TEMPLATE or cls is None or not cls.spelling:
+            return []
+        if fn.spelling.split("<")[0] != cls.spelling:
+            return []
+    start = fn.location.offset
+    kids = []
+    for c in fn.get_children():
+        if _kind(c) == K.PARM_DECL:
+            start = max(start, c.extent.end.offset)
+        else:
+            kids.append(c)
+    stop = body.extent.start.offset
+    return [c for c in kids if start < c.extent.start.offset < stop]
+
+
+def _count_initializers(parts: list[ci.Cursor]) -> int:
+    """Members and bases named in the list; a base's qualified name is several references."""
+    base_ref = (K.NAMESPACE_REF, K.TEMPLATE_REF, K.TYPE_REF)
+    n, in_base = 0, False
+    for c in parts:
+        is_base = _kind(c) in base_ref
+        n += _kind(c) == K.MEMBER_REF or (is_base and not in_base)
+        in_base = is_base
+    return max(n, 1)
+
+
 def _lines(c: ci.Cursor) -> tuple[int, int]:
     return c.extent.start.line, c.extent.end.line
 
@@ -89,7 +123,13 @@ class _Builder(Builder):
             if not _is_guard(st):
                 break
             self.guards.add(i)
-        outs = self.seq(stmts, "body", [("entry", "fall")])
+        preds = [("entry", "fall")]
+        inits = _initializers(fn, body)
+        if inits:
+            b = self._header("init", inits, preds)
+            b.stmts = _count_initializers(inits)
+            preds = [(b.key, "fall")]
+        outs = self.seq(stmts, "body", preds)
         for a, kind in outs:
             self._link(a, "exit", kind)
         for a, label in self.gotos:

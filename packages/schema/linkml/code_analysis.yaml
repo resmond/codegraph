@@ -218,7 +218,7 @@ classes:
       project: {}
       id: {description: "<function id>#<key>."}
       fn: {description: The PyFunc id the block belongs to.}
-      key: {description: "entry, exit, or the structural path of the first statement."}
+      key: {description: "entry, exit, init (a C++ constructor's initializer list), or the structural path of the first statement."}
       kind: {description: "entry | exit | code | loop (a loop header) | handler (an except clause)."}
       line: {range: integer}
       end: {range: integer, description: Last line of the block's statements and of the test or header it ends with.}

@@ -169,8 +169,7 @@ def _usr_name(usr: str) -> str:
 
 def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
     """C++ facts from ``tus/*.jsonl``; with ``flow``, also C++ control flow (schema 0.7)."""
-    cblocks: dict[str, dict] = {}
-    cedges: set[tuple[str, str, str]] = set()
+    bodies: dict[str, dict[tuple, tuple]] = defaultdict(dict)  # function -> place -> flow
     best: dict[str, dict] = {}
     locs: dict[str, set[str]] = defaultdict(set)
     metric: dict[str, dict] = {}
@@ -178,6 +177,8 @@ def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
     edges: dict[tuple[str, str, str], dict] = {}
     includes: set[tuple[str, str]] = set()
     for p in sorted((run / "tus").glob("*.jsonl")):
+        here: dict[str, dict] = {}  # this TU's best record per symbol
+        tu_flow: dict[str, tuple[dict, set]] = defaultdict(lambda: ({}, set()))
         with p.open(encoding="utf-8") as fh:
             for line in fh:
                 r = json.loads(line)
@@ -187,6 +188,8 @@ def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
                     locs[usr].add(f"{r['file']}:{r['line']}")
                     if usr not in best or _sym_rank(r) < _sym_rank(best[usr]):
                         best[usr] = r
+                    if usr not in here or _sym_rank(r) < _sym_rank(here[usr]):
+                        here[usr] = r
                     if "parent" in r:
                         parents.setdefault(usr, r["parent"])
                 elif t == "edge":
@@ -206,12 +209,13 @@ def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
                             e["ops"] = sorted({*e.get("ops", []), *r["ops"]})
                 elif t == "cppblock":
                     if flow:
-                        cblocks[r["id"]] = {
+                        tu_flow[r["fn"]][0][r["id"]] = {
                             k: v for k, v in r.items() if k != "t" and v is not None
                         }
                 elif t == "cppflow":
                     if flow:
-                        cedges.add((r["a"], r["b"], r["kind"]))
+                        fn = r["a"].rpartition("#")[0]
+                        tu_flow[fn][1].add((r["a"], r["b"], r["kind"]))
                 elif t == "metric":
                     m = metric.get(r["usr"])
                     if m is None or r["lines"] > m["lines"]:
@@ -221,6 +225,8 @@ def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
                     f |= {"tu": True, "errors": r["errors"], "parse_s": r["parse_s"]}
                     g.notes["tu"] += 1
                     g.notes["tu_errors"] += r["errors"] > 0
+        for fn, body in tu_flow.items():  # the first TU to see a definition gives its flow
+            bodies[fn].setdefault(_place(here.get(fn)), body)
 
     for usr, r in best.items():
         s = {k: r[k] for k in SYM_PROPS if k in r}
@@ -275,8 +281,27 @@ def read_cpp(g: Graph, run: Path, flow: bool = True) -> None:
         _file(g, src)
         _file(g, dst)
         g.rels["INCLUDES"].append({"a": src, "b": dst})
-    if cblocks:
-        _cpp_flow(g, cblocks, cedges)
+    if bodies:
+        _cpp_flow(g, *_one_body_each(g, bodies, best))
+
+
+def _place(sym: dict | None) -> tuple:
+    return (sym["file"], sym["line"]) if sym else ()
+
+
+def _one_body_each(g: Graph, bodies: dict[str, dict], best: dict) -> tuple[dict, set]:
+    """Blocks and edges of one definition per function. Two files can define functions with the
+    same USR (``main``, helpers of the same name in two .cpp files); their block ids are equal
+    too, so mixing them gives a flow neither has. The symbol's own file and line decide."""
+    cblocks: dict[str, dict] = {}
+    cedges: set[tuple[str, str, str]] = set()
+    for fn, places in bodies.items():
+        if len(places) > 1:
+            g.notes["cpp_flow_function_defined_twice"] += 1
+        blocks, edges = places.get(_place(best.get(fn))) or places[min(places)]
+        cblocks |= blocks
+        cedges |= edges
+    return cblocks, cedges
 
 
 def _spans(g: Graph, fns) -> dict[str, list[tuple[int, int, str]]]:
@@ -318,8 +343,9 @@ def _cpp_flow(g: Graph, cblocks: dict[str, dict], cedges: set) -> None:
             home = g.symbols[src].get("file")
             for site in r.get("sites", []):
                 file, line, _col = site.rsplit(":", 2)
-                if file != home:
-                    continue  # a call written in a macro's header
+                if file != home:  # in a macro's header, or in another definition of the USR
+                    g.notes[f"cpp_flow_{key.lower()}_in_another_file"] += 1
+                    continue
                 blk = _block_at(spans[src], int(line))
                 if blk is None:
                     g.notes[f"cpp_flow_{key.lower()}_outside_blocks"] += 1

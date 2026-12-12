@@ -155,7 +155,9 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 - C++ control flow (schema 0.7) is built from statement cursors: `&&`, `||` and `?:` do not
   branch; only a `throw` statement raises (not the calls that throw); `abort()` and
   `[[noreturn]]` calls fall through; macros that hide control flow (`Q_ASSERT`, `PY_TRY`) are
-  one statement. "On every path" for a set of calls: use the cut (query 31), not one block's
+  one statement. A constructor's written initializer list is one block, `init`, before the body;
+  calls in default arguments belong to no block. When two files define the same USR (`main`),
+  only the definition the symbol points at has blocks. "On every path" for a set of calls: use the cut (query 31), not one block's
   flag, when the calls sit in different branches.
 - Field writes and reads (schema 0.7) are syntactic. C++: a non-const method called on a field
   counts as a write even if it changes nothing; writes through references or pointers to a

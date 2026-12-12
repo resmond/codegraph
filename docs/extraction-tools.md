@@ -98,6 +98,10 @@ today. §8 lists them for the discussion.
   on every valid path" (the cut, query 31) agrees with Opus on 54, the hand-tuned static walk
   on 53 (`experiments/static-dag`).
 
+A constructor's written initializer list is one block, `init`, between `entry` and the body. On
+FreeCAD bee2c38680 the lists held about 4,300 of the 4,446 calls, writes and reads that fell
+outside any block before it was added (2026-12-11).
+
 ### What it does not record (known blind spots)
 
 1. **The preprocessor.** One configuration per file: code under `#if` branches that are not
