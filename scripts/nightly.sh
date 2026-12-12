@@ -281,6 +281,8 @@ done
 # boundaries and dates are there. A failure is news about the graph, not about the load.
 if ! want load; then
   skip answers "not selected (runs with load)"
+elif ((lifted)) && [[ ${NIGHTLY_HISTORY:-yes} != yes ]]; then
+  skip answers "some need the dates: asked by \`pipeline.sh dates\`"
 elif ((lifted)); then
   answers() { cd "$REPO" && uv run cg-check-answers --details --json "$OUT/answers.json"; }
   step answers answers

@@ -106,7 +106,9 @@ is published is code that was pushed. Uncommitted or unpushed work here is named
 The revision-time ledgers (`cg-history`) stay on one machine. Set `NIGHTLY_HISTORY=no` in the
 `pipeline.env` of every other one. A load deletes the `since` dates, so after a publish elsewhere
 they come back from the ledgers: when it was followed from the machine that keeps them, by itself;
-otherwise with `pipeline.sh dates --from HOST` there. Both fetch the loaded run's folder first.
+otherwise with `pipeline.sh dates --from HOST` there. Both fetch the loaded run's folder first,
+and then ask the questions with known answers (`cg-check-answers`), which the other machine skips
+because some need the dates.
 
 ## On another machine: `--on HOST`
 

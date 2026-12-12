@@ -22,7 +22,7 @@ def calls(tmp_path, monkeypatch):
         done.append(cmd[:2] if cmd[0] == "cg-history" else cmd)
         if cmd[0] == "rsync" and "rsync" not in fail:
             (tmp_path / cmd[-1].rstrip("/")).mkdir()
-        return types.SimpleNamespace(returncode=int(cmd[0] in fail or cmd[1] in fail))
+        return types.SimpleNamespace(returncode=int(bool(fail & set(cmd))))
 
     monkeypatch.setattr(cli.subprocess, "run", run)
     return types.SimpleNamespace(done=done, fail=fail, runs=tmp_path / ".cache/codegraph/runs")
@@ -30,8 +30,8 @@ def calls(tmp_path, monkeypatch):
 
 def test_fetches_then_adds_then_stamps(calls):
     assert cli._date("b") == 0
-    assert [c[0] for c in calls.done] == ["rsync", "cg-history", "cg-history"]
-    assert calls.done[1:] == [["cg-history", "add"], ["cg-history", "stamp"]]
+    assert [c[0] for c in calls.done] == ["rsync", "cg-history", "cg-history", "cg-check-answers"]
+    assert calls.done[1:3] == [["cg-history", "add"], ["cg-history", "stamp"]]
     assert [d.name for d in calls.runs.iterdir()] == [RUN]
 
 

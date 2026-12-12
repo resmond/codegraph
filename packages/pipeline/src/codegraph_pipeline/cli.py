@@ -68,7 +68,10 @@ def _print_loaded(a: argparse.Namespace) -> int:
 
 
 def _date(host: str | None, wanted: list[str] | None = None) -> int:
-    """Add each loaded run to its ledger and date the facts; fetches a run folder made on HOST."""
+    """Add each loaded run to its ledger and date the facts; fetches a run folder made on HOST.
+
+    Then ask the questions with known answers: the run elsewhere could not, some need the dates.
+    """
     runs, bad = Path("~/.cache/codegraph/runs").expanduser(), 0
     for project, run in _loaded().items():
         # asked for nothing in particular: the projects that have a history here
@@ -90,7 +93,7 @@ def _date(host: str | None, wanted: list[str] | None = None) -> int:
             if subprocess.run(["cg-history", *args]).returncode:
                 bad = 1
                 break
-    return bad
+    return bad or subprocess.run(["cg-check-answers"]).returncode
 
 
 def _dates(a: argparse.Namespace) -> int:
