@@ -90,6 +90,12 @@ active there.
   one is here (else set `PIPELINE_REMOTE_REPO`).
 - The project sources (FreeCAD, ...) are always that machine's checkouts.
 
+Comparing a try with the main database: the parser is not fully repeatable. Two C++ extractions of
+one FreeCAD revision, same code and machine, differed in 336 of 2.09 million distinct records
+(2026-12-12; mostly compiler-generated constructors, destructors and assignments that some
+translation units report); two machines differed in 517. So small count differences are not a
+finding, and not every fact that comes or goes between two runs is a change in the source.
+
 ## A page about what is loaded
 
 `uv run scripts/graph-report.py --project freecad --out <file.md>` writes one Markdown page from
