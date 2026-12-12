@@ -78,6 +78,7 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 | `[:DECLARES_PROPERTY]` | type -> `:PropertyType` | `name`, `group`, `doc`, `origin`, `field_in` |
 | `[:HAS_VIEW_PROVIDER]` | `:DocumentObjectType` -> `:ViewProviderType` | `inherited`, `conditional` |
 | `[:IMPLEMENTED_BY]` | FreeCAD type or `:Workbench` -> implementing `:Class`/`:Type`/`:PyClass` | - |
+| `[:CREATES]` | `:Function`, `:PyFunc` or `:PyModule` -> `:DocumentObjectType` it makes an object of, by the type's name | `how`: `literal` (`addObject("Part::Box")`), `template` (C++ `addObject<Part::Box>`), `command` (Python source in a string that is run); `n`, `sites`. A name held in a variable or put in by a format is not seen. Python features are created as their `*Python` base |
 | `[:BASED_ON]` | Python feature type -> its `*Python` base type | - |
 | `[:PROVIDES_TYPE]` | `:Workbench` -> `:DocumentObjectType` | - |
 | `[:GUI_CLASS]` | `:Workbench` -> its C++ `Gui::Workbench` subclass | - |

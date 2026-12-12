@@ -53,6 +53,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: partial. The types and their properties are there (`Part::MultiFuse` and `Part::MultiCommon` have `Shapes`, no `Base`/`Tool`), but nothing links a Python function to the types it creates
 - Missing or misleading fact: `addObject('<type>')` calls with a literal type name, from Python (and C++ `addObject<T>`)
 - Would be fixed by: new: `(:PyFunc)-[:CREATES_OBJECT {line}]->(:DocumentObjectType)` from literal type names, in the type scan (`cg-scan-types`), which already reads Python `addProperty` calls
+- **Fixed in the type scan (2026-12-12), in the graph from the next FreeCAD load:** `CREATES` from the function to the type, for names written out (`docs/schema-guide.md`); starter query 43
 
 ## 2026-12-07 Which Python tests cover importCSG? (same session)
 - Asked: which tests exercise the importer
@@ -85,6 +86,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: C++ only (`USES_TYPE` from the test to the class). In Python, `addObject("Part::Box", ...)` is recorded as a call with a literal argument (`_value_`), not which literal
 - Missing or misleading fact: the type name a Python or C++ call creates, linked to its `DocumentObjectType`
 - Would be fixed by: the extractor keeping string literals of `addObject` / `newObject` calls, and a `CREATES` link (or `fc-type` endpoints) from the boundary lift
+- **Fixed in the type scan (2026-12-12), in the graph from the next FreeCAD load:** `CREATES` from the function to the type, for names written out (`docs/schema-guide.md`); `cg-tests-for` does not follow it yet
 
 ## 2026-12-11 When did this call edge appear?
 - Asked: the owner, same conversation

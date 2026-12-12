@@ -12,6 +12,8 @@ the lift (linkml/freecad_types.yaml, `derived: source-scan`):
   Python feature types    proxy classes with addProperty calls: DocumentObjectType
                           {origin: python}, their properties, DERIVES_FROM other proxies,
                           BASED_ON the addObject type they are created with
+  CREATES                 code that makes objects of a type by its name (creates.py), from the
+                          innermost function around it, or the module
   Workbench               InitGui.py registrations; GUI_CLASS, IMPLEMENTED_BY, PROVIDES_TYPE
 """
 
@@ -22,6 +24,7 @@ from dataclasses import dataclass, field
 
 from codegraph_schema import module_of
 
+from .creates import Creation, cpp_creations, py_creations, used_namespaces
 from .scan_cpp import (
     property_macros,
     source_macros,
@@ -52,6 +55,9 @@ class GraphInputs:
     pymodule_files: list[str]  # .py files codegraph knows
     fields: dict[str, dict[str, str]] = field(default_factory=dict)
     # type_name -> {property name: property type}, the lift's DECLARES_PROPERTY
+    functions: dict[str, list[tuple[int, int, str, str]]] = field(default_factory=dict)
+    # file -> (line, end, uid, qname or id) of the functions defined in it, both languages
+    modules: dict[str, str] = field(default_factory=dict)  # .py file -> its PyModule's uid
 
 
 @dataclass
@@ -75,6 +81,10 @@ class ScanResult:
     workbenches: list[dict] = field(default_factory=list)
     gui_class: list[tuple[str, str]] = field(default_factory=list)  # (workbench, usr)
     provides: list[tuple[str, str]] = field(default_factory=list)  # (workbench, type)
+    creates: dict[tuple[str, str, str], list[str]] = field(default_factory=dict)
+    # (uid of the function or module, type, how) -> file:line:col
+    unknown_types: dict[str, list[str]] = field(default_factory=dict)
+    # a name code creates objects by that is no object type -> file:line:col
     unmatched: dict[str, int] = field(default_factory=dict)
 
     def miss(self, key: str) -> None:
@@ -90,6 +100,7 @@ class ScanResult:
             "inherited fields registered": len(self.registered),
             "Python properties": len(self.py_properties),
             "BASED_ON": len(self.based_on),
+            "CREATES": len(self.creates),
             "Workbench": len(self.workbenches),
             "GUI_CLASS": len(self.gui_class),
             "PROVIDES_TYPE": len(self.provides),
@@ -110,6 +121,47 @@ def _field_owner(type_name: str, name: str, g: GraphInputs) -> str | None:
     return None
 
 
+def _around(spans: list[tuple[int, int, str, str]], line: int) -> tuple[str, str] | None:
+    """(uid, name) of the innermost function over a line: of those, the one that starts last."""
+    over = [s for s in spans if s[0] <= line <= s[1]]
+    return max(over, key=lambda s: (s[0], -s[1], s[2]))[2:] if over else None
+
+
+def _written_type(written: str, inside: str, used: list[str], labels: dict) -> str | None:
+    """The object type a name means inside a function: C++ leaves out its own namespaces
+    and those the file names in a `using namespace`."""
+    scope = inside.split("::")[:-1]
+    names = ["::".join([*scope[:n], written]) for n in range(len(scope), -1, -1)]
+    names += [f"{space}::{written}" for space in used]
+    return next((n for n in names if labels.get(n) == "DocumentObjectType"), None)
+
+
+def _creates(
+    r: ScanResult,
+    g: GraphInputs,
+    labels: dict[str, str],
+    path: str,
+    found: list[Creation],
+    used: list[str],
+) -> None:
+    for c in found:
+        site = f"{path}:{c.line}:{c.col}"
+        holder = _around(g.functions.get(path, []), c.line)
+        if c.how == "template":
+            type_name = _written_type(c.type, holder[1] if holder else "", used, labels)
+        else:
+            type_name = c.type if labels.get(c.type) == "DocumentObjectType" else None
+        if not type_name:
+            r.unknown_types.setdefault(c.type, []).append(site)
+            r.miss("created type is not an object type")
+            continue
+        uid = holder[0] if holder else g.modules.get(path)
+        if uid:
+            r.creates.setdefault((uid, type_name, c.how), []).append(site)
+        else:
+            r.miss("object created outside any function")
+
+
 def _lines(text: str, span: Span) -> str:
     return "\n".join(text.splitlines()[span.line - 1 : span.end])
 
@@ -121,6 +173,7 @@ def build_scan(
 ) -> ScanResult:
     """``read(rel_path)`` returns a file's text (None if missing); ``macro_files`` are the C++
     files to search for registration macros and template<> specialisations."""
+    macro_files = list(macro_files)
     r = ScanResult()
     labels = dict(g.labels)
 
@@ -261,6 +314,19 @@ def build_scan(
             if cid and labels.get(base_type) == "DocumentObjectType":
                 r.based_on.append((cid, base_type))
     r.based_on = list(dict.fromkeys(r.based_on))
+
+    # --- objects created by type name (after every type is known) ---------------------------
+    for path in macro_files:
+        text = read(path) or ""
+        if "Object" in text:
+            _creates(r, g, labels, path, cpp_creations(text), used_namespaces(text))
+    for path in g.pymodule_files:
+        text = read(path) or ""
+        if "Object" in text:
+            try:
+                _creates(r, g, labels, path, py_creations(text), [])
+            except SyntaxError:
+                continue  # counted above
 
     # --- workbenches -------------------------------------------------------------------------
     # Module of each object type: C++ from its declaring file; Python from its class id
