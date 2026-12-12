@@ -266,3 +266,15 @@ from = "starter query 16"
 cypher = '''
 MATCH (m:PyModule)-[:IMPORTS]->(:PyModule {project: $project, id: 'NodeGraphQt.constants'}) RETURN m.file'''
 text = { find = '^\s*(from (NodeGraphQt)?\.+constants import|from NodeGraphQt\.constants import|import NodeGraphQt\.constants)', in = ["NodeGraphQt/*.py"], give = "file" }
+
+[[question]]
+id = "cpp-callers-of-a-template"
+ask = "Which lines of OpenSCAD's C++ call the function template generate_circle?"
+goal = "change-planning"
+project = "openscad"
+from = "graph-gaps 2026-12-12 (who calls a C++ function template)"
+gap = "calls go to an :External stub per instance, not to the template"
+recall = 0.0
+cypher = '''
+MATCH ()-[r:CALLS]->(:Function {project: $project, name: 'generate_circle'}) UNWIND r.sites AS s RETURN DISTINCT s'''
+text = { find = '\bgenerate_circle\(', in = ["src/*.cc", "src/*.h"], not = 'static void|^\s*//' }

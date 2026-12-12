@@ -8,10 +8,12 @@ names in line with them.
 
 ## Five rules
 1. **Filter the anchor node by project.** Several projects share the database (`freecad`,
-   `openscad`, `nodegraphqt`); `c:@S@Polygon` or `src/main.cpp` can exist in two of them, and so
+   `openscad`, `nodegraphqt`, `linuxcnc`, `graphkit-core`); `c:@S@Polygon` or `src/main.cpp` can exist in two of them, and so
    can an external stub (`QWidget::setVisible` exists once per project that calls it). Start
    from `{project: 'freecad'}` (or the one you mean); nodes reached over relationships are then
-   the same project's.
+   the same project's. **These have no `project`; filtering them by it finds nothing:**
+   FreeCAD's types (`:DocumentObjectType` and the others with `type_name`), `:Workbench`,
+   `:Endpoint`, `:Boundary`.
 2. **An unknown property returns nothing, not an error.** `s.qualified_name` silently matches
    nothing - the property is `qname`. If a query returns no rows, check names and directions
    below before concluding that something does not exist.
@@ -23,11 +25,36 @@ names in line with them.
 5. **Prefer a starter query** (`queries/starter/`) and adapt it; they are checked by
    `cg-check-queries`.
 
+## Where to start
+**C++ and Python have different labels, and their names are kept differently.** `:Function`,
+`:Class` and `:Field` are C++ only. Python is `:PyFunc`, `:PyClass`, `:PyField`, `:PyModule`: they have
+`id` and `name`, never `qname`.
+
+| The question names | Start from |
+|---|---|
+| a C++ function or class | `:Function` / `:Class` by `qname` (`App::Document::recompute`), or by `name` |
+| a Python function, method or class | `:PyFunc` / `:PyClass` by `name`, with `file ENDS WITH '/x.py'` or `id ENDS WITH '.module.name'`: `id` begins at the source folder (`Mod.Draft.draftutils.utils.type_check`), not at the name Python imports |
+| a Python function **written in C++** (`Part.makeLine`, `shape.common`) | `:Endpoint {scheme: 'py'}` by `key` (`Part.makeLine`, `Part.Shape.common`: module, type, member). Python that uses it: `[:USES]`, lines in `evidence`. C++ that runs for it: `[:IMPLEMENTS]`, without `wrapper: true`. `CALLS` never leads there |
+| a FreeCAD object type (`Part::Torus`) | `:DocumentObjectType` by `type_name`; a module's types by `type_name STARTS WITH 'Part::'` |
+
+- **Line numbers.** `sites` and `evidence` are lists of `file:line:col`: `UNWIND` them for the lines of
+  a call or use. `file` and `line` of the caller say where the caller begins, not where it calls.
+- **Declared or defined.** `file`/`line` of a C++ function is its definition, usually in a `.cpp`. Where it
+  is *declared* (the header) is in `locs`: `UNWIND coalesce(f.locs, [f.file + ':' + f.line]) AS l`, then
+  keep the header lines.
+- **Base classes.** C++: `[:INHERITS]`, `[:INHERITS*1..6]` for all levels. Python: the list `bases` on
+  `:PyClass`, as written in the source (`QtWidgets.QDialog`): `any(b IN c.bases WHERE b ENDS WITH
+  'QDialog')`. A class's name says nothing certain about its base.
+- **All ancestors of a FreeCAD type** need `[:DERIVES_FROM*1..12]`; one step gives the parent only.
+- **A property's name is on the relationship**, not on the node: `(t)-[p:DECLARES_PROPERTY]->()`, `p.name`.
+- **Generated files** (`build/...`, `generated: true`) are in the graph: keep `path STARTS WITH 'src/'` when
+  the question is about files people write.
+
 ## Identity
 | Property | On | Meaning |
 |---|---|---|
 | `uid` | every fact node | `<project>:<key>` - unique across projects; the loader's key |
-| `project` | every fact node | `freecad`, `openscad`, `nodegraphqt` |
+| `project` | every fact node | `freecad`, `openscad`, `nodegraphqt`, `linuxcnc`, `graphkit-core` |
 | `usr` | `:Symbol` | libclang USR, stable across runs; unique within a project |
 | `qname` | `:Symbol` except `:External` | qualified name, e.g. `App::Document::recompute` (not unique: overloads share it) |
 | `name` | `:Symbol`, `:PyClass`, `:PyFunc`, `:Module` | short name - except on `:External`, where it is usually the qualified name (`QWidget::setVisible`); match an external by `usr` (e.g. `usr STARTS WITH 'c:@S@QWidget@F@setVisible'`) |
@@ -48,7 +75,7 @@ names in line with them.
 | `:BasicBlock` | control flow: Python (schema 0.6, for projects whose profile sets `[flow] load = true`: graphkit-core, NodeGraphQt, FreeCAD) and C++ (0.7, for functions in files under the profile's `[flow] cpp_paths`; `fn` is the function's USR): `id` = `<function id>#<key>`, `fn` (the `:PyFunc` id), `key` (a structural path such as `body.1.orelse.0`, stable when code further down changes; `entry` and `exit` are the function's two ends), `kind` (`entry`, `exit`, `code`, `loop`, `handler`, `with`), `line`/`end`, `stmts`, `idom` (the id of the block every path from entry passes through just before this one), `doms` (keys of all blocks every path from entry to here passes: always before), `pdoms` (keys of all blocks every normal path from here to the exit passes: always after), `every_path` (true when every normal run of the function passes through it; raising exits do not count), `every_valid_path` (the same, with argument-check returns not counted either: the function doing its job), `every_exit` (also counting raising exits), `reachable` |
 | `:Run` | one per project: `rev` (the indexed revision), `loaded`, `parsed`, counts `n_*` |
 | `:DocumentObjectType` `:ExtensionType` `:ViewProviderType` `:PropertyType` | FreeCAD's type system (lifted): `type_name`, `origin` (`cpp`/`python`), `abstract`, `python_base` |
-| `:Workbench` | `name`, `menu_text`, `module`, `gui_class_name` |
+| `:Workbench` | **no `project`**; `name`, `menu_text`, `module`, `gui_class_name` |
 | `:Boundary` | a place where code crosses languages or programs (`docs/boundaries.md`): `id` (e.g. `freecad-python-cpp`), `title`, `mechanisms`, `description`; rebuilt by `cg-lift-boundaries` after the loads |
 | `:Endpoint` | a key both sides name, e.g. `ep:py:Part.Shape.fuse`: `uid` (`ep:<scheme>:<key>`), `scheme` (`py`), `key`, `endpoint_kind` (`type`, `method`, `attribute`, `module`, `function`; `format-node`, `format-param` for schemes `csg-node`, `csg-param`; `property` for `fc-prop`, a FreeCAD property name; `method` for `py-callback`, a Python method that C++ calls by name); **no `project`** (like the FreeCAD type nodes) |
 | `:Annotation:TracePoint` | a named place inside a function (schema 0.6), a file in `annotations/trace-points/`: `address` (`<function id>#<name>`), `name`, `key` (the `:PyFunc` id), `project`, `note`, `watch` (list), `status` (`active`/`retired`), `anchor_file`/`anchor_line`/`anchor_quote`; `orphan: true` when no block of the function holds the line |

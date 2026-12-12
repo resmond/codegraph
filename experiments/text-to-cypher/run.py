@@ -78,10 +78,10 @@ def names(session) -> str:
     return "\n".join(out)
 
 
-def context(kind: str, session) -> str:
+def context(kind: str, session, guide: Path) -> str:
     if kind == "names":
         return names(session)
-    text = (REPO / "docs/schema-guide.md").read_text()
+    text = guide.read_text()
     if kind == "starters":
         files = sorted((REPO / "queries/starter").glob("*.cypher"))
         text += "\n\n# Starter queries\n\n" + "\n\n".join(f.read_text().strip() for f in files)
@@ -238,6 +238,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("ids", nargs="*", help="only these questions")
     ap.add_argument("--context", choices=CONTEXTS, default="guide")
+    ap.add_argument("--guide", type=Path, default=REPO / "docs/schema-guide.md")
+    ap.add_argument("--questions", type=Path, default=REPO / "questions", help="folder")
     ap.add_argument("--out", type=Path)
     ap.add_argument("--report", type=Path, nargs="+", metavar="DIR")
     ap.add_argument("--model", default=os.environ.get("LLM_MODEL", ""))
@@ -256,7 +258,7 @@ def main() -> int:
             a.model = json.load(r)["data"][0]["id"]
     limit = a.max_tokens or (12_000 if a.think else 2000)
 
-    questions = [q for q in read(REPO / "questions") if not a.ids or q.id in a.ids]
+    questions = [q for q in read(a.questions) if not a.ids or q.id in a.ids]
     conn = settings.resolve(a.uri, a.database)
     quiet = {"notifications_min_severity": "OFF"}
     with (
@@ -265,10 +267,11 @@ def main() -> int:
     ):
         runs = s.run("MATCH (r:Run) WHERE r.project IS NOT NULL RETURN r.project, r.rev")
         revs = {p: rev for p, rev in runs.values()}
-        system = SYSTEM + context(a.context, s)
+        system = SYSTEM + context(a.context, s, a.guide)
         setup = {
             "model": a.model,
             "context": a.context,
+            "questions": a.questions.name,
             "think": a.think,
             "tries": a.tries,
             "max_tokens": limit,

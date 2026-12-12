@@ -97,7 +97,7 @@ WHERE NOT coalesce(i.wrapper, false) RETURN DISTINCT c.qname'''
 
 [[question]]
 id = "python-users-of-makebox"
-ask = "Which Python lines of the Part module's tests call Part.makeBox?"
+ask = "Which Python lines under src/Mod/Part/parttests/ call Part.makeBox?"
 goal = "integration"
 project = "freecad"
 from = "boundaries.md"

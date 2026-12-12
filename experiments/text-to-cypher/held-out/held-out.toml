@@ -1,0 +1,139 @@
+# Same kinds of question as questions/*.toml, other names. Used only to see whether a change to the
+# schema guide helps in general: never read the failures here to write the guide.
+
+[[question]]
+id = "ho-python-callers"
+ask = "Which lines of the CSG importer call its own function placeholder?"
+goal = "change-planning"
+project = "freecad"
+from = "held out"
+cypher = "MATCH ()-[r:CALLS]->(:PyFunc {project: $project, id: 'Mod.OpenSCAD.importCSG.placeholder'}) UNWIND r.sites AS s RETURN s"
+text = { find = '\bplaceholder\(', in = ["src/Mod/OpenSCAD/importCSG.py"], not = '\bdef |^\s*#' }
+
+[[question]]
+id = "ho-cpp-call-sites"
+ask = "Which lines of OpenSCAD's C++ call rotate_degrees?"
+goal = "change-planning"
+project = "openscad"
+from = "held out"
+cypher = "MATCH ()-[r:CALLS]->(f:Function {project: $project, name: 'rotate_degrees'}) UNWIND r.sites AS s RETURN DISTINCT s"
+text = { find = '\brotate_degrees\(', in = ["src/*.cc", "src/*.h"], not = '^\s*Matrix3d |^\s*//' }
+
+[[question]]
+id = "ho-declared-overrides"
+ask = "Where do PartDesign's App classes declare their own mustExecute()?"
+goal = "change-planning"
+project = "freecad"
+from = "held out"
+cypher = """MATCH (f:Function {project: $project, name: 'mustExecute'}) UNWIND coalesce(f.locs, [f.file + ':' + f.line]) AS l
+WITH l WHERE l STARTS WITH 'src/Mod/PartDesign/App/' AND l CONTAINS '.h:' RETURN DISTINCT l"""
+text = { find = '\bmustExecute\(\)', in = ["src/Mod/PartDesign/App/*.h"], not = '^\s*(//|\*|return)' }
+
+[[question]]
+id = "ho-includes"
+ask = "Which source files include Part's FaceMakerCheese.h themselves?"
+goal = "change-planning"
+project = "freecad"
+from = "held out"
+cypher = "MATCH (f:File)-[:INCLUDES]->(:File {project: $project, path: 'src/Mod/Part/App/FaceMakerCheese.h'}) WHERE f.path STARTS WITH 'src/' RETURN f.path"
+text = { find = '#\s*include\s*["<](.*/)?FaceMakerCheese\.h', in = ["src/*.cpp", "src/*.h"], give = "file" }
+
+[[question]]
+id = "ho-python-to-cpp"
+ask = "Which C++ function runs when Python calls Part.makeSphere?"
+answer = "a qualified C++ name, e.g. `App::Document::recompute`"
+goal = "integration"
+project = "freecad"
+from = "held out"
+cypher = "MATCH (c:Function {project: $project})-[i:IMPLEMENTS]->(:Endpoint {uid: 'ep:py:Part.makeSphere'}) WHERE NOT coalesce(i.wrapper, false) RETURN DISTINCT c.qname"
+expect = ["Part::Module::makeSphere"]
+checked = "read in src/Mod/Part/App/AppPartPy.cpp, 2026-12-12"
+
+[[question]]
+id = "ho-python-users"
+ask = "Which Python lines of the Part module's tests call Part.makeCylinder?"
+goal = "change-planning"
+project = "freecad"
+from = "held out"
+cypher = "MATCH (f:PyFunc {project: $project})-[u:USES]->(:Endpoint {uid: 'ep:py:Part.makeCylinder'}) WHERE f.file STARTS WITH 'src/Mod/Part/parttests/' UNWIND u.evidence AS e RETURN e"
+text = { find = '\bPart\.makeCylinder\(', in = ["src/Mod/Part/parttests/*.py"] }
+
+[[question]]
+id = "ho-properties"
+ask = "Which properties does Part::Cone add to its base type?"
+answer = "the short name of a property"
+goal = "understanding"
+project = "freecad"
+from = "held out"
+cypher = "MATCH (:DocumentObjectType {type_name: 'Part::Cone'})-[p:DECLARES_PROPERTY]->() RETURN p.name"
+expect = ["Radius1", "Radius2", "Height", "Angle"]
+checked = "read in src/Mod/Part/App/PrimitiveFeature.cpp, 2026-12-12"
+
+[[question]]
+id = "ho-ancestors"
+ask = "Which types does Part::Fillet derive from, directly or not, in FreeCAD's type system?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`"
+goal = "understanding"
+project = "freecad"
+from = "held out"
+cypher = "MATCH (:DocumentObjectType {type_name: 'Part::Fillet'})-[:DERIVES_FROM*1..12]->(t) RETURN DISTINCT t.type_name"
+expect = ["Part::FilletBase", "Part::Feature", "App::GeoFeature", "App::DocumentObject"]
+checked = "read in the PROPERTY_SOURCE macros, 2026-12-12"
+
+[[question]]
+id = "ho-module-types"
+ask = "Which object types does the Surface module define?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`"
+goal = "understanding"
+project = "freecad"
+from = "held out"
+cypher = "MATCH (t:DocumentObjectType) WHERE t.type_name STARTS WITH 'Surface::' AND t.origin = 'cpp' RETURN t.type_name"
+text = { find = '^\s*PROPERTY_SOURCE\((Surface::\w+),\s*(?!Part::\w*ViewProvider)', in = ["src/Mod/Surface/App/*.cpp"], give = "match" }
+
+[[question]]
+id = "ho-python-subclasses"
+ask = "Which NodeGraphQt classes derive directly from Qt's QGraphicsItem?"
+answer = "the short name of a Python class"
+goal = "understanding"
+project = "nodegraphqt"
+from = "held out"
+cypher = "MATCH (c:PyClass {project: $project}) WHERE any(b IN c.bases WHERE b ENDS WITH 'QGraphicsItem') RETURN c.name"
+text = { find = '^class (\w+)\(.*\bQGraphicsItem\)', in = ["NodeGraphQt/*.py"], give = "match" }
+
+[[question]]
+id = "ho-python-importers"
+ask = "Which NodeGraphQt files import its errors module?"
+goal = "change-planning"
+project = "nodegraphqt"
+from = "held out"
+cypher = "MATCH (m:PyModule)-[:IMPORTS]->(:PyModule {project: $project, id: 'NodeGraphQt.errors'}) RETURN DISTINCT m.file"
+text = { find = '^\s*(from NodeGraphQt\.errors import|import NodeGraphQt\.errors|from \.+errors import)', in = ["*.py"], give = "file" }
+
+[[question]]
+id = "ho-cpp-subclasses"
+ask = "Which OpenSCAD classes derive directly from AbstractPolyNode?"
+answer = "the short name of a C++ class"
+goal = "understanding"
+project = "openscad"
+from = "held out"
+cypher = "MATCH (c:Class {project: $project})-[:INHERITS]->(:Class {name: 'AbstractPolyNode'}) RETURN DISTINCT c.name"
+text = { find = '^class (\w+) : public AbstractPolyNode', in = ["src/*.h", "src/*.cc"], give = "match" }
+
+[[question]]
+id = "ho-python-type-methods"
+ask = "Which methods does the linuxcnc.ini object offer to Python?"
+answer = "the short name of a method"
+goal = "integration"
+project = "linuxcnc"
+from = "held out"
+cypher = "MATCH (:Function {project: $project})-[:IMPLEMENTS {role: 'call'}]->(e:Endpoint {scheme: 'py'}) WHERE e.key STARTS WITH 'linuxcnc.ini.' RETURN DISTINCT split(e.key, '.')[2]"
+text = { find = '^\s*\{"(\w+)",\s*(?:\(PyCFunction\)\s*)?Ini_', in = ["src/emc/usr_intf/axis/extensions/emcmodule.cc"], give = "match" }
+
+[[question]]
+id = "ho-python-method-callers"
+ask = "Which lines of NodeGraphQt call the graph's own _serialize method?"
+goal = "change-planning"
+project = "nodegraphqt"
+from = "held out"
+cypher = "MATCH ()-[r:CALLS]->(f:PyFunc {project: $project, name: '_serialize'}) UNWIND r.sites AS s RETURN DISTINCT s"
+text = { find = '\._serialize\(', in = ["NodeGraphQt/*.py"] }
