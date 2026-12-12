@@ -82,7 +82,7 @@ names that are not view-provider types; 6 Python property types that are not pro
 `addObject("T")`, `newObject`, `newObjectAt`, C++ `addObject<T>()` and the same calls inside command
 strings, in both languages, also when the string is built in a variable first. On 7b5a47867b: 2,583
 links, with 16 places not linked: 6 whose name is no registered type and 10 outside any function the
-graph has. `cg-scan-types` lists the unregistered names. Docstrings, comments and code put out of use
+graph has. `cg-scan-types` lists both. Docstrings, comments and code put out of use
 in quotes do not count; a name put together at run time (`"Part::LinkArray" + kind`) is not seen. A
 command's place is the line its string starts on. Compared place by place with `git grep` over the
 Python files, each difference was one of these, or a call over several lines that grep misses.

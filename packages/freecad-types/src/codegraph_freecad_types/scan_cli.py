@@ -61,6 +61,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  unmatched: {k:40} {v}")
         for name, sites in sorted(result.unknown_types.items()):
             print(f"  not an object type: {name:32} {len(sites):3}  {sites[0]}")
+        for name, site in sorted(result.outside, key=lambda x: x[1]):
+            print(f"  outside any function: {name:30} {site}")
         if a.dry_run:
             print("dry run: nothing written")
             return 0

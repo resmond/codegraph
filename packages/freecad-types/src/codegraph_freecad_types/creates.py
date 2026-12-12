@@ -5,8 +5,9 @@ where it is written out:
 
   literal   Python `x.addObject("T", ...)`, C++ `doc->addObject("T")`
   template  C++ `doc->addObject<T>(...)`
-  command   Python source inside a string that is run: C++ `doCommand(Doc, "...addObject('T')")`,
-            Python `Gui.doCommand("...")`, also when the string is built in a variable first
+  command   Python source inside a string: C++ `doCommand(Doc, "...addObject('T')")` or a raw
+            string, Python `Gui.doCommand("...")`, also when the string is built in a variable
+            first. Whether the string is ever run is not checked
 
 A name held in a variable or put in by a format (`addObject('%s')`) is not seen.
 """
@@ -59,13 +60,20 @@ def used_namespaces(code: str) -> list[str]:
 def cpp_creations(code: str) -> list[Creation]:
     code = blank_comments(code)
     starts = [0] + [m.end() for m in re.finditer("\n", code)]
+    raw = [m.span() for m in _CPP_TOKEN.finditer(code) if m["d"] is not None]
     out = []
     for how, pattern in (("literal", _LITERAL), ("template", _TEMPLATE), ("command", _COMMAND)):
         for m in pattern.finditer(code):
             if how == "command" and m["q"] == '"':
                 continue  # a plain quote ends the C++ string: that is the literal call
+            # in a raw string a plain quote does not end the C++ string: Python source
+            in_raw = any(a < m.start() < b for a, b in raw)
             line = bisect_right(starts, m.start())
-            out.append(Creation(m["type"], how, line, m.start() - starts[line - 1] + 1))
+            out.append(
+                Creation(
+                    m["type"], "command" if in_raw else how, line, m.start() - starts[line - 1] + 1
+                )
+            )
     return sorted(out, key=lambda c: (c.line, c.col))
 
 
