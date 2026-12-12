@@ -16,7 +16,7 @@ LOADS = {"refresh", "publish"}
 REMOTE = LONG | {"status"}
 
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*")
-_RUN = re.compile(r"\d{4}-\d{2}-\d{2}-(?P<project>.+)-[0-9a-f]{10}")
+_RUN = re.compile(r"(?P<day>\d{4}-\d{2}-\d{2})[b-z]?-(?P<project>.+)-[0-9a-f]{10}")
 
 
 class Refused(Exception):
@@ -88,6 +88,21 @@ def old_runs(names: list[str], keep: int) -> list[str]:
         if m := _RUN.fullmatch(n):
             by_project.setdefault(m["project"], []).append(n)
     return sorted(n for runs in by_project.values() for n in runs[max(keep, 1) :])
+
+
+def run_name(name: str, complete: set[str]) -> str:
+    """Where to parse again what was parsed today: ``name``, or with a letter after the day.
+
+    The C++ extractor keeps every file it finds, so a complete folder would stay as it is. An
+    incomplete one is continued. ``2026-12-12b-...`` sorts after ``2026-12-12-...``.
+    """
+    if not (m := _RUN.fullmatch(name)):
+        raise Refused(f"not a run folder's name: {name}")
+    day, rest = m["day"], name[len(m["day"]) :]
+    for letter in ("", *"bcdefghijklmnopqrstuvwxyz"):
+        if (found := f"{day}{letter}{rest}") not in complete:
+            return found
+    raise Refused(f"{name}: parsed too often today")
 
 
 def not_published(uncommitted: int, unpushed: int) -> str | None:

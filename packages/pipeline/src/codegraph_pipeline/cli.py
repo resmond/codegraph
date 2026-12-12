@@ -4,6 +4,7 @@ cg-pipeline on HOST -- ARGS...     run scripts/pipeline.sh ARGS on HOST
 cg-pipeline try-check [--dry-run]  exit 1 unless the database of $NEO4J_URI may be used for a try
 cg-pipeline try-prune DIR          delete the run folders of older tries
 cg-pipeline loaded                 "<project> <run>" for what the database holds
+cg-pipeline run-folder DIR         the folder to use when DIR is to be parsed again today
 cg-pipeline dates [--from HOST]    date the loaded facts (cg-history) from the ledgers here
 """
 
@@ -41,6 +42,14 @@ def _on(a: argparse.Namespace) -> int:
     if run.loads and run.background and not run.follow:
         print(f"when it has finished: scripts/pipeline.sh dates --from {a.host}")
     return rc
+
+
+def _run_folder(a: argparse.Namespace) -> int:
+    runs = a.dir.parent
+    found = runs.iterdir() if runs.is_dir() else ()
+    complete = {d.name for d in found if d.is_dir() and not (d / "INCOMPLETE").exists()}
+    print(runs / rules.run_name(a.dir.name, complete))
+    return 0
 
 
 def _loaded() -> dict[str, str]:
@@ -138,6 +147,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dir", type=Path)
     p.add_argument("--keep", type=int, default=2)
     p.set_defaults(run=_try_prune)
+    p = sub.add_parser("run-folder")
+    p.add_argument("dir", type=Path)
+    p.set_defaults(run=_run_folder)
     sub.add_parser("loaded").set_defaults(run=_print_loaded)
     p = sub.add_parser("dates")
     p.add_argument("--from", dest="host")

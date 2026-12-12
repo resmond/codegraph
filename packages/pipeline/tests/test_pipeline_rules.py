@@ -113,3 +113,15 @@ def test_loaded_in():
         "d t load-openscad: rc=1; not started\nd t load-nodegraphqt: skipped - nothing new\n"
     )
     assert rules.loaded_in(text) == ["freecad"]
+
+
+def test_a_second_parse_on_one_day_gets_its_own_folder():
+    name = "2026-12-12-freecad-7b5a47867b"
+    second = "2026-12-12b-freecad-7b5a47867b"
+    assert rules.run_name(name, set()) == name
+    assert rules.run_name(name, {name}) == second
+    assert rules.run_name(name, {name, second}).startswith("2026-12-12c-")
+    assert sorted([second, name, "2026-12-13-freecad-7b5a47867b"])[1] == second
+    assert rules.old_runs([name, second], 1) == [name]
+    with pytest.raises(rules.Refused):
+        rules.run_name("notes", set())

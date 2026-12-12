@@ -223,10 +223,8 @@ for P in $PROJECTS; do
     # asked to parse again what was parsed today: a folder of its own, because the C++ extractor
     # keeps every file it finds (2026-12-12b-... sorts after 2026-12-12-...)
     if [[ ${FORCE_REINDEX:-0} == 1 && $WORK == "$CACHE" ]]; then
-      for x in b c d e f g h i j k; do
-        [[ -d $RUN && ! -e $RUN/INCOMPLETE ]] || break
-        RUN="$WORK/runs/$(date +%F)$x-$P-$REV"
-      done
+      RUN=$(cd "$REPO" && uv run --quiet cg-pipeline run-folder "$RUN") \
+        || { RC[extract-$P]=1; log "extract-$P: rc=1; no run folder name"; skip "load-$P" "extraction failed"; continue; }
     fi
     extract() {
       [[ $WORK == "$CACHE" ]] || rm -rf "$RUN"   # a try: other code, so nothing to continue
