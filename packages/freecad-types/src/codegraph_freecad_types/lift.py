@@ -8,8 +8,10 @@ defined (``def``), and it is not a class template. Rules found against FreeCAD 2
   "derives from App::Extension" alone over-counts (295 classes vs 44 extension types).
 * A base that is a template instantiation is recorded by codegraph as an External node named
   after the template (e.g. App::PropertyListsT); it is bridged to the defined class template of
-  that name. Bases that clang cannot resolve because they are template parameters are supplied
-  by TEMPLATE_DEFAULT_BASES (FreeCAD knowledge, kept explicit and small).
+  that name. Some instantiations are Class nodes of their own, without the template's bases:
+  those go on at the template too, and are never types themselves. Bases that clang cannot
+  resolve because they are template parameters are supplied by TEMPLATE_DEFAULT_BASES (FreeCAD
+  knowledge, kept explicit and small).
 * Field types are spelled as written: unqualified inside a namespace (``PropertyString`` in
   namespace App) and sometimes with const / reference. They are resolved against the owning
   class's enclosing namespaces.
@@ -111,6 +113,13 @@ def build_lift(
                 if d in by_qname:
                     bases.setdefault(templates[tmpl], []).append(by_qname[d])
 
+    instances = {
+        c.usr for c in classes.values() if c.qname in templates and c.kind not in TEMPLATE_KINDS
+    }
+    for u in instances:
+        if not bases.get(u):
+            bases[u] = [templates[classes[u].qname]]
+
     memo: dict[str, frozenset[str]] = {}
 
     def ancestors(u: str, seen: frozenset[str] = frozenset()) -> frozenset[str]:
@@ -134,7 +143,7 @@ def build_lift(
     lift = Lift()
     label_of: dict[str, str] = {}
     for u, c in classes.items():
-        if not c.defined or c.kind in TEMPLATE_KINDS or by_qname.get(c.qname) != u:
+        if not c.defined or c.kind in TEMPLATE_KINDS or u in instances or by_qname[c.qname] != u:
             continue
         if is_kind(u, "DocumentObjectType"):
             label = "DocumentObjectType"

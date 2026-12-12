@@ -152,3 +152,22 @@ def test_registered_as_cg_load_post_load_step():
 
     (ep,) = entry_points(group="codegraph.post_load", name="lift-types")
     assert ep.value == "codegraph_freecad_types.neo4j_io:lift_types"
+
+
+def test_class_behind_a_template_instance_with_its_own_node():
+    """``class Area : Extendable<Info>``: clang gives the instance a node, without bases."""
+    instance = ClassFact("c:instance", "M::Extendable", "CLASS_DECL", True)
+    lift = build_lift(
+        [*CLASSES, C("M::Base"), C("M::Extendable", kind="CLASS_TEMPLATE"), instance, C("M::Area")],
+        [
+            *INHERITS,
+            I("M::Base", "App::DocumentObject"),
+            I("M::Extendable", "M::Base"),
+            InheritsFact("c:M::Area", "c:instance", "M::Extendable"),
+        ],
+        [*FIELDS, F("M::Area", "Size", "App::PropertyLength")],
+    )
+    types = lift.types["DocumentObjectType"]
+    assert "M::Area" in types and "M::Extendable" not in types
+    assert ("DocumentObjectType", "M::Area", "M::Base") in lift.derives
+    assert ("DocumentObjectType", "M::Area", "Size", "App::PropertyLength") in lift.properties
