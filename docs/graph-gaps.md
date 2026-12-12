@@ -91,3 +91,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: none. A load replaces a project's facts; history is per file only (`cg-extract-git`)
 - Missing or misleading fact: facts with the commits they hold for; `Commit` nodes (planned)
 - Would be fixed by: brief-2026-12-11-revision-time (`docs/briefs/`)
+
+## 2026-12-11 What did an extractor change alter? (two runs of one revision)
+- Asked: while checking the initializer-list fix: the graphs of bee2c38680 before and after it
+- Graph answer: partly noise. Two runs of the same revision with the same extraction rules differ in about 80 of 136,000 symbols (7 gone, 5 new, 68 changed: `def`, `cc`, `lines`, `sig`) and in a few tens of CALLS / READS / WRITES / REFERENCES / USES_TYPE links
+- Missing or misleading fact: compiler-generated members (defaulted constructors, destructors and assignments) and static members of class templates exist only in the files that use them, and a worker walks a header once, for whichever file it parses first (the 2026-11-29 entry above)
+- Would be fixed by: walking a header again when a file needs a member the first walk did not have; until then, compare two runs against this much noise
