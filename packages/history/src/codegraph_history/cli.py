@@ -76,7 +76,7 @@ def info_of(run: Path, project: projects.Project, todays: bool) -> c.RunInfo:
         else ""
         for tool in ("extract-cpp", "extract-py")
     ]
-    rev = next(r["rev"] for r in records.values())
+    rev = next(r.get("rev") or r["freecad_rev"] for r in records.values())  # before schema 0.4
     return c.RunInfo(run.name, c.commit_of(project.root, rev), (rules[0], rules[1]))
 
 
