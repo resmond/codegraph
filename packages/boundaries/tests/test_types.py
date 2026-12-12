@@ -2,6 +2,7 @@
 
 import pytest
 from codegraph_boundaries import freecad, rules
+from codegraph_boundaries.callers import Passed
 from codegraph_boundaries.types import TypeModel
 
 B = "freecad-python-cpp"
@@ -103,3 +104,30 @@ DOC = "FreeCAD.newDocument()"
 )  # fmt: skip
 def test_member(model, origins, name, want):
     assert model.member(origins, name) == want
+
+
+def _param(fid, pos=0):
+    return f"_param_('{fid}', 'p', {pos})"
+
+
+def test_parameters_take_the_type_every_caller_passes(model):
+    box, sketch = f"{DOC}.addObject('Part::Box')", f"{DOC}.addObject('Sketcher::SketchObject')"
+
+    def calls(*origins):
+        return [Passed((o,), {}, 0) for o in origins]
+
+    model.passed = {
+        "M.one": calls([box], [], [_param("M.one")]),  # None, and itself again, say nothing
+        "M.two": calls([box], [sketch]),
+        "M.unknown": calls([box], None),
+        "M.mixed": calls([box], [f"{box}.Shape"]),
+        "M.chain": calls([_param("M.one")]),
+    }
+    length = ("typed", ["ep:fc-prop:Length"])
+    assert model.member([_param("M.one")], "Length") == length
+    assert model.member([_param("M.chain")], "Length") == length
+    # a box and a sketch are both Part::Feature: Length belongs to one kind below it
+    assert model.member([_param("M.two")], "Shape") == ("typed", ["ep:fc-prop:Shape"])
+    assert model.member([_param("M.two")], "Length") == ("narrowed", ["ep:fc-prop:Length"])
+    assert model.member([_param("M.unknown")], "Length") is None
+    assert model.member([_param("M.mixed")], "Length") is None

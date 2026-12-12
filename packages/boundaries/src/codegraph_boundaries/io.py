@@ -18,7 +18,7 @@ from pathlib import Path
 from codegraph_schema.projects import load_project
 from neo4j import Driver
 
-from . import cppbind, csg, freecad, rules
+from . import callers, cppbind, csg, freecad, rules
 from .types import TypeModel
 
 RUNS_ROOT = Path("~/.cache/codegraph/runs").expanduser()
@@ -55,6 +55,9 @@ class RunFacts:
     proxy_syms: dict[str, dict] = field(default_factory=dict)  # FeaturePythonImp methods, by usr
     pyattrs: list[dict] = field(default_factory=list)  # of objects other than self / cls
     py_bases: dict[str, list[str]] = field(default_factory=dict)  # class -> base class ids
+    py_own_calls: list[dict] = field(default_factory=list)  # that may reach project functions
+    py_imports: dict[str, list[tuple[str, list[str]]]] = field(default_factory=dict)
+    py_static: set[str] = field(default_factory=set)  # methods without a self
     py_returns: dict[str, list[str]] = field(default_factory=dict)  # function -> origins
     classes: dict[str, str] = field(default_factory=dict)  # C++ class usr -> qualified name
     inherits: dict[str, list[str]] = field(default_factory=dict)  # C++ class -> bases
@@ -140,15 +143,22 @@ def read_run(run: Path) -> RunFacts:
                     f.py_files[r["id"]] = r["file"]
                     if t == "pyfunc" and r.get("method"):
                         f.py_methods.setdefault(r["name"], []).append(r["id"])
+                        if "staticmethod" in r.get("decorators", ()):
+                            f.py_static.add(r["id"])
                     elif t == "pyclass":
                         f.py_bases[r["id"]] = r.get("base_ids") or []
+                elif t == "edge" and r["k"] == "imports" and r.get("names"):
+                    f.py_imports.setdefault(r["src"], []).append((r["dst"], r["names"]))
                 elif t == "pyret":
                     f.py_returns[r["src"]] = r["recv"]
                 elif t == "pyattr":
                     if r["base"] not in ("self", "cls", "class"):
                         f.pyattrs.append(r)
-                elif t == "pycall" and r["tier"] in ("import", "name"):
-                    f.pycalls.append(r)
+                elif t == "pycall":
+                    if r["tier"] in ("import", "name"):
+                        f.pycalls.append(r)
+                    if r["tier"] != "name":
+                        f.py_own_calls.append(r)
     return f
 
 
@@ -187,7 +197,7 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
     rules.stub_declarations(lift, class_stubs, generated)
     freecad.property_endpoints(lift, f.fields, bid)
     proxies = b.get(f.project, {}).get("proxies") or {}
-    callers = {
+    proxy_syms = {
         f"{prefix}.{s['name']}": s
         for prefix in proxies
         for s in f.proxy_syms.values()
@@ -196,11 +206,12 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
     kinds = freecad.proxy_callbacks(
         lift,
         {prefix: texts[path] for prefix, path in proxies.items() if path in texts},
-        callers,
+        proxy_syms,
         freecad.proxy_classes(f.pyattrs, f.py_bases),
         f.py_methods,
         bid,
     )
+    names = callers.PyNames(f.py_labels, f.py_imports)
     types = TypeModel(
         lift,
         pyi,
@@ -211,6 +222,8 @@ def _lift_freecad_python_cpp(lift: rules.Lift, f: RunFacts, texts: dict, b: dict
         f.fields,
         freecad.proxy_params(kinds, f.pyattrs, f.py_methods),
         f.py_returns,
+        callers.passed_to(f.py_own_calls, f.pycalls, names, f.py_bases, f.py_static),
+        names,
     )
     rules.python_uses(lift, f.pycalls, f.py_labels, f.py_files, f.py_methods, types)
     freecad.attribute_uses(lift, f.pyattrs, f.py_labels, f.py_files, types)

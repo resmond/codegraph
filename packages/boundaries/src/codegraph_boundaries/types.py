@@ -21,6 +21,7 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 
+from .callers import Passed, PyNames
 from .rules import Lift
 
 DOCUMENT_OBJECT = "App::DocumentObject"
@@ -81,17 +82,17 @@ class TypeModel:
         fields: list[dict],
         params: dict[tuple[str, int], str],
         returns: dict[str, list[str]] | None = None,
+        passed: dict[str, list[Passed]] | None = None,
+        names: PyNames | None = None,
     ) -> None:
         """``classes``: usr -> qname of C++ classes; ``inherits``: usr -> base usrs; ``py_of``:
         C++ class usr -> usr of the binding class its getPyObject constructs; ``params``:
         (Python function id, position) -> C++ class name of the object C++ passes there;
-        ``returns``: Python function id -> the origins of what it returns."""
+        ``returns``: Python function id -> the origins of what it returns; ``passed``: function
+        id -> what each call to it passes (only functions whose callers are all seen)."""
+        self.passed = passed or {}
         self.returns = returns or {}
-        self.by_suffix: dict[str, set[str]] = defaultdict(set)  # ObjectsFem.makeAnalysis -> id
-        for fid in self.returns:
-            parts = fid.split(".")
-            for i in range(len(parts) - 1):
-                self.by_suffix[".".join(parts[i:])].add(fid)
+        self.names = names or PyNames(dict.fromkeys(self.returns, "PyFunc"))
         self.lift, self.inherits, self.params = lift, inherits, params
         self.qnames = classes
         self.by_qname = {q: u for u, q in classes.items()}
@@ -340,9 +341,10 @@ class TypeModel:
             return base.of if isinstance(base, Many) else VALUE if base == VALUE else None
         if isinstance(n, ast.Call):
             if isinstance(n.func, ast.Name) and n.func.id == "_param_":
-                fid, _, pos = (a.value for a in n.args)
+                fid, name = n.args[0].value, n.args[1].value
+                pos = ast.literal_eval(n.args[2])
                 q = self.params.get((fid, pos))
-                return self.cpp_object(q) if q else None
+                return self.cpp_object(q) if q else self._parameter(fid, name, pos)
             if isinstance(n.func, ast.Attribute) and n.func.attr in _MAKES and n.args:
                 return self.cpp_object(n.args[0].value)
             if isinstance(n.func, ast.Attribute) and n.func.attr == "LazyLoader" and n.args:
@@ -350,6 +352,46 @@ class TypeModel:
             f = self._eval(n.func)
             return f.returns if isinstance(f, Func) else VALUE if f == VALUE else None
         return None
+
+    def _parameter(self, fid: str, name: str, pos: int) -> object:
+        """What every seen caller passes: one type, or the nearest base of several. A caller that
+        passes something unknown makes the parameter unknown; None and an argument left out
+        say nothing."""
+        me = f"_param_({fid!r}, {name!r}, {pos})"
+        got: object = None
+        for call in self.passed.get(fid, ()):
+            origins = call.argument(name, pos)
+            if origins is None:
+                return None
+            for o in origins:
+                if o == me:
+                    continue  # a recursive call handing it on
+                t = self.type_of(o)
+                if t is None or isinstance(t, (Module, Func)):
+                    return None
+                got = t if got is None else self._common(got, t)
+                if got is None:
+                    return None
+        return got
+
+    def _common(self, a: object, b: object) -> object:
+        if a == b:
+            return a
+        if not (isinstance(a, Inst) and isinstance(b, Inst)):
+            return None  # a string here, an object there
+        if a.cpp and b.cpp:
+            line = set(self.lineage(b.cpp))
+            for c in self.lineage(a.cpp):
+                if c in line and any(
+                    self.qnames.get(x) in (DOCUMENT_OBJECT, VIEW_PROVIDER) for x in self.lineage(c)
+                ):
+                    return self.instance_of(c)
+        line = set(self.lineage(b.py)) if b.py else set()
+        base = next((c for c in (self.lineage(a.py) if a.py else []) if c in line), None)
+        # the roots every binding type shares say nothing about the object
+        if base is None or self.key.get(base, "").startswith(("Base.Persistence", "Base.Base")):
+            return None
+        return self._inst(base) if base in self.key else None
 
     def _attribute(self, base: object, name: str) -> object:
         if base == VALUE:
@@ -380,9 +422,9 @@ class TypeModel:
         if key in self.ann or key in self.callables:
             got = self._declared(key, module)
             return Func(got) if key in self.callables else got
-        own = self.by_suffix.get(key, ())
-        if len(own) == 1:
-            got = {self.type_of(o) for o in self.returns[next(iter(own))]}
+        own = self.names.find(key)
+        if own in self.returns:
+            got = {self.type_of(o) for o in self.returns[own]}
             return Func(got.pop() if len(got) == 1 else None)
         return Module(key)
 

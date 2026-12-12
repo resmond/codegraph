@@ -207,24 +207,35 @@ literal or a simple format string, `ast` can parse it, and its calls join to the
     - only types derived from it have it: `pattern` among those;
     - the type is known and has no such member: no link (a property the Python code added);
     - the receiver is not known: by name, as before.
-11. *Type names.* A type is called what `addType(&TopoShapeEdgePy::Type, module, "Edge")` calls it.
+11. *Parameters* (`callers.py`). A parameter has the type that every call passes (the nearest
+    common base of several), when all calls to the function can be seen. Calls are followed
+    through re-exports (`Draft.make_line`), constructors, `self` calls and their overrides, and
+    functions handed over as arguments (`mesh_from_existing(create_nodes, ...)`). A function is
+    left out when it is called by name on an unknown object, through `*args`, or is given away as
+    a callback. What cannot be seen are callers outside the project.
+12. *Type names.* A type is called what `addType(&TopoShapeEdgePy::Type, module, "Edge")` calls it.
     The generated `tp_name` is `Part.TopoShape` for Part's Edge, Solid, Vertex and others alike,
     which used to merge them into one type.
 
 On FreeCAD `bee2c38680` (2026-12-11, all translation units): 975 property names; 1,564 command
 strings parsed, 353 built at run time, 8 not parsable; 366 proxy classes with 1,126 methods that
-C++ calls. Calls: 12,730 exact, 19,179 typed, 205,778 by name (about 194k of them FEM test
-meshes' `addNode` and the like). Attribute writes (records, one per function, base and name):
-4,037 typed, 3,389 by name; reads: 7,863 typed, 14,971 by name. *Check against FreeCAD itself:*
-for every object type the Python code creates with a literal `addObject("...")`, an object was
-made in a local build and asked with `hasattr`: all 961 distinct members called `typed` exist,
-and all 300 said to be absent are absent. Types reached in other ways were only checked in part.
- Starter queries 32 (property
-writers in both languages), 33 (proxy callbacks), 34 (GUI code that reaches C++ through a
-command string) and 35 (binding methods with no use found).
+C++ calls. Calls: 12,730 exact, 199,948 typed (about 180k of them FEM test meshes' `addNode` and
+the like), 25,063 by name. Attribute writes (records, one per function, base and name): 4,081
+typed, 3,363 by name; reads: 8,409 typed, 14,540 by name.
 
-Still open on this boundary: parameters of ordinary functions (their callers know the type),
-elements of lists built in Python, and command strings built with streams.
+*Checks against FreeCAD itself* (a local build):
+- for every object type the Python code creates with a literal `addObject("...")`, an object was
+  made and asked with `hasattr`: all 961 distinct members called `typed` exist, and all 300 said
+  to be absent are absent;
+- eleven headless test modules were run with a hook that compares each argument with the
+  inferred parameter type: of 384 parameters the tests exercised (170 given by C++, 214 from
+  callers), every FreeCAD object passed was of the inferred type. 13 parameters were also, or
+  only, given Python stand-ins by the CAM tests (`_TestDressup`, `OpPrototype`).
+
+Types reached through GUI code were not exercised.
+
+Still open on this boundary: receivers that are instances of Python classes, elements of lists
+built in Python, and command strings built with streams.
 
 On the 7-TU dev run of FreeCAD `bee2c38680` (App, Base, Part bindings only): 349 endpoints;
 `ep:py:Part.Shape.fuse` is declared by `TopoShapePy.cpp` and `TopoShape.pyi:246`, implemented

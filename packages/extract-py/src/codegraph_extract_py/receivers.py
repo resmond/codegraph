@@ -7,7 +7,8 @@ text, normalised so that the lift can parse it again:
 
 - ``FreeCAD.newDocument().addObject('Part::Box')``: calls keep only a string literal given first;
 - ``x[0]``: an element of ``x`` (a subscript, or the variable of a loop over ``x``);
-- ``_param_('<function id>', 'obj', 1)``: the parameter at that position (``self`` is 0);
+- ``_param_('<function id>', 'obj', 1)``: the parameter at that position (``self`` is 0;
+  -1 for one that can only be given by name);
 - ``_value_``: a literal, a comparison, an f-string: never an object of another language;
 - ``_items_``: a list, tuple, set, dict or comprehension; its elements are not followed.
 
@@ -113,7 +114,9 @@ def scope_of(
             s.self_name = params[0].arg
         for i, p in enumerate(params):
             s.names[p.arg] = [_Param(f"_param_({fid!r}, {p.arg!r}, {i})")]
-        for p in (*a.kwonlyargs, a.vararg, a.kwarg):
+        for p in a.kwonlyargs:
+            s.names[p.arg] = [_Param(f"_param_({fid!r}, {p.arg!r}, -1)")]
+        for p in (a.vararg, a.kwarg):
             if p is not None:
                 s.names[p.arg] = [_UNKNOWN]
     attrs: list = []
@@ -158,6 +161,31 @@ class Origins:
         self._steps = 0
         got = self._expr(node, scope, (), 0)
         return sorted(got) if got else None
+
+    def arguments(self, call: ast.Call, scope: Scope) -> dict:
+        """What a call passes: ``args`` by position and ``kw`` by name, each a list of origins
+        ([] for ``None``) or null when unknown. ``star``: more may come from ``*a`` or ``**k``."""
+
+        def one(node):
+            self._steps = 0
+            got = self._expr(node, scope, (), 0)
+            return None if got is None else sorted(got)
+
+        out: dict = {}
+        args = []
+        for a in call.args:
+            if isinstance(a, ast.Starred):
+                out["star"] = True
+                break
+            args.append(one(a))
+        kw = {k.arg: one(k.value) for k in call.keywords if k.arg}
+        if any(k.arg is None for k in call.keywords):
+            out["star"] = True
+        if args:
+            out["args"] = args
+        if kw:
+            out["kw"] = kw
+        return out
 
     def _union(self, parts) -> frozenset[str] | None:
         out: set[str] = set()

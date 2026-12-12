@@ -284,16 +284,25 @@ def _extract(
                 w.write(rec | {"tier": "name", "name": name} | recv())
                 continue
             if cls and len(parts) == 2 and parts[0] in ("self", "cls"):
-                w.write(rec | {"tier": "self", "cls": cls, "name": parts[1]})
+                w.write(
+                    rec
+                    | {"tier": "self", "cls": cls, "name": parts[1]}
+                    | origins.arguments(c, scope)
+                )
                 continue
             res = resolve(parts)
             if res:
-                extra = recv() if res[0] == "import" else {}
+                extra = origins.arguments(c, scope)
+                if res[0] == "import":
+                    extra |= recv()
                 w.write(rec | {"tier": res[0], "target": res[1], "name": parts[-1]} | extra)
             elif len(parts) == 1 and parts[0] in BUILTINS:
                 continue
             else:
-                w.write(rec | {"tier": "name", "name": parts[-1]} | recv())
+                extra = recv()
+                if len(parts) == 1 and (fn := origins.of(c.func, scope)):  # f(x), f a parameter
+                    extra = {"fn": fn} | origins.arguments(c, scope)
+                w.write(rec | {"tier": "name", "name": parts[-1]} | extra)
 
     w.write(
         {

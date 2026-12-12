@@ -154,7 +154,8 @@ It parses every git-tracked file matching the profile's `[python]` paths. It rec
   own assignments are `define` writes. Writes and reads of other objects (`obj.Label = x`) are kept
   with their base as text, for the boundary lift.
   `recv` on `pyattr` and `pycall`, and `pyret` (what a function returns), give the origins of the
-  object: Python text that starts at an import, a parameter or a literal (`receivers.py`). The loader makes `:PyField` nodes in the most basic class that sets each
+  object: Python text that starts at an import, a parameter or a literal (`receivers.py`). Calls that may reach
+  project functions also carry what they pass: `args`, `kw` (origins, null when unknown), `star`. The loader makes `:PyField` nodes in the most basic class that sets each
   name. FreeCAD: 7.9k fields, 12.9k write and 17.0k read edges.
 - `pyblock` and `pyflow` (0.6), in their own file `flow.jsonl`: the control-flow graph of each
   function (`flow.py`). A block is a run of statements with one way in; its key is a structural
