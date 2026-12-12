@@ -75,6 +75,7 @@ class Facts:
     bases: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
     below: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))  # overrides
     by_qname: dict[str, str] = field(default_factory=dict)
+    templates: dict[str, str] = field(default_factory=dict)  # qualified name -> class template
 
     @classmethod
     def of(cls, g) -> Facts:
@@ -92,6 +93,8 @@ class Facts:
         for u, s in g.symbols.items():
             if s["label"] == "Class":
                 f.by_qname.setdefault(s["qname"], u)
+                if s.get("kind") == "CLASS_TEMPLATE":
+                    f.templates[s["qname"]] = u
         return f
 
     def name(self, u: str) -> str:
@@ -107,6 +110,8 @@ class Facts:
             if c not in out:
                 out.append(c)
                 todo += self.bases.get(c, [])
+                if c in self.symbols and not self.bases.get(c):  # an instance, without its bases
+                    todo += [self.templates.get(self.symbols[c]["qname"], c)]
                 if c in self.externals:  # an instance of a project class template
                     name = self.externals[c]["name"]
                     for q in (name, *TEMPLATE_DEFAULT_BASES.get(name, ())):

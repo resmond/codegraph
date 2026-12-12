@@ -5,12 +5,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cpp_effects import (  # noqa: E402
+    GEOMETRY,
+    Facts,
     Source,
     branches,
     call_receiver,
     from_parameter,
     is_new,
     is_own,
+    named_property,
     property_flags,
     receiver_before,
 )
@@ -47,6 +50,38 @@ def test_onchanged_branches():
     body = "void A::onChanged(const P* prop)\n{\n if (prop == &X || prop == &Y) {\n  f();\n }\n}"
     assert branches(body, 10) == [(12, 14, {"X", "Y"})]
     assert branches("{ if (prop != &X) { f(); } }", 1) == []
+
+
+def test_onchanged_branch_for_the_geometry():
+    body = "{\n if (prop == this->getPropertyOfGeometry()) {\n  f();\n }\n}"
+    assert branches(body, 1) == [(2, 4, GEOMETRY)]
+
+
+def test_property_pointer_with_a_name():
+    body = 'auto* p = obj->getPropertyByName("Placement"); auto* q = all[i]; q = r;'
+    assert named_property("p", body) == ("obj", "Placement")
+    assert named_property("q", body) is None
+    assert named_property('getPropertyByName<App::PropertyLink>("Base")', "") == ("this", "Base")
+
+
+def test_a_type_reaches_its_bases_through_a_template():
+    """clang gives ``class Area: Extendable<Info>`` an instance of its own, with no bases."""
+
+    def cls(name, kind="CLASS_DECL"):
+        return {"label": "Class", "qname": name, "kind": kind}
+
+    f = Facts(
+        {
+            "area": cls("M::Area"),
+            "instance": cls("M::Extendable"),
+            "template": cls("M::Extendable", "CLASS_TEMPLATE"),
+            "root": cls("App::DocumentObject"),
+        },
+        {},
+        templates={"M::Extendable": "template"},
+    )
+    f.bases |= {"area": ["instance"], "template": ["root"]}
+    assert f.derives("area", "App::DocumentObject")
 
 
 def test_property_flags():
@@ -134,3 +169,26 @@ def test_python_effects_follow_the_object():
     assert ("document", "removeObject", "sure") in got
     assert ("own-input", "Area", "likely") in got  # through onChanged("Length")
     assert not any(what == "Never" for _, what, _ in got)  # nothing writes Other
+
+
+def test_python_reaction_to_a_property_set_by_another():
+    audit = PyAudit(_records(), [], Source(lambda _p: PY), {"Length"})
+    got = {e.what for e in audit.reaction("m.Op", {"Length"})}
+    assert got == {"Area"}
+    assert {e.what for e in audit.reaction("m.Op", {"Other"})} == {"Never"}
+    assert not audit.reaction("m.Op", {"Width"})
+
+
+def test_references_and_extensions_from_the_class_text():
+    text = (
+        "class Op:\n"
+        '    def __init__(self, obj):\n        obj.addProperty("App::PropertyLinkSub", "Face")\n'
+        '        obj.addProperty("App::PropertyLink", "Job")\n'
+        '        obj.addExtension("Part::AttachExtensionPython")\n'
+        '        vobj.addExtension("Gui::ViewProviderExtensionPython")\n'
+    )
+    record = {"t": "pyclass", "id": "m.Op", "name": "Op", "file": "m.py", "base_ids": []}
+    audit = PyAudit([record | {"line": 1, "end": 6}], [], Source(lambda _p: text), set())
+    assert audit.references("m.Op") == {"Face"}
+    assert audit.declared("m.Op") == {"Face", "Job"}
+    assert audit.extensions("m.Op") == {"Part::AttachExtension"}

@@ -148,14 +148,59 @@ def compare(rows: list[dict], types: list[str], reactions: list[dict], seen: lis
     )
 
 
+def provoked(reactions: list[dict], tries: list[dict]) -> str:
+    """Compare provoke.py's observations with the predicted reaction to a changed shape."""
+    shape = {r["type"]: r for r in reactions if r["side"] == "cpp" and r["trigger"] == "shape"}
+    refs, got = defaultdict(set), defaultdict(set)
+    for t in tries:
+        if t.get("changed"):  # a type for Python objects runs its base type's code
+            name = re.sub("Python$", "", t["type"])
+            refs[name].add(t["ref"])
+            got[name] |= set(t["changed"])
+    hit, missed, unseen, found, lucky = 0, Counter(), Counter(), 0, 0.0
+    for name, changed in got.items():
+        r = shape.get(name, {"changed": [], "effects": [], "properties": 1})
+        sets = {last_name(e["what"]) for e in r["effects"] if e["kind"] in WRITTEN}
+        found += len(refs[name] & set(r["changed"]))
+        missed.update(f"reference {x}" for x in refs[name] - set(r["changed"]))
+        extra = changed - refs[name]
+        hit += len(extra & sets)
+        lucky += len(extra) * min(len(sets) / r["properties"], 1)
+        missed.update(extra - sets)
+        unseen.update(sets - changed - set(r["changed"]))
+    links, extras = sum(map(len, refs.values())), sum(len(got[n] - refs[n]) for n in got)
+    return "\n".join(
+        [
+            f"{len(tries)} tries, {sum('error' in t for t in tries)} failed; "
+            f"{len({t['type'] for t in tries})} types, {len(got)} with a reference rewritten",
+            f"types predicted to react: {len(shape)}, seen: {len(shape.keys() & got)}; "
+            f"seen but not predicted: {len(got.keys() - shape.keys())}",
+            f"references rewritten (type, property): {found} of {links} predicted",
+            f"other properties changed at once (type, property): {hit} of {extras} predicted; "
+            f"picked at random, {lucky:.0f} would be",
+            f"predicted but not seen: {unseen.total()}",
+            "missed: " + ", ".join(f"{k} ({n})" for k, n in missed.most_common()),
+            "not seen: " + ", ".join(f"{k} ({n})" for k, n in unseen.most_common()),
+            "unpredicted types: " + ", ".join(sorted(got.keys() - shape.keys())),
+        ]
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("audit")
     ap.add_argument("--modules", nargs="*", default=MODULES)
     ap.add_argument("--name", default="check.txt", help="file for the comparison")
     ap.add_argument("--reuse", action="store_true", help="compare with the last observations")
+    ap.add_argument("--provoked", action="store_true", help="compare provoke.py's result instead")
     a = ap.parse_args()
     base = Path(a.audit).expanduser()
+    if a.provoked:
+        reactions = [json.loads(x) for x in (base / "reactions.jsonl").open()]
+        text = provoked(reactions, json.loads((base / "provoked.json").read_text()))
+        (base / "check-provoked.txt").write_text(text + "\n")
+        print(text)
+        return 0
     out = base / "observed"
     out.mkdir(exist_ok=True)
     if not a.reuse:

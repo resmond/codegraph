@@ -97,3 +97,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: partly noise. Two runs of the same revision with the same extraction rules differ in about 80 of 136,000 symbols (7 gone, 5 new, 68 changed: `def`, `cc`, `lines`, `sig`) and in a few tens of CALLS / READS / WRITES / REFERENCES / USES_TYPE links
 - Missing or misleading fact: compiler-generated members (defaulted constructors, destructors and assignments) and static members of class templates exist only in the files that use them, and a worker walks a header once, for whichever file it parses first (the 2026-11-29 entry above)
 - Would be fixed by: walking a header again when a file needs a member the first walk did not have; until then, compare two runs against this much noise
+
+## 2026-12-11 Which object types can refer to a face? (execute() audit, knock-on check)
+- Asked: every FreeCAD type with a link to a face or an edge, compared with the types FreeCAD can create
+- Graph answer: incomplete. `MeasureAngle`, `MeasureArea`, `MeasureDiameter`, `MeasureDistance`, `MeasureLength`, `MeasurePosition` and `MeasureRadius` (namespace `Measure`) are `Class` nodes but have no `DocumentObjectType`
+- Missing or misleading fact: they derive from `MeasureBaseExtendable<...>`, and clang records each instance of that template as a class of its own with no bases, so the chain to `App::DocumentObject` stops there. The type lift bridges to the template only when the instance is not in the graph
+- Would be fixed by: in `cg-lift-types`, going on at the class template when an instance has no bases (as `cpp_effects.py` in `experiments/execute-audit/` now does)
