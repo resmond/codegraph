@@ -2,7 +2,7 @@
 id: brief-2026-12-11-revision-time
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - ~/src/qt-graphkit-app/research/2026-12-11-temporal-graphs.md
   - docs/running-the-pipeline.md
@@ -42,6 +42,11 @@ schema.
 4. The night run: only after 3 passes and with the owner's go-ahead, since it changes what the
    23:30 run does; the one-writer rule applies.
 5. Starter queries: "as of" a commit, and "what changed between two commits" for a symbol.
+
+## Progress
+- **Step 1 done (2026-12-12):** `experiments/revision-time/`, results and a changed design (a ledger
+  beside the graph instead of closed facts inside it) in `docs/plans/2026-12-12-revision-time.md`;
+  waits on the owner's agreement.
 
 ## Not in this brief
 The time slider, "as of" as a context in the view (research note T3) and bitemporal record time
