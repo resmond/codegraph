@@ -49,8 +49,10 @@ resolved), so Python modules look looser than they are.
 ## 3. What the trial found wrong in the facts
 
 - A class that is only declared, or an alias repeated in several headers (`PyObject`), is recorded
-  in the file that was parsed first. Counting those gave 599 links up a layer, all but the 12 false.
-  The rules skip them; queries over `DECLARED_IN` have to as well.
+  in the file that was parsed first. Counting those gave 599 links up a layer instead of 12; the
+  ones looked at were Qt, Python and XML types credited to the wrong file. The rules skip them;
+  queries over `DECLARED_IN` have to as well. A layer that only names a higher class
+  (`class X;`) is therefore not reported either.
 - Global classes of the same name in two libraries are one node (`docs/graph-gaps.md`).
 
 ## 4. Proposal and decisions
