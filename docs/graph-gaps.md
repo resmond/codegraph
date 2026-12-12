@@ -138,3 +138,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: none of 66. `EMC_TRAJ_STAT`, `EMC_TASK_STAT` and the other status structs were not in the graph
 - Missing or misleading fact: LinuxCNC compiles in `src/` with `-I../include -I.`, and libclang names a header by the include directory it was found in: `../include/nml_intf/emc_nml.hh`, `emc/nml_intf/canon.hh`. Such a path is not under the checkout, so the header's declarations were dropped and its includes pointed at a second `File`
 - **Fixed in the extractor (2026-12-12), in the graph from the next LinuxCNC load:** include paths in the compile commands are made absolute. FreeCAD and OpenSCAD (CMake, absolute paths) are unaffected. A run folder made by other extractor code is now redone instead of resumed
+
+## 2026-12-12 Who calls a C++ function template? (questions for `experiments/text-to-cypher`)
+- Asked: which lines call OpenSCAD's `generate_circle`
+- Graph answer: none, though there are three. None of the 1,747 function templates of FreeCAD, OpenSCAD and LinuxCNC has a caller
+- Missing or misleading fact: a call to a template goes to an `:External` stub for the instance (`App::Document::addObject<App::Link>`, by its USR; the stub's `name` is the template's `qname`), with no link from the instance to the template. The stub also makes the project's own code look like a library's
+- Would be fixed by: in the extractor, pointing the call at the template the instance was made from (`clang_getSpecializedCursorTemplate`), with the instance kept on the edge. Until then: match `:External` by `name`

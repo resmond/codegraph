@@ -1,6 +1,6 @@
 ---
 name: query-codegraph
-description: Answer questions about an indexed codebase (FreeCAD, OpenSCAD, NodeGraphQt) from codegraph's Neo4j graph - callers, call sites, overrides, class members, includes, impact of a change, type hierarchy, FreeCAD object/view-provider types. Use before writing any Cypher against the graph, and when a graph query returns nothing unexpectedly.
+description: Answer questions about an indexed codebase (FreeCAD, OpenSCAD, NodeGraphQt, LinuxCNC) from codegraph's Neo4j graph - callers, call sites, overrides, class members, includes, impact of a change, type hierarchy, FreeCAD object/view-provider types. Use before writing any Cypher against the graph, and when a graph query returns nothing unexpectedly.
 ---
 
 # Query the codegraph graph
@@ -10,7 +10,7 @@ description: Answer questions about an indexed codebase (FreeCAD, OpenSCAD, Node
    pitfalls). Do not guess property names: an unknown property returns no rows, not an error.
 2. Look for a starter query in `queries/starter/` that answers the question or comes close
    (titles are their first line); adapt it rather than writing from scratch.
-3. Know which project is meant (`freecad`, `openscad`, `nodegraphqt`); ask if it is unclear.
+3. Know which project is meant (`freecad`, `openscad`, `nodegraphqt`, `linuxcnc`, `graphkit-core`); ask if it is unclear.
 
 ## Writing the query
 - Anchor on one node with `{project: '<name>', ...}` and a key the guide lists (`qname`, `usr`,

@@ -39,9 +39,14 @@ GOALS = ("understanding", "change-planning", "integration")
 GIVES = ("line", "file", "match", "function")
 KEYS = {
     "id", "ask", "goal", "project", "from", "north_star", "cypher", "expect", "checked",
-    "text", "gap", "recall", "precision",
+    "text", "gap", "recall", "precision", "answer",
 }  # fmt: skip
 TEXT_KEYS = {"find", "in", "not", "give", "project"}
+SHAPES = {
+    "line": "`path:line`, e.g. `src/App/Document.cpp:120` (path from the checkout's root)",
+    "file": "a file's path from the checkout's root, e.g. `src/App/Document.cpp`",
+    "function": "`path::name` of a Python function, e.g. `src/Mod/Test/TestDocument.py::setUp`",
+}
 SLACK = 0.02  # a floor moves with the project's code; smaller changes are not news
 
 
@@ -75,6 +80,11 @@ class Question:
     gap: str = ""
     recall: float = 1.0
     precision: float = 1.0
+    answer: str = ""  # what one value of the answer looks like, for who must write the query
+
+    @property
+    def shape(self) -> str:
+        return self.answer or SHAPES[self.text.give if self.text else "match"]
 
 
 @dataclass
@@ -107,6 +117,8 @@ def parse(raw: dict) -> Question:
     floors = float(raw.get("recall", 1)), float(raw.get("precision", 1))
     need(all(0 <= f <= 1 for f in floors), "recall and precision are between 0 and 1")
     need(bool(raw.get("gap")) == (min(floors) < 1), "a floor below 1 needs a `gap`, and back")
+    derived = "text" in raw and raw["text"].get("give", "line") in SHAPES
+    need(derived or bool(raw.get("answer")), "no `answer`: what one value looks like, e.g. a name")
     text = None
     if "text" in raw:
         t = raw["text"]
@@ -134,6 +146,7 @@ def parse(raw: dict) -> Question:
         gap=raw.get("gap", ""),
         recall=floors[0],
         precision=floors[1],
+        answer=raw.get("answer", ""),
     )
 
 
