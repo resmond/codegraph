@@ -397,6 +397,9 @@ def write(driver: Driver, db: str, lifts: dict[str, rules.Lift]) -> dict[str, in
                         rows=rows,
                     )
                     counts[f"{rel} from {label}"] = counts.get(f"{rel} from {label}", 0) + n
-                    counts[f"{rel} from {label} (not found)"] = len(rows) - n
+                    missing = f"{rel} from {label} (not found)"
+                    counts[missing] = counts.get(missing, 0) + len(rows) - n
+                    if n < len(rows):
+                        counts[f"{missing}, {project}"] = len(rows) - n
             tx.commit()
     return counts
