@@ -4,6 +4,7 @@
 [[question]]
 id = "navigation-styles"
 ask = "Which classes are navigation styles?"
+answer = "the short name of a C++ class, without its namespace"
 goal = "understanding"
 project = "freecad"
 from = "alt-next identify step"
@@ -15,6 +16,7 @@ text = { find = '^\s*class\s+(?:GuiExport\s+)?(\w+)\s*(?:final)?\s*:\s*public\s+
 [[question]]
 id = "navigation-style-registration"
 ask = "Which navigation styles are registered with FreeCAD's type system (so the preferences can list them)?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`"
 goal = "understanding"
 project = "freecad"
 from = "alt-next identify step"
@@ -27,6 +29,7 @@ text = { find = 'TYPESYSTEM_SOURCE(?:_ABSTRACT)?\((Gui::\w+),\s*Gui::(?:User)?Na
 [[question]]
 id = "ancestors-of-pad"
 ask = "What does PartDesign::Pad derive from, in FreeCAD's type system?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`"
 goal = "understanding"
 project = "freecad"
 from = "FreeCAD type system (freecad-type-system.md)"
@@ -38,6 +41,7 @@ MATCH (:DocumentObjectType {type_name: 'PartDesign::Pad'})-[:DERIVES_FROM*1..12]
 [[question]]
 id = "properties-of-box"
 ask = "Which properties does Part::Box add to its base type?"
+answer = "the short name of a property"
 goal = "understanding"
 project = "freecad"
 from = "FreeCAD type system (freecad-type-system.md)"
@@ -48,6 +52,7 @@ text = { find = 'ADD_PROPERTY(?:_TYPE)?\((\w+)', in = ["src/Mod/Part/App/Feature
 [[question]]
 id = "measure-types"
 ask = "Which object types does the Measure module define?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`; leave out the `...Python` variants"
 goal = "understanding"
 project = "freecad"
 from = "graph-gaps 2026-12-11 (seven Measure types had no type node)"
@@ -58,6 +63,7 @@ text = { find = '^PROPERTY_SOURCE(?:_ABSTRACT)?\((Measure::\w+)', in = ["src/Mod
 [[question]]
 id = "part-types"
 ask = "Which object types does Part define in C++ source files?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`; leave out the `...Python` variants and test code"
 goal = "understanding"
 project = "freecad"
 from = "FreeCAD type system (freecad-type-system.md)"
@@ -71,6 +77,7 @@ text = { find = '^\s*PROPERTY_SOURCE(?:_WITH_EXTENSIONS|_ABSTRACT|_ABSTRACT_WITH
 [[question]]
 id = "test-cases-are-no-object-types"
 ask = "Which object types are really unit test classes?"
+answer = "a type name with its namespace, e.g. `App::DocumentObject`"
 goal = "understanding"
 project = "freecad"
 from = "found while checking part-types, 2026-12-12"
@@ -86,6 +93,7 @@ WHERE any(b IN c.bases WHERE b ENDS WITH 'TestCase' OR b ENDS WITH 'TestBase') R
 [[question]]
 id = "workbenches"
 ask = "Which workbenches do FreeCAD's modules add at start-up?"
+answer = "the name of a workbench class, e.g. `SketcherWorkbench`"
 goal = "understanding"
 project = "freecad"
 from = "starter query 09; FreeCAD type system"
@@ -96,6 +104,7 @@ text = { find = '^\s*(?:Gui|FreeCADGui)\.addWorkbench\((?:"\w+",)?(\w+)', in = [
 [[question]]
 id = "grammar-actions-run"
 ask = "Which grammar actions does the CSG parser run?"
+answer = "the short name of a Python function, e.g. `p_list`"
 goal = "understanding"
 project = "freecad"
 from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
@@ -109,7 +118,8 @@ text = { find = '^def (p_\w+)\s*\(', in = ["src/Mod/OpenSCAD/importCSG.py"], giv
 
 [[question]]
 id = "always-changes-the-dependency-graph"
-ask = "Which of eight reviewed functions change the dependency graph on every valid path?"
+ask = "Which of these functions change the dependency graph on every valid path (by touch, purgeTouched, enforceRecompute, Document::addObject / removeObject / breakDependency, PropertyLink::setValue or PropertyLinkList::setValues): LocalCoordinateSystem::setupObject, GroupExtension::addObject, DocumentPy::removeObject, GroupExtension::removeObjectFromDocument, Document::readObjects, Document::removeObject, Document::moveObject, DocumentObjectPy::touch (all in namespace App)?"
+answer = "a qualified C++ name, e.g. `App::Document::recompute`"
 goal = "understanding"
 north_star = true
 project = "freecad"
@@ -135,6 +145,7 @@ WITH f, path WHERE path IS NULL RETURN DISTINCT f.qname'''
 [[question]]
 id = "delete-node-on-every-path"
 ask = "Which project code does deleting a node run on every path, whatever the node and the undo setting?"
+answer = "the dotted Python name of a function (`package.module.Class.function`)"
 goal = "understanding"
 project = "nodegraphqt"
 from = "starter query 28 (calls on every path)"
@@ -147,6 +158,7 @@ WHERE b.every_path RETURN DISTINCT e.fn'''
 [[question]]
 id = "undo-commands"
 ask = "Which undo commands does NodeGraphQt have?"
+answer = "the short name of a Python class"
 goal = "understanding"
 project = "nodegraphqt"
 from = "qt-graphkit work on the pinned view engine"

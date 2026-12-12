@@ -4,6 +4,7 @@
 [[question]]
 id = "csg-nodes-freecad-cannot-read"
 ask = "Which CSG nodes can OpenSCAD write that FreeCAD's importer has no handler for?"
+answer = "the name of a CSG node, e.g. `cube`"
 goal = "integration"
 north_star = true
 project = "openscad"
@@ -17,6 +18,7 @@ WHERE NOT EXISTS { (:PyFunc {project: 'freecad'})-[:USES {role: 'parses'}]->(e) 
 [[question]]
 id = "linear-extrude-both-sides"
 ask = "Who writes linear_extrude in OpenSCAD, and who reads it in FreeCAD?"
+answer = "a qualified C++ name (`Class::method`) or a dotted Python name (`package.module.function`)"
 goal = "integration"
 project = "openscad"
 from = "boundaries.md"
@@ -33,6 +35,7 @@ RETURN DISTINCT coalesce(f.qname, f.id)'''
 [[question]]
 id = "linuxcnc-command-methods"
 ask = "Which methods does linuxcnc.command offer to Python?"
+answer = "the short name of a method"
 goal = "integration"
 project = "linuxcnc"
 from = "starter query 24; CAM bridge (P2) research"
@@ -45,6 +48,7 @@ WHERE e.key STARTS WITH 'linuxcnc.command.' RETURN DISTINCT split(e.key, '.')[2]
 [[question]]
 id = "linuxcnc-stat-fields"
 ask = "Which linuxcnc.stat attributes are read straight from a C++ status field?"
+answer = "the short name of an attribute"
 goal = "integration"
 project = "linuxcnc"
 from = "night run of 2026-12-11: none of the 66 had a C++ side (graph-gaps 2026-12-12)"
@@ -67,6 +71,7 @@ text = { find = '\blinuxcnc\.command\(', in = ["lib/python/*.py", "src/*.py", "s
 [[question]]
 id = "generated-c-source"
 ask = "Which file is and2.c generated from?"
+answer = "a file's path from the checkout's root"
 goal = "integration"
 project = "linuxcnc"
 from = "graph-gaps 2026-12-11 (LinuxCNC profile)"
@@ -80,6 +85,7 @@ MATCH (:File {project: $project, path: 'src/objects/hal/components/and2.c'})-[:G
 [[question]]
 id = "python-makebox-in-cpp"
 ask = "Which C++ function runs when Python calls Part.makeBox?"
+answer = "a qualified C++ name, e.g. `App::Document::recompute`"
 goal = "integration"
 project = "freecad"
 from = "boundaries.md"
@@ -114,6 +120,7 @@ text = { find = '^\s*#\s*include\s*<Inventor/', in = ["src/Mod/Sketcher/*.cpp", 
 [[question]]
 id = "sketcher-needs-techdraw"
 ask = "Which TechDraw classes and fields does Sketcher's code use?"
+answer = "a qualified C++ name, e.g. `App::Document::recompute`"
 goal = "integration"
 project = "freecad"
 from = "graph-gaps 2026-12-11 (structure trial)"
@@ -141,6 +148,7 @@ text = { find = '\bsignalNewObject\.connect\(|^\s*FC_PY_ELEMENT_ARG1\(CreatedObj
 [[question]]
 id = "python-execute-called-from"
 ask = "Which C++ functions call a Python feature's execute method?"
+answer = "a qualified C++ name, e.g. `App::Document::recompute`"
 goal = "integration"
 project = "freecad"
 from = "starter query 33"

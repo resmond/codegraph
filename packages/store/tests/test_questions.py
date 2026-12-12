@@ -15,6 +15,7 @@ RAW = {
     "cypher": "RETURN 1",
     "expect": ["a", "b"],
     "checked": "by hand",
+    "answer": "a short name",
 }
 
 
@@ -121,3 +122,11 @@ def test_check_reports_errors_and_unloaded_projects():
 
     assert qs.check(q(), Broken(), {"freecad": "abc"}).verdict == "ERROR"
     assert qs.check(q(), Broken(), {}).verdict == "skip"
+
+
+def test_the_shape_of_an_answer_is_known():
+    assert q().shape == "a short name"
+    with pytest.raises(qs.QuestionError, match="no `answer`"):
+        q(answer=None)
+    lines = q(answer=None, expect=None, checked=None, text={"find": "f", "in": ["*.py"]})
+    assert "path:line" in lines.shape

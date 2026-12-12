@@ -159,6 +159,7 @@ text = { find = 'addObject(<App::Link>\(|\(\\?["\x27]App::Link\\?["\x27])', in =
 [[question]]
 id = "history-checkobjshape"
 ask = "Which commits changed importCSG.checkObjShape?"
+answer = "a commit id, its first 10 characters"
 goal = "change-planning"
 project = "freecad"
 from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
@@ -173,6 +174,7 @@ RETURN c.id'''
 [[question]]
 id = "new-function-cam-tooltips"
 ask = "Since which commit does RotarySurface's getToolTipList exist?"
+answer = "a commit id, its first 10 characters"
 goal = "change-planning"
 project = "freecad"
 from = "graph-gaps 2026-12-11 (When did this call edge appear?)"

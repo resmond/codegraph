@@ -25,6 +25,9 @@ from = "graph-gaps 2026-12-07, FreeCAD issue 31390"     # where it was really as
 cypher = """... RETURN one column"""
 text = { find = '\bcheckObjShape\(', in = ["src/*.py"], not = '\bdef ' }
 ```
+`answer` says what one value looks like, for whoever must write the query from `ask` alone (e.g.
+`experiments/text-to-cypher`). It is needed with `expect` and `give = "match"`.
+
 The right answer is one of:
 - **`text`**: a search (`git grep -P`) of the source **at the loaded revision**, so it follows the
   code. `in` takes git pathspecs, `not` drops lines, `give` says what to compare: `line`
