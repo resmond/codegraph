@@ -40,7 +40,7 @@ from codegraph_schema.projects import load_project
 
 from . import settings
 
-MAX_COST = 16.0
+MAX_COST = 9.0  # beyond this a test is hardly more likely to run the function than any other
 MAX_NODES = 6000  # expanded per function: past this the walk is in code every test uses
 BY_NAME = 2.0  # penalty of a Python use matched by attribute name
 FIXTURES = {"SetUp", "TearDown", "SetUpTestSuite", "TearDownTestSuite"} | {
@@ -71,7 +71,7 @@ class Step:
     node: Node
     how: str = "call"  # a key of TRUST
     via: str = ""  # the endpoint's key
-    candidates: int = 1  # for ``pattern``: how many things have that name
+    candidates: int = 1  # ``pattern``: how many have that name; ``virtual``: how many override it
 
 
 @dataclass
@@ -94,11 +94,11 @@ def is_test(n: Node) -> bool:
 
 
 def step_cost(step: Step, fan_in: int) -> float:
-    if step.how == "virtual":
-        return 1.0  # the base's own callers are counted on the next step
+    if step.how == "virtual":  # a call of the base runs one of its overrides; the base's own
+        return 1.0 + math.log2(max(step.candidates, 1))  # callers are counted on the next step
     cost = 1.0 + 0.5 * math.log2(max(fan_in, 1))
     if step.how == "creates":
-        cost += 1.0  # created is not yet called
+        cost += 2.0  # created is not yet called
     if step.how == "pattern":
         cost += BY_NAME + math.log2(max(step.candidates, 1))
     return cost
@@ -239,12 +239,15 @@ _NODE = (
     "{{uid: {0}.uid, name: {0}.name, qname: coalesce({0}.qname, {0}.id), file: {0}.file, "
     "test: coalesce({0}.test, false), py: {0}:PyFunc}}"
 )
+# a read runs the getter, a write the setter
+_ROLES = "im.role = CASE u.role WHEN 'reads' THEN 'get' WHEN 'writes' THEN 'set' ELSE 'call' END"
 BEFORE = [
     f"""UNWIND $cpp AS uid MATCH (f:Symbol {{uid: uid}})<-[:CALLS]-(c:Function)
     RETURN uid, {_NODE.format("c")} AS n, 'call' AS how, '' AS via, 1 AS k""",
     f"""UNWIND $cpp AS uid MATCH (f:Symbol {{uid: uid}})-[:OVERRIDES]->(b:Function)
     WHERE NOT coalesce(b.external, false)
-    RETURN uid, {_NODE.format("b")} AS n, 'virtual' AS how, '' AS via, 1 AS k""",
+    RETURN uid, {_NODE.format("b")} AS n, 'virtual' AS how, '' AS via,
+           COUNT {{ (b)<-[:OVERRIDES*1..4]-() }} AS k""",
     f"""UNWIND $cpp AS uid
     MATCH (f:Symbol {{uid: uid}})<-[:CONTAINS]-(k:Class)<-[:USES_TYPE]-(c:Function {{test: true}})
     WHERE 'virtual' IN coalesce(f.flags, [])
@@ -256,12 +259,12 @@ BEFORE = [
     RETURN uid, {_NODE.format("c")} AS n, 'call' AS how, '' AS via, 1 AS k""",
     f"""UNWIND $cpp AS uid
     MATCH (f:Symbol {{uid: uid}})-[im:IMPLEMENTS]->(e:Endpoint)<-[u:USES]-(c:PyFunc)
-    WHERE NOT coalesce(im.wrapper, false)
+    WHERE NOT coalesce(im.wrapper, false) AND {_ROLES}
     RETURN uid, {_NODE.format("c")} AS n, u.trust AS how, e.key AS via,
            coalesce(u.candidates, 1) + coalesce(u.py_candidates, 0) AS k""",
     f"""UNWIND $cpp AS uid
     MATCH (f:Symbol {{uid: uid}})-[im:IMPLEMENTS]->(e:Endpoint)<-[u:USES]-(c:Function)
-    WHERE NOT coalesce(im.wrapper, false)
+    WHERE NOT coalesce(im.wrapper, false) AND {_ROLES}
     RETURN uid, {_NODE.format("c")} AS n, u.trust AS how, e.key AS via,
            coalesce(u.candidates, 1) AS k""",
     f"""UNWIND $py AS uid

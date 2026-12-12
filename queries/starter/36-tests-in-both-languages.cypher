@@ -10,7 +10,7 @@ CALL (c, calls) {
   RETURN c.qname AS test, 'C++' AS language, '' AS through, c.file AS file
   UNION
   MATCH (c)-[im:IMPLEMENTS]->(e:Endpoint)<-[u:USES]-(t:PyFunc {test: true})
-  WHERE NOT coalesce(im.wrapper, false) AND u.trust IN ['exact', 'typed']
+  WHERE NOT coalesce(im.wrapper, false) AND u.trust IN ['exact', 'typed'] AND u.role = 'calls'
   RETURN t.id AS test, 'Python' AS language, e.key AS through, t.file AS file
 }
 RETURN test, language, through, min(calls) AS calls_in_cpp, file
