@@ -1,8 +1,8 @@
 # Plan: revision time (since when a fact holds, and what went)
 
-Status: **proposed 2026-12-12**. Step 1 of `docs/briefs/2026-12-11-revision-time.md` (measure
-first) is done, in `experiments/revision-time/`; nothing is built into the pipeline. Section 3
-differs from the brief's sketch and needs the owner's agreement.
+Status: **agreed and built 2026-12-12** (`packages/history`: `cg-history`, `cg-when`), except the night
+run, which waits for the owner's go-ahead. Section 3 differs from the sketch in
+`docs/briefs/2026-12-11-revision-time.md`; section 5 says what was built and how well it dates.
 
 ## 1. What was measured
 
@@ -57,7 +57,7 @@ line was edited), 12 not found.
 - **A pinned project never changes.** The night run keeps NodeGraphQt at one tag, so it can only
   test this through its history, as above.
 
-## 3. Proposal
+## 3. Design
 
 1. **A ledger beside the graph, not closed facts inside it.** The brief's sketch keeps ended facts
    in the graph under their own labels and closes them. Every query would then need one more
@@ -95,3 +95,36 @@ deleted it is the only copy, so it belongs in the backups.
 
 Not measured: two runs of one revision under today's rules, and how long FreeCAD's Python takes
 to replay.
+
+## 5. What was built
+
+**Dates are right where they are given.** `check_dates.py` replays NodeGraphQt's 474 commits to get the
+true commit of every fact, then lets a comparison that sees only every Nth commit find it:
+
+| Runs lie | Came or went | One commit named | and it is the right one | Several named | and the right one is among them |
+|---|---|---|---|---|---|
+| 5 commits apart | 14,872 | 53% | 99.8% | 47% | 100% |
+| 20 | 13,452 | 29% | 99.7% | 71% | 99.7% |
+| 60 | 10,981 | 13% | 100% | 87% | 99.9% |
+
+This is Python; C++ has effects of headers and parsing noise on top and was not checked this way.
+
+**FreeCAD, 1 to 11 December** (nine runs, three minutes): 6,186 facts came and 853 went. For 95% of
+those that came a commit is known, and 5,865 facts in today's graph have a date. OpenSCAD is filled
+from the same days. The runs of 10 and 11 December are joined by a second run of `bee2c38680` made
+with the new extractors, so the change of rules cost no dates.
+
+**Differences from section 3**
+- Two properties, not one: `since_day` beside `since`, because a commit hash cannot be compared.
+- For a link, when no commit touches the file it is written in, the file of its other end counts
+  too: a call can begin to resolve because the function called has moved.
+- The last run's folder is read again for each comparison instead of keeping all its keys.
+- Filling Python backwards (section 3, item 7) was not built; `check_dates.py` shows how.
+
+**Limits**
+- A change of the loader's own rules (`store/model.py`) needs no care: both runs are built with
+  today's loader. A change to an extractor does (`docs/running-the-pipeline.md`).
+- The runs before 12 December carry no fingerprint; they were declared comparable after checking
+  that no extractor changed between them, and that today's Python extractor gives the same records
+  as the last of them.
+- Noise in a file that a commit happens to touch gets that commit's date.

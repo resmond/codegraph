@@ -22,6 +22,7 @@ from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, dumps
 from codegraph_schema.projects import DEFAULT_PROJECT, names
+from codegraph_schema.rules import rules_of
 
 from .toolchain import Toolchain, load_compile_db
 
@@ -144,6 +145,7 @@ def main(argv: list[str] | None = None) -> int:
         "t": "run",
         "tool": "extract-cpp",
         "schema": SCHEMA_VERSION,
+        "rules": rules_of("codegraph_extract_cpp", tc.project, tc.version(), libv),
         "project": tc.project.name,
         "rev": rev,
         **({"freecad_rev": rev} if tc.project.name == "freecad" else {}),

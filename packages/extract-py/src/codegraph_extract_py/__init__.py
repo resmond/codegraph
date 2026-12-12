@@ -41,6 +41,7 @@ from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, JsonlWriter
 from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project, names
+from codegraph_schema.rules import rules_of
 
 from . import flow
 from .receivers import Origins, Scope, SelfAttrs, class_attrs, scope_of
@@ -445,6 +446,7 @@ def main(argv: list[str] | None = None) -> int:
         "t": "run",
         "tool": "extract-py",
         "schema": SCHEMA_VERSION,
+        "rules": rules_of("codegraph_extract_py", proj),
         "project": proj.name,
         "rev": _rev(proj.root),
         "files": len(files),

@@ -89,6 +89,14 @@ Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegrap
 | `[:AT]` | `:TracePoint` -> the `:BasicBlock` holding its anchor line (the smallest, if blocks nest) | - |
 | `[:PROPOSAL_TARGETS]` | `:RefactorProposal` -> `:Symbol` | - |
 
+**`since` and `since_day`** (`cg-history`, FreeCAD and OpenSCAD from 2026-12-01) are on nodes and on
+the links `CALLS`, `INCLUDES`, `INHERITS`, `OVERRIDES`, `REFERENCES`, `READS`, `WRITES`, `USES_TYPE` and
+`IMPORTS` that came after the record began: `since` is the commit, or `<old>..<new>` when one of several
+commits between two runs began the fact; `since_day` its date (for a range, the newest candidate's).
+**No `since` means that no date is known**, usually because the fact was there when the record
+began; never read it as "old" in a count without saying so. What is no longer there is not in the
+graph: ask `uv run cg-when`.
+
 ## Patterns
 ```cypher
 // a function by name (overloads: several rows)
@@ -129,6 +137,10 @@ RETURN p IS NULL AS on_every_valid_path
 
 // which revision is loaded
 MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
+
+// since when: dated facts only (queries 41 and 42)
+MATCH (a:Function {project: 'freecad'})-[r:CALLS]->(b:Function) WHERE r.since_day >= '2026-12-01'
+RETURN a.qname, b.qname, r.since, r.since_day LIMIT 50
 ```
 
 ## Counting

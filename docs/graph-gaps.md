@@ -91,6 +91,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: none. A load replaces a project's facts; history is per file only (`cg-extract-git`)
 - Missing or misleading fact: facts with the commits they hold for; `Commit` nodes (planned)
 - Would be fixed by: brief-2026-12-11-revision-time (`docs/briefs/`)
+- *Fixed 2026-12-12 for what came after 2026-12-01:* `since` on live facts, and `cg-when` for older ones (by blame, marked as such) and for what went. `Commit` nodes stay planned: the ledger and git hold the commits
 
 ## 2026-12-11 What did an extractor change alter? (two runs of one revision)
 - Asked: while checking the initializer-list fix: the graphs of bee2c38680 before and after it

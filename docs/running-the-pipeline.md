@@ -59,6 +59,15 @@ such a machine.
 read-only queries: node and link counts, control flow by part of the tree, the state with the
 most writers, and both sides of each boundary. Queue it to have the page after the night's load.
 
+## Revision time: the ledger
+
+`cg-history` keeps what came and went between a project's runs in
+`~/.local/share/codegraph/history/<project>.sqlite` (`$CODEGRAPH_HISTORY` for another folder). Back it
+up: it can be filled again only from run folders that still exist. Comparing a run needs the
+folder of the run before it, so never delete a project's newest run folder. After a change to an
+extractor, the next comparison dates nothing for that language; to keep the dates, extract the
+last revision once more with the new code and add that run first.
+
 ## Gating results collections (L2 tags)
 
 A job's results (an LLM run, the static rules, a classifier) are a run directory of

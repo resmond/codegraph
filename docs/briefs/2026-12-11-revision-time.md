@@ -46,7 +46,9 @@ schema.
 ## Progress
 - **Step 1 done (2026-12-12):** `experiments/revision-time/`, results and a changed design (a ledger
   beside the graph instead of closed facts inside it) in `docs/plans/2026-12-12-revision-time.md`;
-  waits on the owner's agreement.
+  agreed by the owner.
+- **Steps 2, 3 and 5 done (2026-12-12):** `packages/history`, `since` in the schema, starter queries
+  41 and 42, `cg-when`. Step 4, the night run, waits for the owner's go-ahead.
 
 ## Not in this brief
 The time slider, "as of" as a context in the view (research note T3) and bitemporal record time

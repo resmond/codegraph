@@ -1,0 +1,24 @@
+[project]
+name = "codegraph-history"
+version = "0.0.1"
+description = "Revision time: which facts came and went between a project's runs, and in which commits."
+license = "LGPL-2.1-or-later"
+requires-python = ">=3.13"
+dependencies = ["codegraph-schema", "codegraph-store", "codegraph-extract-cpp", "codegraph-extract-py", "neo4j>=6.4,<7"]
+
+[project.scripts]
+cg-history = "codegraph_history.cli:main"
+cg-when = "codegraph_history.when:main"
+
+[tool.uv.sources]
+codegraph-schema = { workspace = true }
+codegraph-store = { workspace = true }
+codegraph-extract-cpp = { workspace = true }
+codegraph-extract-py = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "codegraph_history"

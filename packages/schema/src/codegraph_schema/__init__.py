@@ -4,7 +4,8 @@ Every output file is JSON Lines; each line is one record with a type key ``t``.
 Records are regenerable facts (decision §2): they can be deleted and rebuilt at any time.
 
 Record types (schema 0.5):
-  run       one per run: tool, versions, source revision, start time, settings
+  run       one per run: tool, versions, source revision, start time, settings, rules (a
+            fingerprint of the extractor's code: rules.py)
   tu        one per C++ translation unit: parse time, diagnostics, counts
   sym       a declaration or definition: usr, kind, name, qname, file, line range, flags
   edge      k = contains | inherits | calls | uses_type | includes | imports | overrides

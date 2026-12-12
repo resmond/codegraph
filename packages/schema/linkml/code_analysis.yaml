@@ -90,6 +90,8 @@ classes:
       users_outside: {range: integer, description: "Those of `users` that are in other modules."}
       unit_lines: {range: integer, description: "Lines inside the unit's C++ function definitions, or of the whole file for Python."}
       cluster: {description: "Id of the unit's :Cluster; absent when its group has fewer than 3 units. Numbered anew by every run."}
+      since: {description: "Revision time (cg-history, docs/plans/2026-12-12-revision-time.md): the commit (short hash) this fact came with, or <old>..<new> when one of several commits between two runs began it. Absent: no date is known, usually because it was there when the record began."}
+      since_day: {range: date, description: "Date (YYYY-MM-DD) of that commit, or of the newest candidate: the fact was there by then."}
     annotations: {neo4j_label: File, neo4j_key: path, profile: dev, provenance: added, status: active}
 
   Cluster:
@@ -128,6 +130,8 @@ classes:
       access: {}
       locs: {multivalued: true}
       test: {range: boolean}
+      since: {description: "Revision time (cg-history, docs/plans/2026-12-12-revision-time.md): the commit (short hash) this fact came with, or <old>..<new> when one of several commits between two runs began it. Absent: no date is known, usually because it was there when the record began."}
+      since_day: {range: date, description: "Date (YYYY-MM-DD) of that commit, or of the newest candidate: the fact was there by then."}
     annotations: {neo4j_label: Symbol, neo4j_key: usr, profile: dev, provenance: added, status: active}
   Function:
     is_a: Symbol
@@ -182,6 +186,8 @@ classes:
       file: {}
       lines: {range: integer}
       doc: {}
+      since: {description: "Revision time (cg-history, docs/plans/2026-12-12-revision-time.md): the commit (short hash) this fact came with, or <old>..<new> when one of several commits between two runs began it. Absent: no date is known, usually because it was there when the record began."}
+      since_day: {range: date, description: "Date (YYYY-MM-DD) of that commit, or of the newest candidate: the fact was there by then."}
     annotations: {neo4j_label: PyModule, neo4j_key: id, profile: dev, provenance: added, status: active}
   PyClass:
     attributes:
@@ -194,6 +200,8 @@ classes:
       end: {range: integer}
       bases: {multivalued: true}
       test: {range: boolean, description: "In test code (the File.test rule). Schema 0.5."}
+      since: {description: "Revision time (cg-history, docs/plans/2026-12-12-revision-time.md): the commit (short hash) this fact came with, or <old>..<new> when one of several commits between two runs began it. Absent: no date is known, usually because it was there when the record began."}
+      since_day: {range: date, description: "Date (YYYY-MM-DD) of that commit, or of the newest candidate: the fact was there by then."}
     annotations: {neo4j_label: PyClass, neo4j_key: id, profile: dev, provenance: added, status: active}
   PyFunc:
     attributes:
@@ -209,6 +217,8 @@ classes:
       method: {range: boolean}
       decorators: {multivalued: true}
       test: {range: boolean, description: "In test code (the File.test rule). Schema 0.5."}
+      since: {description: "Revision time (cg-history, docs/plans/2026-12-12-revision-time.md): the commit (short hash) this fact came with, or <old>..<new> when one of several commits between two runs began it. Absent: no date is known, usually because it was there when the record began."}
+      since_day: {range: date, description: "Date (YYYY-MM-DD) of that commit, or of the newest candidate: the fact was there by then."}
     annotations: {neo4j_label: PyFunc, neo4j_key: id, profile: dev, provenance: added, status: active}
   PyField:
     description: >-
@@ -223,6 +233,8 @@ classes:
       id: {description: "<class id>.<name>"}
       name: {}
       cls: {description: "The class's id."}
+      since: {description: "Revision time (cg-history, docs/plans/2026-12-12-revision-time.md): the commit (short hash) this fact came with, or <old>..<new> when one of several commits between two runs began it. Absent: no date is known, usually because it was there when the record began."}
+      since_day: {range: date, description: "Date (YYYY-MM-DD) of that commit, or of the newest candidate: the fact was there by then."}
     annotations: {neo4j_label: PyField, neo4j_key: id, profile: dev, provenance: added, status: active}
   BasicBlock:
     description: >-
@@ -409,13 +421,13 @@ slots:
     domain: Function
     range: Symbol
     multivalued: true
-    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; ops: list", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; ops: list; since: str; since_day: str", profile: dev, provenance: added, status: active}
   reads:
     description: A C++ function's body reads a field or a namespace- or class-scope variable of the project (schema 0.7).
     domain: Function
     range: Symbol
     multivalued: true
-    annotations: {neo4j_rel: READS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: READS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; since: str; since_day: str", profile: dev, provenance: added, status: active}
   py_field:
     domain: PyClass
     range: PyField
@@ -429,12 +441,12 @@ slots:
     domain: PyFunc
     range: PyField
     multivalued: true
-    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "n: int; lines: list; ops: list", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: WRITES, neo4j_rel_props: "n: int; lines: list; ops: list; since: str; since_day: str", profile: dev, provenance: added, status: active}
   py_reads:
     domain: PyFunc
     range: PyField
     multivalued: true
-    annotations: {neo4j_rel: READS, neo4j_rel_props: "n: int; lines: list", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: READS, neo4j_rel_props: "n: int; lines: list; since: str; since_day: str", profile: dev, provenance: added, status: active}
   flow_writes:
     description: The block of a Python function that writes a field (schema 0.7; with flow loaded).
     domain: BasicBlock
@@ -476,12 +488,12 @@ slots:
     domain: File
     range: File
     multivalued: true
-    annotations: {neo4j_rel: INCLUDES, profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: INCLUDES, neo4j_rel_props: "since: str; since_day: str", profile: dev, provenance: added, status: active}
   calls:
     domain: Function
     range: Symbol
     multivalued: true
-    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int (call count); sites: list of file:line:col, max 200", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int (call count); sites: list of file:line:col, max 200; since: str; since_day: str", profile: dev, provenance: added, status: active}
   py_calls:
     description: >-
       A Python call that resolves inside the project: PyFunc, PyClass (class body) or PyModule
@@ -493,22 +505,22 @@ slots:
       python.jsonl for the boundary lift.
     any_of: [{range: PyFunc}, {range: PyClass}, {range: PyModule}]
     multivalued: true
-    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; tier: local|import|self|typed", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: CALLS, neo4j_rel_props: "n: int; sites: list of file:line:col, max 200; tier: local|import|self|typed; since: str; since_day: str", profile: dev, provenance: added, status: active}
   uses_type:
     domain: Function
     range: Symbol
     multivalued: true
-    annotations: {neo4j_rel: USES_TYPE, profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: USES_TYPE, neo4j_rel_props: "since: str; since_day: str", profile: dev, provenance: added, status: active}
   inherits:
     domain: Class
     range: Symbol
     multivalued: true
-    annotations: {neo4j_rel: INHERITS, neo4j_rel_props: "access: str", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: INHERITS, neo4j_rel_props: "access: str; since: str; since_day: str", profile: dev, provenance: added, status: active}
   overrides:
     description: Method -> the base-class method it directly overrides.
     domain: Function
     range: Function
-    annotations: {neo4j_rel: OVERRIDES, profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: OVERRIDES, neo4j_rel_props: "since: str; since_day: str", profile: dev, provenance: added, status: active}
   references:
     description: >-
       A function, or a variable's initialiser, names a function without calling it: a callback,
@@ -517,7 +529,7 @@ slots:
     domain: Symbol
     range: Symbol
     multivalued: true
-    annotations: {neo4j_rel: REFERENCES, neo4j_rel_props: "n: count; sites: list of file:line:col", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: REFERENCES, neo4j_rel_props: "n: count; sites: list of file:line:col; since: str; since_day: str", profile: dev, provenance: added, status: active}
   co_changed:
     description: Git co-change between two files (stored once, a < b).
     domain: File
@@ -528,7 +540,7 @@ slots:
     domain: PyModule
     any_of: [{range: PyModule}, {range: PyExternal}]
     multivalued: true
-    annotations: {neo4j_rel: IMPORTS, neo4j_rel_props: "how: exact|suffix|external; names: list", profile: dev, provenance: added, status: active}
+    annotations: {neo4j_rel: IMPORTS, neo4j_rel_props: "how: exact|suffix|external; names: list; since: str; since_day: str", profile: dev, provenance: added, status: active}
 
   # planned: repositories and commits (has_commit, run_of); written: the annotation overlay
   has_commit:       {domain: Repository, range: Commit, multivalued: true, annotations: {neo4j_rel: HAS_COMMIT, profile: dev, provenance: added, status: planned}}
