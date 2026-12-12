@@ -3,6 +3,8 @@
 cg-pipeline on HOST -- ARGS...     run scripts/pipeline.sh ARGS on HOST
 cg-pipeline try-check [--dry-run]  exit 1 unless the database of $NEO4J_URI may be used for a try
 cg-pipeline try-prune DIR          delete the run folders of older tries
+cg-pipeline loaded                 "<project> <run>" for what the database holds
+cg-pipeline dates [--from HOST]    date the loaded facts (cg-history) from the ledgers here
 """
 
 from __future__ import annotations
@@ -10,10 +12,12 @@ from __future__ import annotations
 import argparse
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 import neo4j
+from codegraph_history.ledger import ledger_path
 from codegraph_store import settings
 
 from . import rules
@@ -29,7 +33,61 @@ def _on(a: argparse.Namespace) -> int:
     theirs = Path(os.environ.get("PIPELINE_REMOTE_REPO") or main_checkout(repo))
     if theirs.is_relative_to(home):
         theirs = theirs.relative_to(home)
-    return Remote(a.host, str(theirs)).start(run, repo)
+    there = Remote(a.host, str(theirs))
+    rc = there.start(run, repo)
+    if run.loads and there.loaded and os.environ.get("NIGHTLY_HISTORY", "yes") == "yes":
+        print("== the history is kept here: dating the new facts", flush=True)
+        return _date(a.host, there.loaded) or rc
+    if run.loads and run.background and not run.follow:
+        print(f"when it has finished: scripts/pipeline.sh dates --from {a.host}")
+    return rc
+
+
+def _loaded() -> dict[str, str]:
+    s = settings.resolve()
+    with neo4j.GraphDatabase.driver(s.uri, auth=s.credentials()) as driver:
+        found = driver.execute_query(
+            "MATCH (r:Run) RETURN r.project AS p, r.id AS id ORDER BY p", database_=s.database
+        ).records
+    return {r["p"]: r["id"] for r in found}
+
+
+def _print_loaded(a: argparse.Namespace) -> int:
+    for project, run in _loaded().items():
+        print(project, run)
+    return 0
+
+
+def _date(host: str | None, wanted: list[str] | None = None) -> int:
+    """Add each loaded run to its ledger and date the facts; fetches a run folder made on HOST."""
+    runs, bad = Path("~/.cache/codegraph/runs").expanduser(), 0
+    for project, run in _loaded().items():
+        # asked for nothing in particular: the projects that have a history here
+        if not (ledger_path(project).is_file() if wanted is None else project in wanted):
+            continue
+        if not (runs / run).is_dir():
+            if not host:
+                print(f"{project}: {run} is not here: add --from HOST", file=sys.stderr)
+                bad = 1
+                continue
+            part = runs / f".fetch-{run}"  # renamed when whole: half a folder is never compared
+            src = f"{host}:.cache/codegraph/runs/{run}/"
+            if subprocess.run(["rsync", "-a", "--delete", src, f"{part}/"]).returncode:
+                print(f"{project}: could not fetch {run} from {host}", file=sys.stderr)
+                bad = 1
+                continue
+            part.rename(runs / run)
+        for args in (["add", str(runs / run)], ["stamp", "--project", project]):
+            if subprocess.run(["cg-history", *args]).returncode:
+                bad = 1
+                break
+    return bad
+
+
+def _dates(a: argparse.Namespace) -> int:
+    if a.host:
+        rules.remote_run(a.host, ["status"])  # a host name, not an option
+    return _date(a.host)
 
 
 def _try_check(a: argparse.Namespace) -> int:
@@ -80,6 +138,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dir", type=Path)
     p.add_argument("--keep", type=int, default=2)
     p.set_defaults(run=_try_prune)
+    sub.add_parser("loaded").set_defaults(run=_print_loaded)
+    p = sub.add_parser("dates")
+    p.add_argument("--from", dest="host")
+    p.set_defaults(run=_dates)
     a = ap.parse_args(argv)
     try:
         return a.run(a)

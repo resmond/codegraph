@@ -27,7 +27,7 @@ log() { echo "$(date '+%F %T') $*" | tee -a "$OUT/summary.txt"; }
 step() {  # step NAME CMD...: run with its output in NAME.log; returns the command's code
   local name=$1 rc t0=$SECONDS; shift
   log "$name: start"
-  "$@" > "$OUT/$name.log" 2>&1; rc=$?
+  "$@" > "$OUT/$name.log" 2>&1 8>&-; rc=$?
   log "$name: rc=$rc ($((SECONDS - t0)) s)"
   return $rc
 }
@@ -45,6 +45,10 @@ log "load rehearsal of $P: $(basename "$NEW"), fallback $(basename "$OLD") ($(gi
 step build-new uv run cg-load --run "$NEW" --dry-run || exit 2
 step build-fallback uv run cg-load --run "$OLD" --dry-run || exit 2
 step lift-dry uv run cg-lift-boundaries --run "$NEW" --dry-run || exit 2
+
+# shellcheck source=scripts/writer-lock.sh
+source "$REPO/scripts/writer-lock.sh"
+writer_lock "load rehearsal of $P" 0 "$OUT" || { log "not started: $WRITER_SAID"; exit 2; }
 
 # 2. the load; from here the project's facts are being replaced
 load() { timeout -k 60 "$LIMIT" uv run cg-load --run "$1" "${extra[@]}"; }

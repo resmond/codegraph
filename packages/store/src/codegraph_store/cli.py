@@ -87,22 +87,29 @@ def main(argv: list[str] | None = None) -> int:
 
     from neo4j import GraphDatabase
 
+    from .lock import writer
     from .neo4j_load import load, verify
 
     conn = settings.resolve(a.uri, a.database)
     with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
         driver.verify_connectivity()
-        print(f"connected to {conn.uri}; replacing {project}'s facts (other projects kept)")
-        load(driver, g, db=conn.database, batch=a.batch)
-        got = verify(driver, conn.database, project)
-        print(f"verify (database, {project}):")
-        for k, v in got.items():
-            print(f"  {k:<22} {v:>9,}")
-        for step in steps:
-            print(f"post-load step {step.name}:")
-            for k, v in step.load()(driver, conn.database).items():
-                print(f"  {k:<22} {v:>9,}")
+        with writer(driver, conn.database, f"cg-load {project}"):
+            _load_and_lift(driver, conn, g, a.batch, steps, load, verify)
     return 0
+
+
+def _load_and_lift(driver, conn, g, batch, steps, load, verify) -> None:
+    project = g.project.name
+    print(f"connected to {conn.uri}; replacing {project}'s facts (other projects kept)")
+    load(driver, g, db=conn.database, batch=batch)
+    got = verify(driver, conn.database, project)
+    print(f"verify (database, {project}):")
+    for k, v in got.items():
+        print(f"  {k:<22} {v:>9,}")
+    for step in steps:
+        print(f"post-load step {step.name}:")
+        for k, v in step.load()(driver, conn.database).items():
+            print(f"  {k:<22} {v:>9,}")
 
 
 def _post_load_step(name: str) -> EntryPoint:

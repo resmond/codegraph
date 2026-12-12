@@ -21,7 +21,14 @@
 #                                                  really build, extract and load, but into the
 #                                                  try database; the main one, its run folders
 #                                                  and its records are not touched
-#   ... --on HOST                                  (status, sync, refresh, try) do it on another
+#   scripts/pipeline.sh publish all|<project...> [--stage ...] [--dry-run] [--bg]
+#                                                  load into the main database, now: `refresh`
+#                                                  (all = full) that first brings this repository
+#                                                  up to date, and refuses on a machine that may
+#                                                  not load instead of leaving the load out
+#   scripts/pipeline.sh dates [--from HOST]        on the machine that keeps the history: date the
+#                                                  facts that another machine (HOST) has loaded
+#   ... --on HOST                                  (status, sync, refresh, try, publish) do it on another
 #                                                  machine over SSH and follow it; `try` sends
 #                                                  this checkout's code along as it is now,
 #                                                  uncommitted changes included
@@ -31,6 +38,7 @@
 # Settings (optional): ~/.config/codegraph/pipeline.env, a shell file of variables:
 #   NIGHTLY_PROJECTS  projects (default: freecad openscad nodegraphqt linuxcnc)
 #   NIGHTLY_WORKERS   cg-extract-cpp workers (default 6)
+#   NIGHTLY_HISTORY   no = another machine keeps the history ledgers (cg-history; default yes)
 #   PIPELINE_LOAD     no = never run load on this machine (default yes); see "One writer at a time"
 #   TRY_NEO4J_URI, TRY_NEO4J_AUTH_COMMAND   the database `try` loads into (nothing in it is kept)
 # Results: ~/.cache/codegraph/pipeline-<time>/ (summary.txt, one log per step); a --bg run's
@@ -46,20 +54,21 @@ WORKERS="${NIGHTLY_WORKERS:-6}"
 LOAD="${PIPELINE_LOAD:-yes}"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
 
-usage() { sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 ON=""; REST=()   # --on HOST: hand everything else to the other machine
 while (( $# )); do case "$1" in
   --on) ON=${2:-}; [[ -n $ON ]] || { echo "--on needs a host" >&2; exit 2; }; shift ;;
   *) REST+=("$1") ;;
 esac; shift; done
-if [[ -n $ON ]]; then cd "$REPO" && exec uv run --quiet cg-pipeline on "$ON" -- "${REST[@]}"; fi
+if [[ -n $ON ]]; then cd "$REPO" && NIGHTLY_HISTORY="${NIGHTLY_HISTORY:-yes}" exec uv run --quiet cg-pipeline on "$ON" -- "${REST[@]}"; fi
 set -- "${REST[@]}"
 CMD=${1:-}; [[ -n $CMD ]] || usage; shift
-DRY=0; BG=0; STAGE=""; ARGS=()
+DRY=0; BG=0; STAGE=""; FROM=""; ARGS=()
 while (( $# )); do case "$1" in
   --dry-run) DRY=1 ;;
   --bg) BG=1 ;;
   --stage) STAGE=${2:-}; shift ;;
+  --from) FROM=${2:-}; shift ;;
   -h|--help) usage ;;
   -*) echo "Unknown option: $1" >&2; exit 2 ;;
   *) ARGS+=("$1") ;;
@@ -98,6 +107,7 @@ status() {
   echo "-- extracted runs: $(ls -1d "$CACHE"/runs/* 2>/dev/null | wc -l) ($(du -sh "$CACHE/runs" 2>/dev/null | cut -f1 || echo 0))"
   echo "-- load: $( [[ $LOAD == yes ]] && echo on || echo "off (PIPELINE_LOAD=$LOAD in $CONF)")"
   echo "-- Neo4j: $(cd "$REPO" && timeout 20 uv run --quiet cg-config 2>&1 | head -1)"
+  echo "-- $(cd "$REPO" && timeout 20 uv run --quiet cg-lock status 2>/dev/null || echo "writer: not known (no connection)")"
   echo "-- running: $(running | tr '\n' ' ')$( [[ -z "$(running)" ]] && echo none)"
   echo "-- linger: $(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo '?') (no = a --bg run stops when you log out of every session)"
   echo "-- disk free in ~: $(df -h --output=avail "$HOME" | tail -1 | tr -d ' ')"
@@ -155,7 +165,7 @@ run_steps() {  # run_steps "<steps>" "<projects>"
   (( DRY )) && out+=-dry   # nightly.sh appends -dry itself; this is where it will be
   echo "== steps: $steps | projects: $2 | workers: $WORKERS | results: $out"
   local a=(run) rc=0; (( DRY )) && a+=(--dry-run)
-  NIGHTLY_STEPS="$steps" NIGHTLY_PROJECTS="$2" NIGHTLY_WORKERS="$WORKERS" \
+  NIGHTLY_HISTORY="${NIGHTLY_HISTORY:-yes}" NIGHTLY_STEPS="$steps" NIGHTLY_PROJECTS="$2" NIGHTLY_WORKERS="$WORKERS" \
     NIGHTLY_OUT="${out%-dry}" "$REPO/scripts/nightly.sh" "${a[@]}" || rc=$?
   echo "== summary ($out/summary.txt)"; cut -c12- "$out/summary.txt" 2>/dev/null | grep -v ': start$' || true
   return $rc
@@ -168,7 +178,7 @@ in_background() {  # re-run this command as a transient user unit
   local re=("$REPO/scripts/pipeline.sh" "$CMD" "${ARGS[@]}")
   [[ -n $STAGE ]] && re+=(--stage "$STAGE"); (( DRY )) && re+=(--dry-run)
   local envs=(-E "PIPELINE_RUN=$unit") v   # the settings this shell was given, which a user unit would not inherit
-  for v in CODEGRAPH_PIPELINE_ENV NIGHTLY_HOOKS NIGHTLY_PROJECTS NIGHTLY_WORKERS PIPELINE_LOAD \
+  for v in CODEGRAPH_PIPELINE_ENV NIGHTLY_HISTORY NIGHTLY_LOCK_WAIT NIGHTLY_HOOKS NIGHTLY_PROJECTS NIGHTLY_WORKERS PIPELINE_LOAD \
            TRY_NEO4J_URI TRY_NEO4J_AUTH_COMMAND CODEGRAPH_CONFIG NEO4J_URI NEO4J_DATABASE NEO4J_USER NEO4J_AUTH_COMMAND FORCE_REINDEX; do
     [[ -n ${!v:-} ]] && envs+=(-E "$v=${!v}")
   done
@@ -192,7 +202,18 @@ case "$CMD" in
     (( BG )) && { in_background; exit 0; }
     echo "== this repository"; sync_self
     run_steps "sync" "${ARGS[*]:-$PROJECTS}" ;;
-  refresh)
+  dates) cd "$REPO" && exec uv run --quiet cg-pipeline dates ${FROM:+--from "$FROM"} ;;
+  refresh|publish)
+    if [[ $CMD == publish ]]; then
+      (( ${#ARGS[@]} )) || { echo "publish what? all, or project name(s): $PROJECTS" >&2; exit 2; }
+      [[ $LOAD == yes ]] || { echo "refused: this machine may not load the main database (PIPELINE_LOAD=$LOAD in $CONF)" >&2; exit 1; }
+      [[ ${STAGE:-} != hooks ]] || { echo "publish always loads: --stage sync|build|extract|load" >&2; exit 2; }
+      (( BG )) && { in_background; exit 0; }
+      if [[ ${ARGS[0]} == all ]]; then
+        [[ -n $STAGE ]] && ARGS=($PROJECTS) || ARGS=(full)
+      fi
+      [[ ${ARGS[0]} == full ]] || { echo "== this repository"; sync_self; }   # full does it itself
+    fi
     (( ${#ARGS[@]} )) || { echo "refresh what? full, or project name(s): $PROJECTS" >&2; exit 2; }
     if [[ ${ARGS[0]} == full ]]; then
       [[ -z $STAGE ]] || { echo "--stage is for project refreshes; full runs every stage" >&2; exit 2; }

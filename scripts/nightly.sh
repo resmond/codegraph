@@ -39,6 +39,9 @@
 # NIGHTLY_WORK = where run folders and the loaded / extracted records are kept (default
 # ~/.cache/codegraph). With its own NIGHTLY_WORK (pipeline.sh try) an extraction never continues
 # an earlier one, and `load` without an extraction there falls back to the usual run folders.
+# One writer at a time: the run takes the database's lock before its first load and keeps it
+# through the hooks (scripts/writer-lock.sh), waiting NIGHTLY_LOCK_WAIT minutes (default 60) for
+# another machine. NIGHTLY_HISTORY=no: this machine does not keep the history ledgers.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
@@ -93,6 +96,8 @@ flock -n 9 || { echo "another night run holds $CACHE/nightly.lock" >&2; exit 1; 
 SUMMARY="$OUT/summary.txt"
 log() { echo "$(date '+%F %T') $*" | tee -a "$OUT/steps.log" >> "$SUMMARY"; }
 declare -A RC LOADED
+# shellcheck source=scripts/writer-lock.sh
+source "$REPO/scripts/writer-lock.sh"
 step() {  # step NAME CMD...: run, log rc and duration, keep the output in NAME.log
   local name=$1; shift
   local t0=$SECONDS
@@ -100,11 +105,22 @@ step() {  # step NAME CMD...: run, log rc and duration, keep the output in NAME.
   if ((DRY)) && [[ $name != sync-* ]]; then
     echo "dry run: would run $*" > "$OUT/$name.log"; RC[$name]=0
   else
-    ( "$@" ) > "$OUT/$name.log" 2>&1   # subshell: a step's cd or exit cannot leak
+    ( "$@" ) > "$OUT/$name.log" 2>&1 8>&-   # subshell: a step's cd or exit cannot leak
     RC[$name]=$?
   fi
   log "$name: rc=${RC[$name]} ($(( (SECONDS - t0) / 60 )) min); last: $(tail -1 "$OUT/$name.log" | cut -c1-160)"
   return "${RC[$name]}"
+}
+lock() {  # lock STEP: true when this run may write; else the step is recorded as failed
+  ((DRY)) && return 0
+  [[ -z ${CODEGRAPH_WRITER:-} ]] || return 0
+  if [[ -z ${NOLOCK:-} ]]; then
+    log "writer lock: asked for (waits up to ${NIGHTLY_LOCK_WAIT:-60} min)"
+    if writer_lock "$(basename "$OUT")" "${NIGHTLY_LOCK_WAIT:-60}" "$OUT"; then log "writer lock: held"; return 0; fi
+  fi
+  NOLOCK=1; RC[$1]=1   # asked once: the other steps do not wait again
+  log "$1: rc=1; not started, $WRITER_SAID"
+  return 1
 }
 skip() { RC[$1]=skip; log "$1: skipped - $2"; }
 
@@ -130,6 +146,11 @@ sync_project() {
   git -C "$root" fetch --quiet origin "$target" && git -C "$root" merge --ff-only --quiet "origin/$target" \
     && echo "now at $(git -C "$root" describe --tags --always)"
 }
+
+# What the database holds now, "<project> <run>" per line: another machine may have loaded since the
+# records here were written. Not reachable: the records decide, and the load itself will say.
+IN_DB=$(cd "$REPO" && timeout 60 uv run --quiet cg-pipeline loaded 2>/dev/null) || IN_DB=""
+in_db() { [[ -z $IN_DB ]] || grep -qE "^$1 .*-$2\$" <<<"$IN_DB"; }
 
 for P in $PROJECTS; do
   ROOT=$(prof "$P" root) || { skip "sync-$P" "no profile $P"; continue; }
@@ -168,7 +189,7 @@ for P in $PROJECTS; do
   newest_run() {
     local d w
     for w in "$WORK" $([[ $WORK == "$CACHE" ]] || echo "$CACHE"); do
-      for d in $(ls -1d "$w/runs/"*"-$P-$REV" 2>/dev/null | sort -r); do
+      for d in $(ls -1d "$w/runs/"*"-$P-$REV" 2>/dev/null | LC_ALL=C sort -r); do
         [[ -e $d/INCOMPLETE ]] || { echo "$d"; return 0; }
       done
     done
@@ -178,6 +199,7 @@ for P in $PROJECTS; do
     if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"; return 0; fi
     LOADRUN=$1; extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
     load() { cd "$REPO" && uv run cg-load --run "$LOADRUN" "${extra[@]}"; }
+    lock "load-$P" || return 0
     LOADED[$P]=$LOADRUN
     step "load-$P" load && ! ((DRY)) && echo "$NOW" > "$ST"
     return 0
@@ -188,7 +210,7 @@ for P in $PROJECTS; do
   elif ! want extract; then
     skip "extract-$P" "not selected"
     load_run "$(newest_run)"        # an explicit reload, even when this revision is loaded
-  elif fresh "$ST"; then
+  elif fresh "$ST" && in_db "$P" "$REV"; then
     skip "extract-$P" "$P $REV is already loaded (schema $SCHEMA; FORCE_REINDEX=1 to redo)"
     skip "load-$P" "nothing new"
   elif fresh "$EX" && [[ -n "$(newest_run)" ]]; then   # (its run folder gone: extract again)
@@ -196,6 +218,14 @@ for P in $PROJECTS; do
     load_run "$(newest_run)"
   else
     CPP=$(prof "$P" cpp); PY=$(prof "$P" python)
+    # asked to parse again what was parsed today: a folder of its own, because the C++ extractor
+    # keeps every file it finds (2026-12-12b-... sorts after 2026-12-12-...)
+    if [[ ${FORCE_REINDEX:-0} == 1 && $WORK == "$CACHE" ]]; then
+      for x in b c d e f g h i j k; do
+        [[ -d $RUN && ! -e $RUN/INCOMPLETE ]] || break
+        RUN="$WORK/runs/$(date +%F)$x-$P-$REV"
+      done
+    fi
     extract() {
       [[ $WORK == "$CACHE" ]] || rm -rf "$RUN"   # a try: other code, so nothing to continue
       mkdir -p "$RUN" && touch "$RUN/INCOMPLETE" && cd "$REPO" \
@@ -239,7 +269,9 @@ fi
 # 4d. history: compare each run loaded tonight with the one before it, and write `since` on the
 # loaded facts (a load deletes it). Its own step: a failure leaves the load recorded as done.
 for P in $PROJECTS; do
-  if [[ ${RC[load-$P]:-} == 0 ]]; then
+  if [[ ${RC[load-$P]:-} == 0 && ${NIGHTLY_HISTORY:-yes} != yes ]]; then
+    skip "history-$P" "kept on another machine: run \`pipeline.sh dates\` there"
+  elif [[ ${RC[load-$P]:-} == 0 ]]; then
     history_of() { cd "$REPO" && uv run cg-history add "$1" && uv run cg-history stamp --project "$2"; }
     step "history-$P" history_of "${LOADED[$P]}" "$P"
   fi
@@ -249,10 +281,12 @@ done
 shopt -s nullglob
 want hooks || { for hook in "$HOOKS"/*.sh; do skip "hook-$(basename "$hook" .sh)" "not selected"; done; HOOKS=/nonexistent; }
 for hook in "$HOOKS"/*.sh; do
+  want load && ! lock "hook-$(basename "$hook" .sh)" && continue   # a hook may write to it too
   [[ -x "$hook" ]] || { skip "hook-$(basename "$hook" .sh)" "not executable"; continue; }
   step "hook-$(basename "$hook" .sh)" env NIGHTLY_OUT="$OUT" CODEGRAPH_REPO="$REPO" "$hook"
 done
 shopt -u nullglob
+writer_unlock   # the queue can take hours; a queued command that writes takes the lock itself
 
 # 6. queued tasks: run each once, empty the queue, keep the results
 run_queue() {

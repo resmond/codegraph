@@ -14,6 +14,7 @@ import sys
 import time
 
 from codegraph_store import settings
+from codegraph_store.lock import writer
 from neo4j import GraphDatabase
 
 from .neo4j_io import read_facts, write
@@ -44,7 +45,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.dry_run:
             print(f"dry run: {len(files):,} files and {len(clusters):,} clusters not written")
             return 0
-        for k, v in write(driver, conn.database, a.project, files, clusters).items():
+        with writer(driver, conn.database, f"cg-structure {a.project}"):
+            written = write(driver, conn.database, a.project, files, clusters)
+        for k, v in written.items():
             print(f"  {k:<22} {v:>9,}")
     print(f"structure written in {time.time() - t:.0f} s")
     return 0

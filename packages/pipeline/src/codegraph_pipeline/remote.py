@@ -10,7 +10,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from .rules import Refused, RemoteRun, outcome
+from .rules import Refused, RemoteRun, loaded_in, not_published, outcome
 
 #: The snapshot's checkout on the other machine (a worktree of its codegraph repository).
 CODE = ".cache/codegraph/try-code"
@@ -55,8 +55,14 @@ def snapshot(repo: Path) -> tuple[str, str]:
     return _git(repo, "commit-tree", tree, "-p", head, "-m", f"pipeline try: {text}"), text
 
 
+def left_out(repo: Path) -> str | None:
+    files = len(_git(repo, "status", "--porcelain").splitlines())
+    return not_published(files, int(_git(repo, "rev-list", "--count", "origin/main..HEAD")))
+
+
 class Remote:
     def __init__(self, host: str, repo: str) -> None:
+        self.loaded: list[str] = []  # by the run that was followed
         self.host, self.repo = host, repo  # repo: relative to the home folder there, or absolute
 
     def ssh(self, cmd: str, *, show: bool = False, check: bool = True) -> str:
@@ -91,6 +97,10 @@ class Remote:
         if run.ships_code:
             print(f"== code sent to {self.host}: {self.ship(repo)}", flush=True)
             code = CODE
+        elif run.loads:
+            print(f"== code: {self.host}'s checkout, brought up to date", flush=True)
+            if text := left_out(repo):
+                print(f"   {text}", flush=True)
         cmd = f"cd {shlex.quote(code)} && scripts/pipeline.sh {shlex.join(run.args)}"
         if not run.background:
             self.ssh(cmd, show=True)
@@ -130,6 +140,7 @@ class Remote:
             if state not in {"active", "activating"}:
                 break
             time.sleep(10)
+        self.loaded = loaded_in(summary)
         if (done := outcome(summary)) is None:
             print(self.ssh(f"journalctl --user -u {unit} --no-pager -o cat | tail -15"))
             print(f"== {unit} ended early")

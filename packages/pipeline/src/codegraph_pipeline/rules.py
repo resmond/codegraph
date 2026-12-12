@@ -9,7 +9,9 @@ from urllib.parse import urlsplit
 #: Commands that run in this checkout's code on the other machine; the others use its own checkout.
 SHIPS_CODE = {"try"}
 #: Commands that take long: run as a background unit there, followed from here.
-LONG = {"try", "refresh", "sync"}
+LONG = {"try", "refresh", "sync", "publish"}
+#: Commands after which the machine that keeps the history has to date the facts.
+LOADS = {"refresh", "publish"}
 #: Commands that may be sent to another machine at all (setup asks nothing, but is done on site).
 REMOTE = LONG | {"status"}
 
@@ -28,6 +30,7 @@ class RemoteRun:
     ships_code: bool
     follow: bool  # wait here and show the steps
     background: bool  # a transient unit there
+    loads: bool = False  # into the main database
 
 
 def remote_run(host: str, args: list[str]) -> RemoteRun:
@@ -40,7 +43,12 @@ def remote_run(host: str, args: list[str]) -> RemoteRun:
     background = command in LONG and not dry
     rest = [a for a in args if a != "--bg"] + (["--bg"] if background else [])
     return RemoteRun(
-        host, tuple(rest), command in SHIPS_CODE, background and not asked_bg, background
+        host,
+        tuple(rest),
+        command in SHIPS_CODE,
+        background and not asked_bg,
+        background,
+        command in LOADS and not dry,
     )
 
 
@@ -80,6 +88,18 @@ def old_runs(names: list[str], keep: int) -> list[str]:
         if m := _RUN.fullmatch(n):
             by_project.setdefault(m["project"], []).append(n)
     return sorted(n for runs in by_project.values() for n in runs[max(keep, 1) :])
+
+
+def not_published(uncommitted: int, unpushed: int) -> str | None:
+    """What a publish on another machine leaves out of this checkout, said before it starts."""
+    parts = [f"{uncommitted} uncommitted file(s)"] if uncommitted else []
+    parts += [f"{unpushed} commit(s) that are not on the main branch upstream"] if unpushed else []
+    return f"not in it, from this checkout: {' and '.join(parts)}" if parts else None
+
+
+def loaded_in(summary: str) -> list[str]:
+    """The projects that a run's summary.txt says were loaded."""
+    return re.findall(r" load-(\S+): rc=0 ", summary)
 
 
 def outcome(summary: str) -> bool | None:

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from codegraph_schema import projects
 from codegraph_store import settings
+from codegraph_store.lock import writer
 from codegraph_store.model import build_graph, run_project
 
 from . import compare as c
@@ -139,7 +140,8 @@ def stamp(a: argparse.Namespace) -> int:
     rows = st.stamps(ledger.begun(), snap, project.root)
     conn = settings.resolve(a.uri, a.database)
     with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
-        counts = st.write(driver, conn.database, a.project, last.name, rows)
+        with writer(driver, conn.database, f"cg-history stamp {a.project}"):
+            counts = st.write(driver, conn.database, a.project, last.name, rows)
     print(f"{a.project}: {sum(counts.values()):,} facts dated: {counts}")
     return 0
 

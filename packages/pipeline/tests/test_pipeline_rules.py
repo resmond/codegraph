@@ -92,3 +92,24 @@ def test_snapshot_has_the_uncommitted_work_and_leaves_the_checkout_alone(tmp_pat
     assert git("status", "--porcelain") == before
     assert git("rev-parse", "HEAD").strip() == head
     assert "3 uncommitted" in text
+
+
+def test_publish_runs_there_with_its_own_code_and_is_dated_afterwards():
+    r = rules.remote_run("b", ["publish", "all"])
+    assert (r.ships_code, r.follow, r.loads) == (False, True, True)
+    assert not rules.remote_run("b", ["publish", "all", "--dry-run"]).loads
+    assert not rules.remote_run("b", ["try", "all"]).loads
+
+
+def test_what_a_publish_leaves_out():
+    assert rules.not_published(0, 0) is None
+    assert "2 uncommitted" in rules.not_published(2, 0)
+    assert "1 commit" in rules.not_published(0, 1)
+
+
+def test_loaded_in():
+    text = (
+        "d t load-freecad: start\nd t load-freecad: rc=0 (4 min); last: x\n"
+        "d t load-openscad: rc=1; not started\nd t load-nodegraphqt: skipped - nothing new\n"
+    )
+    assert rules.loaded_in(text) == ["freecad"]

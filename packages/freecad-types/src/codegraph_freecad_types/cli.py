@@ -12,6 +12,7 @@ import sys
 import time
 
 from codegraph_store import settings
+from codegraph_store.lock import writer
 from neo4j import GraphDatabase
 
 from .lift import build_lift
@@ -44,7 +45,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.dry_run:
             print("dry run: nothing written")
             return 0
-        written = write_lift(driver, a.database, lift)
+        with writer(driver, a.database, "cg-lift-types"):
+            written = write_lift(driver, a.database, lift)
     print(f"written ({time.time() - t:.0f} s): {written}")
     return 0
 

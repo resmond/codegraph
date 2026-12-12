@@ -33,11 +33,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if a.command == "load":
         from codegraph_store import settings
+        from codegraph_store.lock import writer
         from neo4j import GraphDatabase
 
         conn = settings.resolve()
         with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
-            print(load_overlay(driver, conn.database, root))
+            with writer(driver, conn.database, "cg-annotations load"):
+                print(load_overlay(driver, conn.database, root))
         return 0
 
     proposals = [x for x in read_all(root) if x.data["kind"] == "refactor-proposal"]

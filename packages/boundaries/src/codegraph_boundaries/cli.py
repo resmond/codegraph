@@ -17,6 +17,7 @@ from collections import Counter
 from pathlib import Path
 
 from codegraph_store import settings
+from codegraph_store.lock import writer
 from neo4j import GraphDatabase
 
 from . import io
@@ -64,7 +65,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.dry_run:
             print("dry run: nothing written")
             return 0
-        written = io.write(driver, a.database, lifts)
+        with writer(driver, a.database, "cg-lift-boundaries"):
+            written = io.write(driver, a.database, lifts)
         print(f"written ({time.time() - t:.0f} s):")
         for k, v in written.items():
             print(f"  {k:36} {v}")

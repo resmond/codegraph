@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from codegraph_store import settings
+from codegraph_store.lock import writer
 from neo4j import GraphDatabase
 
 from .scan import build_scan
@@ -62,7 +63,8 @@ def main(argv: list[str] | None = None) -> int:
         if a.dry_run:
             print("dry run: nothing written")
             return 0
-        written = write_scan(driver, a.database, result)
+        with writer(driver, a.database, "cg-scan-types"):
+            written = write_scan(driver, a.database, result)
     print(f"written ({time.time() - t:.0f} s): {written}")
     return 0
 

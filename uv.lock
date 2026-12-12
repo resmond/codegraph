@@ -431,12 +431,14 @@ name = "codegraph-pipeline"
 version = "0.0.1"
 source = { editable = "packages/pipeline" }
 dependencies = [
+    { name = "codegraph-history" },
     { name = "codegraph-store" },
     { name = "neo4j" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "codegraph-history", editable = "packages/history" },
     { name = "codegraph-store", editable = "packages/store" },
     { name = "neo4j", specifier = ">=6.4,<7" },
 ]
