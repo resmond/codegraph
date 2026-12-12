@@ -17,6 +17,9 @@
 #                                                  (re-parses even an already loaded revision),
 #                                                  load = reload the newest extracted run,
 #                                                  hooks = post-run hooks only
+#   scripts/pipeline.sh check all|<project...> [--stage ...]
+#                                                  what publish would do now: walks the steps,
+#                                                  changes nothing (refresh --dry-run)
 #   scripts/pipeline.sh try all|<project...> [--stage sync|build|extract|load] [--dry-run] [--bg]
 #                                                  really build, extract and load, but into the
 #                                                  try database; the main one, its run folders
@@ -28,8 +31,8 @@
 #                                                  not load instead of leaving the load out
 #   scripts/pipeline.sh dates [--from HOST]        on the machine that keeps the history: date the
 #                                                  facts that another machine (HOST) has loaded
-#   ... --on HOST                                  (status, sync, refresh, try, publish) do it on another
-#                                                  machine over SSH and follow it; `try` sends
+#   ... --on HOST                                  (status, sync, refresh, check, try, publish) do it on
+#                                                  another machine over SSH and follow it; `try` sends
 #                                                  this checkout's code along as it is now,
 #                                                  uncommitted changes included
 # --bg  runs it as a transient user unit (pipeline-<time>) that survives closing the terminal
@@ -54,7 +57,7 @@ WORKERS="${NIGHTLY_WORKERS:-6}"
 LOAD="${PIPELINE_LOAD:-yes}"
 export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
 
-usage() { sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 ON=""; REST=()   # --on HOST: hand everything else to the other machine
 while (( $# )); do case "$1" in
   --on) ON=${2:-}; [[ -n $ON ]] || { echo "--on needs a host" >&2; exit 2; }; shift ;;
@@ -203,7 +206,13 @@ case "$CMD" in
     echo "== this repository"; sync_self
     run_steps "sync" "${ARGS[*]:-$PROJECTS}" ;;
   dates) cd "$REPO" && exec uv run --quiet cg-pipeline dates ${FROM:+--from "$FROM"} ;;
-  refresh|publish)
+  refresh|publish|check)
+    if [[ $CMD == check ]]; then
+      DRY=1; BG=0
+      if [[ ${ARGS[0]:-} == all ]]; then
+        [[ -n $STAGE ]] && ARGS=($PROJECTS) || ARGS=(full)
+      fi
+    fi
     if [[ $CMD == publish ]]; then
       (( ${#ARGS[@]} )) || { echo "publish what? all, or project name(s): $PROJECTS" >&2; exit 2; }
       [[ $LOAD == yes ]] || { echo "refused: this machine may not load the main database (PIPELINE_LOAD=$LOAD in $CONF)" >&2; exit 1; }
@@ -214,7 +223,7 @@ case "$CMD" in
       fi
       [[ ${ARGS[0]} == full ]] || { echo "== this repository"; sync_self; }   # full does it itself
     fi
-    (( ${#ARGS[@]} )) || { echo "refresh what? full, or project name(s): $PROJECTS" >&2; exit 2; }
+    (( ${#ARGS[@]} )) || { echo "$CMD what? $( [[ $CMD == check ]] && echo all || echo full), or project name(s): $PROJECTS" >&2; exit 2; }
     if [[ ${ARGS[0]} == full ]]; then
       [[ -z $STAGE ]] || { echo "--stage is for project refreshes; full runs every stage" >&2; exit 2; }
       (( BG )) && { in_background; exit 0; }

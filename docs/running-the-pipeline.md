@@ -52,6 +52,7 @@ is duplicated. `--dry-run` walks every command without running it.
 | `pipeline.sh sync [project...]` | fast-forwards this repository (clean, on its branch; then `uv sync`), then the project checkouts by their sync policy |
 | `pipeline.sh refresh full` | the same, then build, extract, load and post-run hooks for all projects |
 | `pipeline.sh try all` or `try <project...> [--stage S]` | a real build, extract and load that leaves the main database alone: see "Try runs" |
+| `pipeline.sh check all` or `check <project...> [--stage S]` | walks the steps that a publish would do now; changes nothing |
 | `pipeline.sh publish all` or `publish <project...> [--stage S]` | load into the main database now: see "Publish" |
 | `pipeline.sh dates [--from HOST]` | date the facts that another machine loaded: see "Publish" |
 | `pipeline.sh refresh <project...> --stage S` | from stage S on: `sync`, `build` (default), `extract` (re-parses even a revision that is already loaded), `load` (reloads the newest extracted run of the checked-out revision, no re-parse), `hooks` (post-run hooks only) |
@@ -112,7 +113,7 @@ because some need the dates.
 
 ## On another machine: `--on HOST`
 
-`pipeline.sh status|sync|refresh|try|publish ... --on HOST` runs the command there over SSH (`HOST` as in
+`pipeline.sh status|sync|refresh|check|try|publish ... --on HOST` runs the command there over SSH (`HOST` as in
 `~/.ssh/config`, key login) and shows each step as it finishes. The run is a transient unit on that
 machine: Ctrl-C or a lost connection only stops the display. `--bg` returns at once; `--dry-run`
 runs in front. The other machine's own `pipeline.env` applies, and it refuses while another run is

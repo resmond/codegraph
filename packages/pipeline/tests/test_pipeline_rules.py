@@ -125,3 +125,8 @@ def test_a_second_parse_on_one_day_gets_its_own_folder():
     assert rules.old_runs([name, second], 1) == [name]
     with pytest.raises(rules.Refused):
         rules.run_name("notes", set())
+
+
+def test_check_runs_in_front_and_loads_nothing():
+    r = rules.remote_run("b", ["check", "all"])
+    assert (r.background, r.follow, r.loads, r.ships_code) == (False, False, False, False)

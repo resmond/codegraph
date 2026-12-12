@@ -13,7 +13,7 @@ LONG = {"try", "refresh", "sync", "publish"}
 #: Commands after which the machine that keeps the history has to date the facts.
 LOADS = {"refresh", "publish"}
 #: Commands that may be sent to another machine at all (setup asks nothing, but is done on site).
-REMOTE = LONG | {"status"}
+REMOTE = LONG | {"status", "check"}
 
 _HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@-]*")
 _RUN = re.compile(r"(?P<day>\d{4}-\d{2}-\d{2})[b-z]?-(?P<project>.+)-[0-9a-f]{10}")
