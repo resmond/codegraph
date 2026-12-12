@@ -137,6 +137,10 @@ MATCH (r:Run {project: 'freecad'}) RETURN r.rev, r.loaded
 - `test: true` (on `:Function`, `:File`, and from schema 0.5 `:PyFunc` and `:PyClass`) means "in test code": test cases, but also fixtures
   and helpers (`SetUp`, test-helper classes). FreeCAD's gtest cases are `*_Test::TestBody`;
   filter on that when the question is about test cases only.
+- "Which tests cover this function?": `uv run cg-tests-for <name>` (or `--diff A..B`) rather than a
+  variable-length `CALLS` pattern. Nearly every test reaches nearly everything through a few
+  busy functions; the tool ranks by how specific the path is, crosses between Python and C++,
+  and prints the commands that run the tests. Query 36 is the plain-Cypher short version.
 
 ## Known limits
 - Methods declared by a macro (`PROPERTY_HEADER_WITH_OVERRIDE`, Qt's `Q_OBJECT`, ...) are
