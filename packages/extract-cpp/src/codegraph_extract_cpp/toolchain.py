@@ -18,6 +18,7 @@ Per project (schema 0.4): the compiler and the project/skip rules come from its 
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import subprocess
 from dataclasses import dataclass, replace
@@ -134,6 +135,34 @@ class Toolchain:
         return self.project.module_of(rel)
 
 
+# Options whose value is a directory or file to read, joined (-Iinclude) or as the next argument.
+_PATH_OPTIONS = ("-I", "-isystem", "-iquote", "-idirafter", "-include", "-imacros")
+
+
+def _absolute_paths(args: list[str], d: str) -> list[str]:
+    """``-I../include`` -> ``-I/checkout/include``. libclang names a header by the include
+    directory it was found in, so with a relative one the header is ``../include/hal.h``: not
+    under the checkout, hence not project code, and its declarations are lost."""
+
+    def absolute(p: str) -> str:  # an absolute path stays as written
+        return p if os.path.isabs(p) else os.path.normpath(os.path.join(d, p))
+
+    out: list[str] = []
+    value = False  # this argument is the value of the option before it
+    for a in args:
+        if value:
+            a, value = absolute(a), False
+        elif a in _PATH_OPTIONS:
+            value = True
+        else:
+            for o in _PATH_OPTIONS:
+                if a.startswith(o):
+                    a = o + absolute(a[len(o) :])
+                    break
+        out.append(a)
+    return out
+
+
 def load_compile_db(tc: Toolchain) -> list[dict]:
     """Entries with ``file`` and cleaned ``args`` (no compiler, -c, -o, or the source itself).
 
@@ -142,9 +171,8 @@ def load_compile_db(tc: Toolchain) -> list[dict]:
 
     Relative paths (autotools under bear, e.g. LinuxCNC: ``-I.``, ``hal/hal_lib.c``) are relative
     to the entry's ``directory``: the source is matched there and ``-working-directory`` tells
-    libclang where to resolve the rest. CMake writes absolute paths, so FreeCAD is unaffected."""
-    import os
-
+    libclang where to resolve the rest; include paths are made absolute (``_absolute_paths``).
+    CMake writes absolute paths, so FreeCAD is unaffected."""
     entries = []
     for e in json.loads(tc.compile_db.read_text()):
         raw = e.get("arguments") or shlex.split(e["command"])
@@ -164,5 +192,7 @@ def load_compile_db(tc: Toolchain) -> list[dict]:
             if a == "-c" or a == src or os.path.normpath(os.path.join(d, a)) == src:
                 continue
             args.append(a)
+        if d:
+            args = _absolute_paths(args, d)
         entries.append({"file": e["file"], "dir": e.get("directory", ""), "args": args})
     return entries

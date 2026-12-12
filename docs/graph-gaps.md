@@ -130,3 +130,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: 52 of 53. `src/Gui/3Dconnexion/navlib/NavlibCmds.cpp` is missing
 - Missing or misleading fact: files this machine's build does not compile (Windows and macOS code) have no facts, and nothing in the graph says which files those are
 - Would be fixed by: a `:File` node for every source file in the checkout, marked as not parsed
+
+## 2026-12-12 Which C++ fields are behind linuxcnc.stat? (first LinuxCNC load)
+- Asked: why the boundary lift could not place 66 links
+- Graph answer: none of 66. `EMC_TRAJ_STAT`, `EMC_TASK_STAT` and the other status structs were not in the graph
+- Missing or misleading fact: LinuxCNC compiles in `src/` with `-I../include -I.`, and libclang names a header by the include directory it was found in: `../include/nml_intf/emc_nml.hh`, `emc/nml_intf/canon.hh`. Such a path is not under the checkout, so the header's declarations were dropped and its includes pointed at a second `File`
+- **Fixed in the extractor (2026-12-12), in the graph from the next LinuxCNC load:** include paths in the compile commands are made absolute. FreeCAD and OpenSCAD (CMake, absolute paths) are unaffected. A run folder made by other extractor code is now redone instead of resumed

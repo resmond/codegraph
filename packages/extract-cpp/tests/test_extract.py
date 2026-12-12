@@ -131,7 +131,61 @@ def test_compile_db_drops_internal_cc1_entries(tmp_path):
         compile_db = db
 
     (entry,) = load_compile_db(Db())
-    assert entry["args"] == [f"-working-directory={tmp_path}", "-I."]
+    assert entry["args"] == [f"-working-directory={tmp_path}", f"-I{tmp_path}"]
+
+
+def test_relative_include_paths_reach_project_headers(tmp_path):
+    """LinuxCNC compiles in src/ with -I../include: its headers are project code."""
+    from codegraph_extract_cpp.toolchain import _absolute_paths, load_compile_db
+
+    d = "/w/src"
+    args = [
+        "-I",
+        "../include",
+        "-Iemc",
+        "-I/usr/x/..",
+        "-isystem",
+        "sys",
+        "-include",
+        "a.h",
+        "-DI=..",
+    ]
+    assert _absolute_paths(args, d) == [
+        "-I", "/w/include", "-I/w/src/emc", "-I/usr/x/..", "-isystem", "/w/src/sys",
+        "-include", "/w/src/a.h", "-DI=..",
+    ]  # fmt: skip
+
+    if not LIB.exists():
+        pytest.skip("libclang 21 not installed")
+    if not ci.Config.loaded:
+        ci.Config.set_library_file(str(LIB))
+    (tmp_path / "src").mkdir()
+    (tmp_path / "include").mkdir()
+    (tmp_path / "include" / "stat.hh").write_text("struct Stat { int paused; };\n")
+    (tmp_path / "src" / "a.cc").write_text("#include <stat.hh>\nint f(Stat *s);\n")
+    db = tmp_path / "compile_commands.json"
+    db.write_text(
+        json.dumps(
+            [
+                {
+                    "directory": str(tmp_path / "src"),
+                    "file": "a.cc",
+                    "arguments": ["clang++", "-c", "-I../include", "a.cc"],
+                }
+            ]
+        )
+    )
+
+    class Db:
+        compile_db = db
+
+    (entry,) = load_compile_db(Db())
+    out = tmp_path / "out.jsonl"
+    TuExtractor(_Tc(tmp_path), ci.Index.create(), []).run(entry, out)
+    recs = [json.loads(line) for line in out.read_text().splitlines()]
+    (inc,) = [r for r in recs if r.get("k") == "includes"]
+    assert (inc["dst"], inc["project"]) == ("include/stat.hh", True)
+    assert any(r["t"] == "sym" and r["qname"] == "Stat::paused" for r in recs)
 
 
 CPP_NAMES = """
