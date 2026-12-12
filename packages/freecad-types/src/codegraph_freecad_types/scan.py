@@ -85,6 +85,8 @@ class ScanResult:
     # (uid of the function or module, type, how) -> file:line:col
     unknown_types: dict[str, list[str]] = field(default_factory=dict)
     # a name code creates objects by that is no object type -> file:line:col
+    outside: list[tuple[str, str]] = field(default_factory=list)
+    # (type, file:line:col) created where the graph has no function or module
     unmatched: dict[str, int] = field(default_factory=dict)
 
     def miss(self, key: str) -> None:
@@ -159,6 +161,7 @@ def _creates(
         if uid:
             r.creates.setdefault((uid, type_name, c.how), []).append(site)
         else:
+            r.outside.append((type_name, site))
             r.miss("object created outside any function")
 
 

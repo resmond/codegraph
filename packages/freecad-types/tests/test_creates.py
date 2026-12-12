@@ -29,6 +29,20 @@ def test_cpp_literal_template_and_command():
     assert cpp_creations(CPP)[0].col == CPP.splitlines()[6].index("addObject") + 1
 
 
+def test_python_in_a_raw_string_is_a_command():
+    code = (
+        'void f() {\n    run(R"PY(\npart = doc.addObject("Part::Box", "B")\n'
+        "doc.addObject('Part::Cone')\n)PY\");\n"
+        '    doc->addObject("Part::Cut");\n    run(R"(doc.addObject("Part::Fuse"))");\n}\n'
+    )
+    assert [(c.type, c.how, c.line) for c in cpp_creations(code)] == [
+        ("Part::Box", "command", 3),
+        ("Part::Cone", "command", 4),
+        ("Part::Cut", "literal", 6),
+        ("Part::Fuse", "command", 7),
+    ]
+
+
 PY = '''
 def make(doc):
     """Example: make(doc) runs doc.addObject("Part::Documented")."""
@@ -106,3 +120,10 @@ def outer():
         ("u:m", "Part::Box", "literal"): ["m.py:2:5"],
         ("u:inner", "Part::Box", "literal"): ["m.py:5:13", "m.py:6:13"],
     }
+
+
+def test_a_place_outside_any_function_is_listed():
+    code = 'const char* script = R"(doc.addObject("Part::Box"))";\n'
+    r = scan({"a.cpp": code}, {}, ["Part::Box"])
+    assert not r.creates
+    assert r.outside == [("Part::Box", "a.cpp:1:29")]
