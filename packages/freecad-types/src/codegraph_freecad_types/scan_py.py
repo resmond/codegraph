@@ -4,7 +4,8 @@
   class's ``GetClassName()`` return value and ``MenuText``.
 * Feature proxies: classes whose methods call ``<obj>.addProperty("App::Property...", name,
   group, doc)``. View-provider proxies (classes with attach / getIcon / updateData / onChanged
-  on a view object ...) are reported separately and not treated as object types.
+  on a view object ...) are reported separately and not treated as object types; unit test
+  classes are left out.
 * Base types: a function that calls ``<doc>.addObject("<Type>", ...)`` and instantiates a
   proxy class -> that proxy is based on <Type> (e.g. Draft's Rectangle on
   Part::Part2DObjectPython).
@@ -31,6 +32,9 @@ VIEW_PROVIDER_METHODS = {
     "getDefaultDisplayMode",
     "doubleClicked",
 }
+
+# A test case calls addProperty on the objects it makes; it is not a feature itself.
+TEST_CASE_BASES = ("TestCase", "TestBase")
 
 
 @dataclass(frozen=True)
@@ -122,7 +126,7 @@ def scan_module(source: str, rel_path: str) -> ModuleScan:
                 for r in ast.walk(node):
                     if isinstance(r, ast.Return) and (v := _str(r.value)):
                         gui_name.setdefault(cid, v)
-        if props:
+        if props and not any(_base_name(b).endswith(TEST_CASE_BASES) for b in cls.bases):
             if methods & VIEW_PROVIDER_METHODS:
                 out.view_provider_proxies.add(cid)
             else:

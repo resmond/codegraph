@@ -304,3 +304,22 @@ def test_constructor_registering_an_inherited_field_gets_its_own_declaration():
         "Part::Feature",
     ) in r.registered
     assert r.unmatched["property macro without a field"] == 1  # Ghost
+
+
+def test_a_test_case_that_adds_properties_is_no_feature_type():
+    source = """
+class Cases(unittest.TestCase):
+    def test_it(self):
+        self.obj.addProperty("App::PropertyInt", "Count", "Base", "")
+
+class PostCases(PathTestUtils.PathTestBase):
+    def test_it(self):
+        self.obj.addProperty("App::PropertyInt", "Count", "Base", "")
+
+class Feature:
+    def __init__(self, obj):
+        obj.addProperty("App::PropertyInt", "Count", "Base", "")
+"""
+    out = scan_module(source, "src/Mod/Test/TestDocument.py")
+    assert set(out.proxies) == {"Mod.Test.TestDocument.Feature"}
+    assert {p.owner for p in out.properties} == {"Mod.Test.TestDocument.Feature"}
