@@ -35,8 +35,8 @@ def _out_name(tc: Toolchain, file: str) -> str:
     return f"{rel.replace('/', '__')}.{h}.jsonl"
 
 
-def _settings_changed(out: Path, flow_paths: list[str]) -> bool:
-    """Were the files in ``out`` written with other flow paths or another schema? Resuming
+def _settings_changed(out: Path, flow_paths: list[str], rules: str) -> bool:
+    """Were the files in ``out`` written with other flow paths, schema or extractor code? Resuming
     would then mix two kinds of run. A run folder without a record is taken as it is."""
     runs = out / "runs.jsonl"
     if not runs.exists():
@@ -45,7 +45,11 @@ def _settings_changed(out: Path, flow_paths: list[str]) -> bool:
     if not recs:
         return False
     last = recs[-1]
-    return last.get("flow_paths", []) != flow_paths or last.get("schema") != SCHEMA_VERSION
+    return (
+        last.get("flow_paths", []) != flow_paths
+        or last.get("schema") != SCHEMA_VERSION
+        or last.get("rules") != rules
+    )
 
 
 def _init_worker(project: str, root: str, build: str, flow_paths: tuple[str, ...]) -> None:
@@ -128,14 +132,18 @@ def main(argv: list[str] | None = None) -> int:
     if a.limit:
         entries = entries[: a.limit]
     jobs = [(e, str(tus_dir / _out_name(tc, e["file"]))) for e in entries]
-    if _settings_changed(out, list(flow_paths)):
+    libv, ccv = tc.check_versions()  # refuses to run on a libclang/compiler mismatch
+    rules = rules_of("codegraph_extract_cpp", tc.project, tc.version(), libv)
+    if _settings_changed(out, list(flow_paths), rules):
         old = list(tus_dir.glob("*.jsonl"))
         for f in old:  # removed, not skipped, so an interrupted run still resumes correctly
             f.unlink()
-        print(f"other flow paths or schema than the run in {out}: {len(old)} TUs done again")
+        print(
+            f"other flow paths, schema or extractor code than the run in {out}: "
+            f"{len(old)} TUs done again"
+        )
     todo = [j for j in jobs if not Path(j[1]).exists()]
 
-    libv, ccv = tc.check_versions()  # refuses to run on a libclang/compiler mismatch
     rev = subprocess.run(
         ["git", "-C", str(tc.root), "describe", "--tags", "--always"],
         capture_output=True,
@@ -145,7 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         "t": "run",
         "tool": "extract-cpp",
         "schema": SCHEMA_VERSION,
-        "rules": rules_of("codegraph_extract_cpp", tc.project, tc.version(), libv),
+        "rules": rules,
         "project": tc.project.name,
         "rev": rev,
         **({"freecad_rev": rev} if tc.project.name == "freecad" else {}),

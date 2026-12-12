@@ -1,0 +1,155 @@
+# Reading code for the first time: what is this, what is it made of, what does it do.
+# Format and rules: README.md
+
+[[question]]
+id = "navigation-styles"
+ask = "Which classes are navigation styles?"
+goal = "understanding"
+project = "freecad"
+from = "alt-next identify step"
+cypher = '''
+MATCH (c:Class)-[:INHERITS*1..6]->(:Class {project: $project, qname: 'Gui::NavigationStyle'})
+RETURN DISTINCT c.name'''
+text = { find = '^\s*class\s+(?:GuiExport\s+)?(\w+)\s*(?:final)?\s*:\s*public\s+(?:Gui::)?(?:(?:User)?NavigationStyle|NavigationStateChart)\b', in = ["src/*.h", "src/*.cpp"], give = "match" }
+
+[[question]]
+id = "navigation-style-registration"
+ask = "Which navigation styles are registered with FreeCAD's type system (so the preferences can list them)?"
+goal = "understanding"
+project = "freecad"
+from = "alt-next identify step"
+gap = "the type lift covers objects, extensions, view providers and properties, not other Base::Type classes"
+recall = 0.0
+cypher = '''
+MATCH (t:BaseType)-[:DERIVES_FROM*1..4]->(:BaseType {type_name: 'Gui::NavigationStyle'}) RETURN t.type_name'''
+text = { find = 'TYPESYSTEM_SOURCE(?:_ABSTRACT)?\((Gui::\w+),\s*Gui::(?:User)?NavigationStyle\)', in = ["src/Gui/*.cpp"], give = "match" }
+
+[[question]]
+id = "ancestors-of-pad"
+ask = "What does PartDesign::Pad derive from, in FreeCAD's type system?"
+goal = "understanding"
+project = "freecad"
+from = "FreeCAD type system (freecad-type-system.md)"
+expect = ["PartDesign::FeatureExtrude", "PartDesign::ProfileBased", "PartDesign::FeatureAddSub", "PartDesign::FeatureRefine", "PartDesign::Feature", "Part::Feature", "App::GeoFeature", "App::DocumentObject"]
+checked = "PROPERTY_SOURCE lines, followed by hand at 7b5a47867b, 2026-12-12"
+cypher = '''
+MATCH (:DocumentObjectType {type_name: 'PartDesign::Pad'})-[:DERIVES_FROM*1..12]->(t) RETURN DISTINCT t.type_name'''
+
+[[question]]
+id = "properties-of-box"
+ask = "Which properties does Part::Box add to its base type?"
+goal = "understanding"
+project = "freecad"
+from = "FreeCAD type system (freecad-type-system.md)"
+cypher = '''
+MATCH (:DocumentObjectType {type_name: 'Part::Box'})-[p:DECLARES_PROPERTY]->() RETURN p.name'''
+text = { find = 'ADD_PROPERTY(?:_TYPE)?\((\w+)', in = ["src/Mod/Part/App/FeaturePartBox.cpp"], give = "match" }
+
+[[question]]
+id = "measure-types"
+ask = "Which object types does the Measure module define?"
+goal = "understanding"
+project = "freecad"
+from = "graph-gaps 2026-12-11 (seven Measure types had no type node)"
+cypher = '''
+MATCH (t:DocumentObjectType) WHERE t.type_name STARTS WITH 'Measure::' AND NOT t.type_name ENDS WITH 'Python' RETURN t.type_name'''
+text = { find = '^PROPERTY_SOURCE(?:_ABSTRACT)?\((Measure::\w+)', in = ["src/Mod/Measure/App/*.cpp"], give = "match" }
+
+[[question]]
+id = "part-types"
+ask = "Which object types does Part define in C++ source files?"
+goal = "understanding"
+project = "freecad"
+from = "FreeCAD type system (freecad-type-system.md)"
+cypher = '''
+MATCH (t:DocumentObjectType)-[:IMPLEMENTED_BY]->(c)
+WHERE t.type_name STARTS WITH 'Part::' AND t.origin = 'cpp' AND NOT t.type_name ENDS WITH 'Python'
+  AND NOT c.file STARTS WITH 'tests/'
+RETURN DISTINCT t.type_name'''
+text = { find = '^\s*PROPERTY_SOURCE(?:_WITH_EXTENSIONS|_ABSTRACT|_ABSTRACT_WITH_EXTENSIONS)?\((Part::(?!\w*Extension\b)\w+),', in = ["src/Mod/Part/App/*.cpp"], give = "match" }
+
+[[question]]
+id = "test-cases-are-no-object-types"
+ask = "Which object types are really unit test classes?"
+goal = "understanding"
+project = "freecad"
+from = "found while checking part-types, 2026-12-12"
+gap = "the source scan takes a Python class for a feature type by what its methods do, test cases included"
+precision = 0.0
+expect = []
+checked = "a unittest.TestCase is never a document object"
+cypher = '''
+MATCH (t:DocumentObjectType)-[:IMPLEMENTED_BY]->(c:PyClass {project: $project})
+WHERE any(b IN c.bases WHERE b ENDS WITH 'TestCase' OR b ENDS WITH 'TestBase') RETURN t.type_name'''
+
+# src/Mod/Import/InitGui.py holds its workbench inside a string: switched off
+[[question]]
+id = "workbenches"
+ask = "Which workbenches do FreeCAD's modules add at start-up?"
+goal = "understanding"
+project = "freecad"
+from = "starter query 09; FreeCAD type system"
+cypher = '''
+MATCH (w:Workbench) WHERE w.module STARTS WITH 'Mod/' RETURN w.name'''
+text = { find = '^\s*(?:Gui|FreeCADGui)\.addWorkbench\((?:"\w+",)?(\w+)', in = ["src/Mod/*/InitGui.py", ":!src/Mod/Import/InitGui.py"], give = "match" }
+
+[[question]]
+id = "grammar-actions-run"
+ask = "Which grammar actions does the CSG parser run?"
+goal = "understanding"
+project = "freecad"
+from = "graph-gaps 2026-12-07, FreeCAD issue 31390"
+gap = "PLY calls them by the rule in each docstring: framework dispatch has no edges"
+recall = 0.0
+cypher = '''
+MATCH (f:PyFunc {project: $project})
+WHERE f.file ENDS WITH '/importCSG.py' AND f.name STARTS WITH 'p_' AND EXISTS { ()-[:CALLS|DISPATCHES]->(f) }
+RETURN f.name'''
+text = { find = '^def (p_\w+)\s*\(', in = ["src/Mod/OpenSCAD/importCSG.py"], give = "match" }
+
+[[question]]
+id = "always-changes-the-dependency-graph"
+ask = "Which of eight reviewed functions change the dependency graph on every valid path?"
+goal = "understanding"
+north_star = true
+project = "freecad"
+from = "dag-mutation pilot: the cases its models disagreed on"
+expect = ["App::LocalCoordinateSystem::setupObject", "App::GroupExtension::addObject", "App::DocumentPy::removeObject", "App::GroupExtension::removeObjectFromDocument"]
+checked = "read against the source, 2026-12-07 (experiments/llm-pilot-dag/results-2026-12-06.md): these always; readObjects, removeObject(const DocumentObject*), moveObject and DocumentObjectPy::touch on some paths"
+cypher = '''
+MATCH (p:Function {project: $project}) WHERE p.qname IN
+  ['App::DocumentObject::touch', 'App::DocumentObject::purgeTouched', 'App::DocumentObject::enforceRecompute',
+   'App::Document::addObject', 'App::Document::removeObject', 'App::Document::breakDependency',
+   'App::PropertyLink::setValue', 'App::PropertyLinkList::setValues']
+WITH collect(p.usr) AS calls
+MATCH (f:Function {project: $project}) WHERE f.def AND f.qname IN
+  ['App::LocalCoordinateSystem::setupObject', 'App::GroupExtension::addObject', 'App::DocumentPy::removeObject',
+   'App::GroupExtension::removeObjectFromDocument', 'App::Document::readObjects', 'App::Document::removeObject',
+   'App::Document::moveObject', 'App::DocumentObjectPy::touch']
+MATCH (entry:BasicBlock {project: $project, fn: f.usr, key: 'entry'}), (exit:BasicBlock {project: $project, fn: f.usr, key: 'exit'})
+OPTIONAL MATCH (b:BasicBlock {project: $project, fn: f.usr})-[:INTO]->(e:BasicBlock {key: 'entry'}) WHERE e.fn IN calls
+WITH f, entry, exit, collect(DISTINCT b) AS doing WHERE size(doing) > 0
+OPTIONAL MATCH path = SHORTEST 1 (entry) ((x)-[n:NEXT WHERE NOT n.kind IN ['raise', 'guard']]->(y) WHERE NOT y IN doing)+ (exit)
+WITH f, path WHERE path IS NULL RETURN DISTINCT f.qname'''
+
+[[question]]
+id = "delete-node-on-every-path"
+ask = "Which project code does deleting a node run on every path, whatever the node and the undo setting?"
+goal = "understanding"
+project = "nodegraphqt"
+from = "starter query 28 (calls on every path)"
+expect = ["NodeGraphQt.base.commands.NodesRemovedCmd.__init__"]
+checked = "NodeGraph.delete_node read at v0.6.44, 2026-12-12: everything else sits under an if or goes through an object"
+cypher = '''
+MATCH (b:BasicBlock {project: $project, fn: 'NodeGraphQt.base.graph.NodeGraph.delete_node'})-[:INTO]->(e:BasicBlock {key: 'entry'})
+WHERE b.every_path RETURN DISTINCT e.fn'''
+
+[[question]]
+id = "undo-commands"
+ask = "Which undo commands does NodeGraphQt have?"
+goal = "understanding"
+project = "nodegraphqt"
+from = "qt-graphkit work on the pinned view engine"
+cypher = '''
+MATCH (c:PyClass {project: $project}) WHERE any(b IN c.bases WHERE b ENDS WITH 'QUndoCommand') RETURN c.name'''
+text = { find = '^class (\w+)\(.*QUndoCommand\)', in = ["NodeGraphQt/*.py"], give = "match" }

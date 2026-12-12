@@ -14,7 +14,7 @@
 id: https://w3id.org/codegraph/freecad-types      # placeholder namespace, not registered
 name: freecad_types
 title: FreeCAD type system
-version: 0.2.0
+version: 0.3.0
 license: LGPL-2.1-or-later
 prefixes:
   linkml: https://w3id.org/linkml/
@@ -123,6 +123,14 @@ slots:
     domain: DocumentObjectType
     range: DocumentObjectType
     annotations: {neo4j_rel: BASED_ON, profile: shared, provenance: added, status: active, derived: source-scan}
+  creates:
+    description: >-
+      Code that makes a document object of this type by the type's name, from the innermost
+      function around the place, or the module. Only names written out are seen: not a name in a
+      variable or put in by a format. A Python feature type is created as its *Python base
+      (BASED_ON) and then given its proxy, so ask for the base or for the CALLS to the proxy class.
+    any_of: [{range: Function}, {range: PyFunc}, {range: PyModule}]
+    annotations: {neo4j_rel: CREATES, neo4j_rel_props: "how: literal|template|command (Python source in a string); n; sites: file:line:col", profile: dev, provenance: added, status: active, derived: source-scan}
   provides_type:
     description: Workbench -> object types declared under its module (by the declaring file's code:Module).
     domain: Workbench

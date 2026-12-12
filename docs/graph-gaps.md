@@ -53,6 +53,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: partial. The types and their properties are there (`Part::MultiFuse` and `Part::MultiCommon` have `Shapes`, no `Base`/`Tool`), but nothing links a Python function to the types it creates
 - Missing or misleading fact: `addObject('<type>')` calls with a literal type name, from Python (and C++ `addObject<T>`)
 - Would be fixed by: new: `(:PyFunc)-[:CREATES_OBJECT {line}]->(:DocumentObjectType)` from literal type names, in the type scan (`cg-scan-types`), which already reads Python `addProperty` calls
+- **Fixed in the type scan (2026-12-12), in the graph from the next FreeCAD load:** `CREATES` from the function to the type, for names written out (`docs/schema-guide.md`); starter query 43
 
 ## 2026-12-07 Which Python tests cover importCSG? (same session)
 - Asked: which tests exercise the importer
@@ -85,6 +86,7 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: C++ only (`USES_TYPE` from the test to the class). In Python, `addObject("Part::Box", ...)` is recorded as a call with a literal argument (`_value_`), not which literal
 - Missing or misleading fact: the type name a Python or C++ call creates, linked to its `DocumentObjectType`
 - Would be fixed by: the extractor keeping string literals of `addObject` / `newObject` calls, and a `CREATES` link (or `fc-type` endpoints) from the boundary lift
+- **Fixed in the type scan (2026-12-12), in the graph from the next FreeCAD load:** `CREATES` from the function to the type, for names written out (`docs/schema-guide.md`); `cg-tests-for` does not follow it yet
 
 ## 2026-12-11 When did this call edge appear?
 - Asked: the owner, same conversation
@@ -111,3 +113,28 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: wrong for Sketcher and TechDraw. `Sketcher/Gui/CommandConstraints.cpp` seems to read a field in `TechDraw/Gui/CommandCreateDims.cpp`
 - Missing or misleading fact: both files define a class `GeomSelectionSizes` at global scope. clang gives both the same USR, so they are one node, filed where it was parsed first. `DependencyList`, `Vertex` and `Edge` (`App/private/DocumentP.h`, `Spreadsheet/App/Sheet.cpp`) are the same case
 - Would be fixed by: in the extractor, making the USR of a global symbol defined in two `.cpp` files distinct per file; until then, distrust a link between modules that rests on one global name
+
+## 2026-12-12 Which object types does Part define? (first run of the question set)
+- Asked: while checking `questions/` against the source
+- Graph answer: wrong. 25 unit test classes are `DocumentObjectType` nodes (e.g. `Mod.Test.TestDocument.DocumentBasicCases`), so counts of object types are too high
+- Missing or misleading fact: `cg-scan-types` took every Python class that calls `addProperty` for a feature, and test cases call it on the objects they make. Types that only tests define (`Part::PreviewTestFeature`, in `tests/`) are real but not marked
+- Would be fixed by: leaving test cases out of the scan; a `test` property on the type nodes
+- **Test cases fixed in the scan (2026-12-12), in the graph from the next load**
+
+## 2026-12-12 Which TechDraw classes does Sketcher use? (first run of the question set)
+- Asked: the module cycle of the 2026-12-11 structure trial, as a question
+- Graph answer: wrong, for a second reason besides the shared USR: `QFont`, `QPainter` and `QContextMenuEvent` are project classes filed under TechDraw headers
+- Missing or misleading fact: a Qt class that a project header only declares (`class QFont;`) becomes a project `Class` at that line instead of an `:External`, and every user of it links there
+- Would be fixed by: in the extractor, recording a class with only declarations in the project, and its definition outside, as external
+
+## 2026-12-12 Who includes Gui/Action.h? (first run of the question set)
+- Asked: the include fan-in of 2026-11-30, against the source
+- Graph answer: 52 of 53. `src/Gui/3Dconnexion/navlib/NavlibCmds.cpp` is missing
+- Missing or misleading fact: files this machine's build does not compile (Windows and macOS code) have no facts, and nothing in the graph says which files those are
+- Would be fixed by: a `:File` node for every source file in the checkout, marked as not parsed
+
+## 2026-12-12 Which C++ fields are behind linuxcnc.stat? (first LinuxCNC load)
+- Asked: why the boundary lift could not place 66 links
+- Graph answer: none of 66. `EMC_TRAJ_STAT`, `EMC_TASK_STAT` and the other status structs were not in the graph
+- Missing or misleading fact: LinuxCNC compiles in `src/` with `-I../include -I.`, and libclang names a header by the include directory it was found in: `../include/nml_intf/emc_nml.hh`, `emc/nml_intf/canon.hh`. Such a path is not under the checkout, so the header's declarations were dropped and its includes pointed at a second `File`
+- **Fixed in the extractor (2026-12-12), in the graph from the next LinuxCNC load:** include paths in the compile commands are made absolute. FreeCAD and OpenSCAD (CMake, absolute paths) are unaffected. A run folder made by other extractor code is now redone instead of resumed

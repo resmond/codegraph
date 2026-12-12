@@ -61,6 +61,9 @@ Tests for a function or a diff, both languages: `uv run cg-tests-for <name> | --
 (`store/tests_for.py`; ranked by how specific the path is, prints the commands to run).
 What recomputing a FreeCAD object changes besides its result: `experiments/execute-audit/`
 (static audit of every `execute()`, checked against FreeCAD's own tests).
+Is the graph right? `questions/*.toml`: real questions whose answers were found without the graph;
+`uv run cg-check-answers` scores them (night run step `answers`). When a gap is fixed or a new kind
+of fact is added, add or tighten a question in the same commit (`questions/README.md`).
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with
 `WITH 'freecad' AS project` - queries must filter their anchor node by `project`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for
