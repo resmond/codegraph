@@ -49,6 +49,7 @@ Before a full run, build the project for analytics as described in
 - [docs/boundaries.md](docs/boundaries.md) - where code crosses between languages, programs and projects (catalogue; not in the graph yet)
 - [docs/running-the-pipeline.md](docs/running-the-pipeline.md) - what a machine needs, one writer at a time
 - [docs/explore-and-refactor.md](docs/explore-and-refactor.md), [docs/tool-tasks.md](docs/tool-tasks.md) - using the graph
+- [docs/porting-large-codebases.md](docs/porting-large-codebases.md) - background: porting a large codebase to another language with Claude, and where the graph helps
 - [docs/freecad-type-system.md](docs/freecad-type-system.md) - FreeCAD's types in the graph
 - [docs/dossier-template.md](docs/dossier-template.md) - making the case for an upstream PR
 - Schemas (LinkML, checked against the code): `packages/schema/linkml/`, `packages/freecad-types/linkml/`
