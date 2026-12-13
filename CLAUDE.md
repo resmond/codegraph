@@ -79,3 +79,10 @@ supervised refactoring: `docs/explore-and-refactor.md`.
 - Index input: `~/src/FreeCAD/build/release/compile_commands.json`
 
 Details and reasons: decisions.md §3–5.
+
+## Commands the user would run
+Don't give the user a command to copy and paste. Ask with the question dialog (AskUserQuestion): say
+in plain words what it does, show the exact command, and offer Yes and No (the dialog adds Other). On
+Yes, run exactly that with the Bash tool, its output also in `~/claude-logs/<name>.log`; one command
+per question. Only what needs the user's own terminal (a sudo password, an interactive login) is
+given as text. A refused or blocked command is not tried again another way.
