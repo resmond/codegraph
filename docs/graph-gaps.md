@@ -144,3 +144,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: none, though there are three. None of the 1,747 function templates of FreeCAD, OpenSCAD and LinuxCNC has a caller
 - Missing or misleading fact: a call to a template goes to an `:External` stub for the instance (`App::Document::addObject<App::Link>`, by its USR; the stub's `name` is the template's `qname`), with no link from the instance to the template. The stub also makes the project's own code look like a library's
 - Would be fixed by: in the extractor, pointing the call at the template the instance was made from (`clang_getSpecializedCursorTemplate`), with the instance kept on the edge. Until then: match `:External` by `name`
+
+## 2026-12-13 Which code reads an INI setting? (`experiments/doc-claims`)
+- Asked: who reads `[JOINT_n]OUTPUT_OFFSET`, and each of the 204 settings in LinuxCNC's INI guide
+- Graph answer: none. It knows the functions that call `findRealV` and the like, not the setting named
+- Missing or misleading fact: the text given as an argument, and reads that are no call (`::TRAJ(HOME)` in Tcl, `[JOINT_0]OUTPUT_SCALE` in HAL files, which are not parsed)
+- Would be fixed by: a `:Setting {section, key}` node with `READS_SETTING {default, sites}` from the function, lifted from the source text after a load, as the boundaries are
