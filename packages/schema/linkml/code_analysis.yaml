@@ -354,6 +354,20 @@ classes:
       producer: {description: "What writes the project's compile database, or the project's profile for its skips."}
     annotations: {neo4j_label: BuildOption, neo4j_key: id, profile: dev, provenance: added, status: active}
 
+  Stage:
+    description: >-
+      One of codegraph's own stages (a lift, the structure step, the annotations overlay, the
+      lineage load): the kinds of fact it makes and takes, and the outside tools it runs itself,
+      from scan-sources/stages.yaml.
+    exact_mappings: [prov:Activity]
+    attributes:
+      id: {identifier: true, description: "The command, e.g. cg-lift-boundaries."}
+      title: {}
+      package: {}
+      does: {}
+      other_inputs: {description: "What it reads besides the graph."}
+    annotations: {neo4j_label: Stage, neo4j_key: id, profile: dev, provenance: specialised, status: active}
+
   # ---- planned ---------------------------------------------------------------------
   Annotation:
     description: >-
@@ -648,6 +662,9 @@ slots:
   parsed_with:      {domain: Run, range: ParseTool, multivalued: true, description: "The run's project uses the tool (its profile sets the tool's stream keys).", exact_mappings: [prov:used], annotations: {neo4j_rel: PARSED_WITH, profile: dev, provenance: specialised, status: active}}
   built_with:       {domain: Run, range: BuildOption, multivalued: true, description: "The project's build options, as its stream record has them, and its profile's skips.", annotations: {neo4j_rel: BUILT_WITH, profile: dev, provenance: added, status: active}}
   limits:           {domain: BuildOption, range: ParseTool, multivalued: true, description: "The tools whose input the option narrows: a profile skip, the tools that read its key (their record's stream_keys); a configure option, the tools that read the compile database (cpp.build).", annotations: {neo4j_rel: LIMITS, profile: dev, provenance: added, status: active}}
+  makes:            {domain: Stage, range: FactKind, multivalued: true, description: "The stage writes facts of this kind (stages.yaml makes; for the FreeCAD types schema, its derived annotation).", exact_mappings: [prov:generated], annotations: {neo4j_rel: MAKES, profile: dev, provenance: specialised, status: active}}
+  takes:            {domain: Stage, range: FactKind, multivalued: true, description: "The stage reads facts of this kind from the graph (stages.yaml takes, by graph name).", exact_mappings: [prov:used], annotations: {neo4j_rel: TAKES, profile: dev, provenance: specialised, status: active}}
+  uses_tool:        {domain: Stage, range: ParseTool, multivalued: true, description: "The stage runs the outside tool itself (e.g. git for source text at a revision).", annotations: {neo4j_rel: USES_TOOL, profile: dev, provenance: added, status: active}}
 
 enums:
   FileLang:

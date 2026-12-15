@@ -21,10 +21,12 @@ REPO = Path(__file__).resolve().parents[4]
 RECORDS = REPO / "scan-sources"
 SCHEMA = REPO / "packages" / "scan-sources" / "linkml" / "scan_sources.yaml"
 FACTS = REPO / "packages" / "schema" / "linkml" / "code_analysis.yaml"
+TYPES = REPO / "packages" / "freecad-types" / "linkml" / "freecad_types.yaml"
 PROFILES = REPO / "packages" / "schema" / "src" / "codegraph_schema" / "projects"
 
 
 STREAMS = RECORDS / "streams"
+STAGES = RECORDS / "stages.yaml"
 
 
 def record_files() -> list[Path]:

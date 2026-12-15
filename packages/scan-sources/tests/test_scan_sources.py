@@ -250,6 +250,47 @@ def test_lineage_holds_the_profiles_skips():
     assert all(b["limits"] for b in builds.values())
 
 
+def test_every_kind_of_fact_has_lineage():
+    """The gate: each active kind in the fact schema and the FreeCAD types schema is fed by an
+    outside tool's element or made by one of codegraph's stages (stages.yaml)."""
+    from codegraph_scan_sources.lineage import model
+
+    m = model()
+    orphans = [k["id"] for k in m["kinds"] if not (k["fed"] or k["made"])]
+    assert not orphans, f"no lineage: {orphans} - map a tool element or add it to stages.yaml"
+    assert any(k["id"].startswith("fc:") for k in m["kinds"])
+
+
+def test_stages_agree_with_their_code():
+    """stages.yaml against the stages themselves: what each writer says it writes, and every
+    graph name a stage takes appears in its package's source."""
+    from codegraph_boundaries.io import WRITES_LABELS as B_LABELS
+    from codegraph_boundaries.io import WRITES_RELS as B_RELS
+    from codegraph_scan_sources import REPO, load
+    from codegraph_scan_sources.lineage import STAGES, WRITES_LABELS, WRITES_RELS, model
+    from codegraph_structure.neo4j_io import WRITES_LABELS as S_LABELS
+
+    m = model()
+    kinds = {k["id"]: k for k in m["kinds"]}
+    makes: dict[str, set[str]] = {}
+    for r in m["makes"]:
+        makes.setdefault(r["stage"], set()).add(kinds[r["kind"]]["neo4j"])
+    assert makes["cg-lift-boundaries"] == B_LABELS | B_RELS
+    assert makes["cg-structure"] == S_LABELS
+    assert makes["cg-scan-sources-load"] == WRITES_LABELS | WRITES_RELS
+    tools = {t["id"] for t in m["tools"]}
+    names = {k["neo4j"] for k in m["kinds"]}
+    for s in load(STAGES)["stages"]:
+        assert set(s.get("makes") or []) <= set(kinds), s["id"]
+        assert set(s.get("tools") or []) <= tools, s["id"]
+        src = "".join(
+            p.read_text() for p in (REPO / "packages" / s["package"] / "src").rglob("*.py")
+        )
+        for name in s.get("takes") or []:
+            assert name in names, f"{s['id']}: {name} is no kind of fact"
+            assert name in src, f"{s['id']}: {name} does not appear in its source"
+
+
 def test_lineage_page_is_current():
     from codegraph_scan_sources.lineage import PAGE, render_page
 

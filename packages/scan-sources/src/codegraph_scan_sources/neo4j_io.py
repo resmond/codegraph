@@ -15,6 +15,7 @@ NODES = [
     ("options", "ToolOption"),
     ("kinds", "FactKind"),
     ("builds", "BuildOption"),
+    ("stages", "Stage"),
 ]
 
 
@@ -45,6 +46,9 @@ def write(driver: Driver, db: str, m: dict) -> dict[str, int]:
         "offers": len(m["elements"]) + len(m["options"]),
         "feeds": len(m["feeds"]),
         "limits": sum(len(b["limits"]) for b in m["builds"]),
+        "makes": len(m["makes"]),
+        "takes": len(m["takes"]),
+        "stage_tools": len(m["stage_tools"]),
     }
     got: dict[str, int] = {}
     with driver.session(database=db) as s, s.begin_transaction() as tx:
@@ -77,6 +81,16 @@ def write(driver: Driver, db: str, m: dict) -> dict[str, int]:
             "CREATE (b)-[:LIMITS]->(t) RETURN count(*) AS c",
             rows=[{"build": b["id"], "tool": t} for b in m["builds"] for t in b["limits"]],
         ).single()["c"]
+        for key, rel, end, field in (
+            ("makes", "MAKES", "FactKind", "kind"),
+            ("takes", "TAKES", "FactKind", "kind"),
+            ("stage_tools", "USES_TOOL", "ParseTool", "tool"),
+        ):
+            got[key] = tx.run(
+                f"UNWIND $rows AS r MATCH (s:Stage {{id: r.stage}}), (x:{end} {{id: r.{field}}}) "
+                f"CREATE (s)-[:{rel}]->(x) RETURN count(*) AS c",
+                rows=m[key],
+            ).single()["c"]
         if got != want:
             tx.rollback()
             raise RuntimeError(f"rolled back: wrote {got}, expected {want}")

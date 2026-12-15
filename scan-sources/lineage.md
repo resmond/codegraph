@@ -6,8 +6,8 @@ For each kind of fact the graph stores, the fact-schema element behind it and th
 outside tools' elements that feed it, with their documented meaning; then what each
 project's build leaves out. The same is written to the graph after the night run's loads
 (`cg-scan-sources load`: `:FactKind`, `:ToolElement`, `:ParseTool`, `:ToolOption`,
-`:BuildOption`). A relationship name alone is not a kind: CALLS is `calls` from a C++
-Function and `py_calls` from Python, told apart by the labels at its ends.
+`:BuildOption`, `:Stage`). A relationship name alone is not a kind: CALLS is `calls`
+from a C++ Function and `py_calls` from Python, told apart by the labels at its ends.
 
 ## Tools
 
@@ -76,11 +76,19 @@ Projects and the tools they use (from the profiles' stream keys):
 | `(PyFunc)-[:WRITES]->(PyField)` | `code:py_writes` | python-ast `AnnAssign`: An assignment with a type annotation.; python-ast `Assign`: An assignment.; python-ast `Attribute`: Attribute access, e.g.; python-ast `AugAssign`: Augmented assignment, such as a += 1.; python-ast `Del`: Variable references can be used to load the value of a variable, to assign a new value to it, or to delete it.; python-ast `FunctionDef`: A function definition.; python-ast `Store`: Variable references can be used to load the value of a variable, to assign a new value to it, or to delete it.; python-ast `Subscript`: A subscript, such as l[1]. |
 | `(Function)-[:WRITES]->(Symbol)` | `code:writes` | libclang `MEMBER_REF`: A reference to a member of a struct, union, or class that occurs in some non-expression context, e.g., a designated initializer.; libclang `DECL_REF_EXPR`: An expression that refers to some value declaration, such as a function, variable, or enumerator.; libclang `MEMBER_REF_EXPR`: An expression that refers to a member of a struct, union, class, Objective-C class, etc.; libclang `ARRAY_SUBSCRIPT_EXPR`: [C99 6.5.2.1] Array Subscripting.; libclang `BINARY_OPERATOR`: A builtin binary operation expression such as "x + y" or "x <= y".; libclang `COMPOUND_ASSIGNMENT_OPERATOR`: Compound assignment such as "+=". |
 
-## Kinds of fact no outside tool feeds
+## Kinds of fact made by codegraph's own stages
 
-Made by codegraph's own stages (lift, structure, history, annotations) or not mapped yet.
+From `stages.yaml` (and, for the FreeCAD types schema, its `derived` annotation). Every
+kind of fact in the two schemas is fed by a tool above or made by a stage here (a test).
 
-`AT` (`code:trace_at`), `Annotation` (`code:Annotation`), `BUILT_WITH` (`code:built_with`), `Boundary` (`code:Boundary`), `BuildOption` (`code:BuildOption`), `Cluster` (`code:Cluster`), `DECLARES` (`code:declares`), `Endpoint` (`code:Endpoint`), `FEEDS` (`code:feeds`), `FactKind` (`code:FactKind`), `GENERATES` (`code:generates`), `HAS_ENDPOINT` (`code:has_endpoint`), `HAS_OPTION` (`code:has_option`), `IMPLEMENTS` (`code:implements`), `LIMITS` (`code:limits`), `OFFERS` (`code:offers`), `PARSED_WITH` (`code:parsed_with`), `PROPOSAL_TARGETS` (`code:proposal_targets`), `ParseTool` (`code:ParseTool`), `RefactorProposal` (`code:RefactorProposal`), `ToolElement` (`code:ToolElement`), `ToolOption` (`code:ToolOption`), `TracePoint` (`code:TracePoint`), `USES` (`code:uses_endpoint`)
+| Stage | Makes | Takes from the graph | Runs | Also reads |
+|---|---|---|---|---|
+| `cg-lift-boundaries`: Finds where code crosses a language or process boundary (Python bindings of C++, OpenSCAD export, LinuxCNC's Python and C) and links each side to the endpoint, with a trust per link. | `Boundary`, `DECLARES`, `Endpoint`, `GENERATES`, `HAS_ENDPOINT`, `IMPLEMENTS`, `USES` | Run | git, python-ast | The loaded runs' fact files (tus/*.jsonl, python.jsonl) and the source text the rules need at the run's revision (binding stubs *.pyi and named files, read with git). |
+| `cg-structure`: Gives every source file its users, size and cluster, and writes one Cluster per group, computed from the links already loaded (no model). | `Cluster` | CALLS, File, INHERITS, PyClass, PyField, PyFunc, PyModule, READS, REFERENCES, Symbol, USES_TYPE, WRITES | - |  |
+| `cg-lift-types`: Lifts FreeCAD's own type system (object, extension, view-provider and property types) from the C++ classes, their bases and fields, in Cypher only. | `DECLARES_PROPERTY`, `DERIVES_FROM`, `DocumentObjectType`, `ExtensionType`, `HAS_EXTENSION`, `IMPLEMENTED_BY`, `PROVIDES_TYPE`, `PropertyType`, `ViewProviderType` | CONTAINS, Class, Field, INHERITS, Symbol | - |  |
+| `cg-scan-types`: Adds what clang's facts cannot show (registration macros, Python proxies and bases, property groups and docs, CREATES) by reading source text at line ranges the facts give. | `BASED_ON`, `CREATES`, `DECLARES_PROPERTY`, `DocumentObjectType`, `GUI_CLASS`, `HAS_VIEW_PROVIDER`, `Workbench` | CONTAINS, Class, DECLARES_PROPERTY, DERIVES_FROM, DocumentObjectType, File, Function, PropertyType, PyClass, PyFunc, PyModule, Run, Symbol | git, python-ast | The FreeCAD checkout at the loaded run's revision (checked against the run). |
+| `cg-annotations`: Recreates the human records kept as files (annotations, refactor proposals, trace points) on the loaded facts after every load (`cg-load --annotations`). | `AT`, `Annotation`, `PROPOSAL_TARGETS`, `RefactorProposal`, `TracePoint` | BasicBlock, Function, OVERRIDES, Symbol | - | codegraph's annotations/ folder (records written by people and reviewed). |
+| `cg-scan-sources-load`: Writes this lineage: the outside tools, their elements and options, the kinds of fact they feed, the builds' and profiles' limits, and these stages. | `BUILT_WITH`, `BuildOption`, `FEEDS`, `FactKind`, `HAS_OPTION`, `LIMITS`, `MAKES`, `OFFERS`, `PARSED_WITH`, `ParseTool`, `Stage`, `TAKES`, `ToolElement`, `ToolOption`, `USES_TOOL` | Run | - | The scan-sources records, this file, the two schemas and the project profiles. |
 
 ## What each build leaves out
 

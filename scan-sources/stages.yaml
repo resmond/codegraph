@@ -1,0 +1,83 @@
+# codegraph's own stages: the kinds of fact they make, the kinds they take, and the outside tools
+# they call themselves. Hand-written; the lineage (lineage.py) reads it beside the tool records.
+# tests/test_scan_sources.py checks it against the code: `makes` against each stage's writer
+# (WRITES_LABELS / WRITES_RELS, the FreeCAD types schema's `derived` annotation), every name in
+# `takes` against the stage's source, and that every active kind of fact in the two schemas is fed
+# by a tool element or made by a stage.
+#
+# makes: fact-schema ids (code:<name>, fc:<name>). takes: graph names (labels and relationship
+# types, as the stage's Cypher has them); a name stands for every kind stored under it.
+# other_inputs: what the stage reads besides the graph.
+as_of: codegraph main, 2026-12-15
+stages:
+  - id: cg-lift-boundaries
+    title: Boundary lift
+    package: boundaries
+    does: >-
+      Finds where code crosses a language or process boundary (Python bindings of C++, OpenSCAD
+      export, LinuxCNC's Python and C) and links each side to the endpoint, with a trust per link.
+    makes: [code:Boundary, code:Endpoint, code:has_endpoint, code:declares, code:implements,
+            code:uses_endpoint, code:generates]
+    takes: [Run]
+    other_inputs: >-
+      The loaded runs' fact files (tus/*.jsonl, python.jsonl) and the source text the rules need
+      at the run's revision (binding stubs *.pyi and named files, read with git).
+    tools: [git, python-ast]
+
+  - id: cg-structure
+    title: Structure
+    package: structure
+    does: >-
+      Gives every source file its users, size and cluster, and writes one Cluster per group,
+      computed from the links already loaded (no model).
+    makes: [code:Cluster]
+    takes: [File, Symbol, PyModule, PyClass, PyFunc, PyField, INHERITS, CALLS, REFERENCES,
+            READS, WRITES, USES_TYPE]
+    tools: []
+
+  - id: cg-lift-types
+    title: FreeCAD type lift
+    package: freecad-types
+    does: >-
+      Lifts FreeCAD's own type system (object, extension, view-provider and property types) from
+      the C++ classes, their bases and fields, in Cypher only.
+    makes_from_derived: graph
+    takes: [Class, Symbol, Field, CONTAINS, INHERITS]
+    tools: []
+
+  - id: cg-scan-types
+    title: FreeCAD type scan
+    package: freecad-types
+    does: >-
+      Adds what clang's facts cannot show (registration macros, Python proxies and bases,
+      property groups and docs, CREATES) by reading source text at line ranges the facts give.
+    makes_from_derived: source-scan
+    takes: [Run, File, Class, Function, Symbol, PyModule, PyClass, PyFunc, CONTAINS,
+            DocumentObjectType, PropertyType, DERIVES_FROM, DECLARES_PROPERTY]
+    other_inputs: The FreeCAD checkout at the loaded run's revision (checked against the run).
+    tools: [git, python-ast]
+
+  - id: cg-annotations
+    title: Annotations overlay
+    package: annotations
+    does: >-
+      Recreates the human records kept as files (annotations, refactor proposals, trace points)
+      on the loaded facts after every load (`cg-load --annotations`).
+    makes: [code:Annotation, code:RefactorProposal, code:proposal_targets, code:TracePoint,
+            code:trace_at]
+    takes: [Symbol, Function, BasicBlock, OVERRIDES]
+    other_inputs: codegraph's annotations/ folder (records written by people and reviewed).
+    tools: []
+
+  - id: cg-scan-sources-load
+    title: Lineage
+    package: scan-sources
+    does: >-
+      Writes this lineage: the outside tools, their elements and options, the kinds of fact they
+      feed, the builds' and profiles' limits, and these stages.
+    makes: [code:ParseTool, code:ToolElement, code:ToolOption, code:FactKind, code:BuildOption,
+            code:Stage, code:offers, code:has_option, code:feeds, code:parsed_with,
+            code:built_with, code:limits, code:makes, code:takes, code:uses_tool]
+    takes: [Run]
+    other_inputs: The scan-sources records, this file, the two schemas and the project profiles.
+    tools: []

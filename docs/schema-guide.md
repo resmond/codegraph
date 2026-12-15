@@ -93,8 +93,10 @@ where each kind of fact comes from. These nodes carry no `project` and are repla
 | `:ParseTool` | `id` (`libclang`, `python-ast`, `git`, `compile-database`), `version` |
 | `:ToolOption` | what a tool offers to set: `status` (`chosen`, `declined`, `unreviewed`), `ours`, `note` |
 | `:BuildOption` | a project's configure choice (stream build record) or a skip from its profile (`cpp.skip_tu`, `cpp.skip_tu_names`, `cpp.exclude`, `python.exclude`; `producer` is then the profile): `project`, `name`, `status`, `ours`, `note` (what it leaves out, e.g. code under `#ifndef NDEBUG`, or 3rdParty units) |
+| `:Stage` | one of codegraph's own stages (`scan-sources/stages.yaml`): `id` (the command), `title`, `does`, `other_inputs`; `MAKES` and `TAKES` kinds of fact, `USES_TOOL` outside tools. With it, every kind of fact in the two schemas, the FreeCAD types included, has lineage (a test) |
 
 Links: `(:ParseTool)-[:OFFERS]->(:ToolElement)-[:FEEDS]->(:FactKind)`, `(:ParseTool)-[:HAS_OPTION]->(:ToolOption)`,
+`(:Stage)-[:MAKES|TAKES]->(:FactKind)`, `(:Stage)-[:USES_TOOL]->(:ParseTool)`,
 `(:Run)-[:PARSED_WITH]->(:ParseTool)`, `(:Run)-[:BUILT_WITH]->(:BuildOption)-[:LIMITS]->(:ParseTool)` (the tools whose
 input the option narrows: `cpp.*` skips and configure options libclang and the compile database, `python.exclude` Python ast).
 

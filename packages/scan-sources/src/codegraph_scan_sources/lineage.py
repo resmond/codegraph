@@ -24,46 +24,107 @@ from __future__ import annotations
 
 import yaml
 
-from . import FACTS, RECORDS, STREAMS, load, profile_comments, profile_value
+from . import FACTS, RECORDS, STAGES, STREAMS, TYPES, load, profile_comments, profile_value
 
 # What load() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
-WRITES_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption"}
-WRITES_RELS = {"OFFERS", "HAS_OPTION", "FEEDS", "PARSED_WITH", "BUILT_WITH", "LIMITS"}
+WRITES_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption", "Stage"}
+WRITES_RELS = {
+    "OFFERS",
+    "HAS_OPTION",
+    "FEEDS",
+    "PARSED_WITH",
+    "BUILT_WITH",
+    "LIMITS",
+    "MAKES",
+    "TAKES",
+    "USES_TOOL",
+}
+
+
+SCHEMAS = (("code", FACTS), ("fc", TYPES))  # the fact schema, then the FreeCAD types schema
 
 
 def _fact_kinds() -> dict[str, dict]:
-    schema = yaml.safe_load(FACTS.read_text())
-    classes = schema.get("classes") or {}
+    """Every active class and relationship slot of the two schemas that the graph stores."""
+    docs = [(prefix, yaml.safe_load(path.read_text())) for prefix, path in SCHEMAS]
+    classes = {n: d for _, s in docs for n, d in (s.get("classes") or {}).items()}
 
     def label(cls: str | None) -> str | None:
         a = ((classes.get(cls) or {}).get("annotations") or {}) if cls else {}
         return a.get("neo4j_label")
 
+    def text(d) -> str | None:
+        return " ".join(str((d or {}).get("description") or "").split()) or None
+
     kinds: dict[str, dict] = {}
-    for name, d in classes.items():
-        a = (d or {}).get("annotations") or {}
-        if "neo4j_label" in a and a.get("status", "active") != "planned":
-            kinds[f"code:{name}"] = {
-                "id": f"code:{name}",
-                "name": name,
-                "element": "class",
-                "neo4j": a["neo4j_label"],
-                "description": " ".join(str((d or {}).get("description") or "").split()) or None,
-            }
-    for name, d in (schema.get("slots") or {}).items():
-        a = (d or {}).get("annotations") or {}
-        if "neo4j_rel" in a and a.get("status", "active") != "planned":
-            kinds[f"code:{name}"] = {
-                "id": f"code:{name}",
-                "name": name,
-                "element": "slot",
-                "neo4j": a["neo4j_rel"],
-                "domain": label((d or {}).get("domain")),
-                "range": label((d or {}).get("range")),
-                "rel_props": a.get("neo4j_rel_props"),
-                "description": " ".join(str((d or {}).get("description") or "").split()) or None,
-            }
+    for prefix, schema in docs:
+        for name, d in (schema.get("classes") or {}).items():
+            a = (d or {}).get("annotations") or {}
+            if "neo4j_label" in a and a.get("status", "active") != "planned":
+                kinds[f"{prefix}:{name}"] = {
+                    "id": f"{prefix}:{name}",
+                    "name": name,
+                    "element": "class",
+                    "neo4j": a["neo4j_label"],
+                    "derived": a.get("derived"),
+                    "description": text(d),
+                }
+        for name, d in (schema.get("slots") or {}).items():
+            a = (d or {}).get("annotations") or {}
+            if "neo4j_rel" in a and a.get("status", "active") != "planned":
+                kinds[f"{prefix}:{name}"] = {
+                    "id": f"{prefix}:{name}",
+                    "name": name,
+                    "element": "slot",
+                    "neo4j": a["neo4j_rel"],
+                    "domain": label((d or {}).get("domain")),
+                    "range": label((d or {}).get("range")),
+                    "rel_props": a.get("neo4j_rel_props"),
+                    "derived": a.get("derived"),
+                    "description": text(d),
+                }
     return kinds
+
+
+def _derived_from(derived: str | None) -> set[str]:
+    """The ways a types-schema element is derived: ``"graph (C++); source-scan (...)"`` ->
+    {"graph", "source-scan"}."""
+    return {part.split()[0] for part in (derived or "").split(";") if part.strip()}
+
+
+def stages(kinds: dict[str, dict]) -> dict:
+    """codegraph's own stages (stages.yaml): what each makes, takes and runs."""
+    doc = load(STAGES)
+    by_neo4j: dict[str, list[str]] = {}
+    for k in kinds.values():
+        by_neo4j.setdefault(k["neo4j"], []).append(k["id"])
+    rows, makes, takes, tools = [], [], [], []
+    for s in doc["stages"]:
+        rows.append(
+            {
+                "id": s["id"],
+                "title": s["title"],
+                "package": s["package"],
+                "does": " ".join(s["does"].split()),
+                "other_inputs": " ".join(str(s.get("other_inputs") or "").split()) or None,
+            }
+        )
+        made = list(s.get("makes") or [])
+        if s.get("makes_from_derived"):
+            made += [
+                k["id"]
+                for k in kinds.values()
+                if k["id"].startswith("fc:")
+                and s["makes_from_derived"] in _derived_from(k["derived"])
+            ]
+        makes += [{"stage": s["id"], "kind": k} for k in made if k in kinds]
+        takes += [
+            {"stage": s["id"], "kind": k}
+            for name in s.get("takes") or []
+            for k in by_neo4j.get(name, [])
+        ]
+        tools += [{"stage": s["id"], "tool": t} for t in s.get("tools") or []]
+    return {"stages": rows, "makes": makes, "takes": takes, "stage_tools": tools}
 
 
 # The profile's keys that leave code out of the parse, with what each leaves out. They become build
@@ -202,9 +263,13 @@ def model() -> dict:
         key = b["name"] if b["producer"] == "the project's profile" else "cpp.build"
         b["limits"] = sorted(t for t, ks in keys.items() if key in ks)
     fed = {f["kind"] for f in feeds}
+    st = stages(kinds)
+    made = {r["kind"] for r in st["makes"]}
     for k in kinds.values():
         k["fed"] = k["id"] in fed
-    return {
+        k["made"] = k["id"] in made
+        k.pop("derived", None)
+    return st | {
         "tools": sorted(tools.values(), key=lambda t: t["id"]),
         "elements": elements,
         "options": options,
@@ -237,8 +302,8 @@ def render_page(m: dict | None = None) -> str:
         "outside tools' elements that feed it, with their documented meaning; then what each",
         "project's build leaves out. The same is written to the graph after the night run's loads",
         "(`cg-scan-sources load`: `:FactKind`, `:ToolElement`, `:ParseTool`, `:ToolOption`,",
-        "`:BuildOption`). A relationship name alone is not a kind: CALLS is `calls` from a C++",
-        "Function and `py_calls` from Python, told apart by the labels at its ends.",
+        "`:BuildOption`, `:Stage`). A relationship name alone is not a kind: CALLS is `calls`",
+        "from a C++ Function and `py_calls` from Python, told apart by the labels at its ends.",
         "",
         "## Tools",
         "",
@@ -276,12 +341,24 @@ def render_page(m: dict | None = None) -> str:
         out.append(f"| `{where}` | `{k['id']}` | {fed} |")
     out += [
         "",
-        "## Kinds of fact no outside tool feeds",
+        "## Kinds of fact made by codegraph's own stages",
         "",
-        "Made by codegraph's own stages (lift, structure, history, annotations) or not mapped yet.",
+        "From `stages.yaml` (and, for the FreeCAD types schema, its `derived` annotation). Every",
+        "kind of fact in the two schemas is fed by a tool above or made by a stage here (a test).",
         "",
+        "| Stage | Makes | Takes from the graph | Runs | Also reads |",
+        "|---|---|---|---|---|",
     ]
-    out.append(", ".join(f"`{k['neo4j']}` (`{k['id']}`)" for k in m["kinds"] if not k["fed"]))
+    kinds = {k["id"]: k for k in m["kinds"]}
+    for s in m["stages"]:
+        made = sorted(kinds[r["kind"]]["neo4j"] for r in m["makes"] if r["stage"] == s["id"])
+        took = sorted({kinds[r["kind"]]["neo4j"] for r in m["takes"] if r["stage"] == s["id"]})
+        ran = [r["tool"] for r in m["stage_tools"] if r["stage"] == s["id"]]
+        out.append(
+            f"| `{s['id']}`: {_cell(s['does'])} | {', '.join(f'`{x}`' for x in made)} | "
+            f"{', '.join(took) or '-'} | {', '.join(ran) or '-'} | "
+            f"{_cell(s.get('other_inputs'))} |"
+        )
     out += ["", "## What each build leaves out", ""]
     for project in sorted({b["project"] for b in m["builds"]}):
         out += [f"### {project}", ""]
