@@ -1,0 +1,69 @@
+# Compile database output: what an entry of compile_commands.json holds, its documented meaning,
+# and what codegraph uses. Hand-written (the format is small and fixed). Schema:
+# packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md is generated. Meanings
+# follow the Clang documentation's specification (LLVM, Apache-2.0 WITH LLVM-exception).
+kind: tool_output
+tool: compile-database
+title: Compile database output - what an entry holds and what codegraph uses
+version: JSON Compilation Database format (Clang documentation, LLVM 21)
+as_of: codegraph@513ac23, 2026-12-15
+upstream:
+- name: JSON Compilation Database Format Specification
+  url: https://clang.llvm.org/docs/JSONCompilationDatabase.html
+used_by:
+- cg-extract-cpp
+summary: >-
+  compile_commands.json is a JSON array of command objects, one per compilation step of a
+  translation unit. The same file may appear more than once (compiled in several
+  configurations). cg-extract-cpp reads every entry, keeps one per source file, and parses
+  each with the entry's own arguments; nothing of the database itself is loaded into the graph,
+  but every translation unit, and through them every header, gets there because an entry named
+  it. What each project's database held when last looked at is on the stream pages (Builds).
+watch:
+- packages/extract-cpp/src/codegraph_extract_cpp/toolchain.py
+groups:
+- id: entry-fields
+  title: Fields of an entry
+  offered_by: JSON Compilation Database Format Specification, "Format"
+  token: '"{name}"'
+  elements:
+  - name: directory
+    doc: >-
+      The working directory of the compilation; all paths in the command or file fields are
+      either absolute or relative to it.
+    consumed: true
+    consumed_in: [toolchain.py]
+    use: Resolves the source and include paths; passed on as -working-directory
+  - name: file
+    doc: The main translation unit source processed by this compilation step.
+    consumed: true
+    consumed_in: [toolchain.py]
+    use: >-
+      The translation unit to parse; it becomes a File (and the tu record), and its path decides
+      skip_tu and which module it belongs to
+    maps_to: [code:File]
+  - name: arguments
+    doc: >-
+      The compile command as a list of strings; arguments[0] is the executable. Preferred over
+      command, since shell (un)escaping is a possible source of errors.
+    consumed: true
+    consumed_in: [toolchain.py]
+    use: >-
+      The flags of the parse, after the changes on the libclang page (compiler, -c, -o and the
+      source removed; -cc1 entries dropped)
+  - name: command
+    doc: >-
+      The compile command as a single shell-escaped string; only double quotes and
+      backslashes are special, and there is no shell expansion. Either arguments or command
+      is required.
+    consumed: true
+    consumed_in: [toolchain.py]
+    use: Split into arguments when arguments is absent (FreeCAD and OpenSCAD databases)
+  - name: output
+    doc: >-
+      The name of the output created by this compilation step; optional. It can be used to
+      distinguish different processing modes of the same input file.
+    consumed: false
+    note: >-
+      Written by CMake and by bear for every entry here; would tell LinuxCNC's two
+      configurations of one HAL source apart.

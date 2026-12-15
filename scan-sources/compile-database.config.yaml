@@ -1,0 +1,191 @@
+# Compile database configuration: how codegraph finds and reads a project's
+# compile_commands.json, what the format offers, and what is left unset. Hand-written. Schema:
+# packages/scan-sources/linkml/scan_sources.yaml (ToolConfig). The .md beside it is generated:
+# `uv run cg-scan-sources render`.
+# Status: chosen (set on purpose), declined (considered and left unset, with a reason),
+# unreviewed (left unset, nobody has recorded looking at it). A reason is given only where one
+# was written down somewhere; `note` is our reading, not a decision. `token` is checked against
+# the code. Tool level: what codegraph does the same for every stream. How each project's
+# database is made (producer, configure options) is stream level: the stream pages, Builds.
+kind: tool_config
+tool: compile-database
+title: Compile database configuration - what is offered and what we set
+version: JSON Compilation Database format (Clang documentation, LLVM 21)
+as_of: codegraph@513ac23, 2026-12-15
+upstream:
+- name: JSON Compilation Database Format Specification
+  url: https://clang.llvm.org/docs/JSONCompilationDatabase.html
+- name: CMAKE_EXPORT_COMPILE_COMMANDS
+  url: https://cmake.org/cmake/help/latest/variable/CMAKE_EXPORT_COMPILE_COMMANDS.html
+- name: Bear
+  url: https://github.com/rizsotto/Bear
+used_by:
+- cg-extract-cpp
+summary: >-
+  A compile database is a JSON list with one entry per compilation: the working directory, the
+  source file, and the command that compiles it. The project's own build writes it (the night
+  run's build step, profile [build] command); cg-extract-cpp reads it, turns each entry into a
+  libclang parse of one translation unit, and so parses exactly what the build compiles, with
+  the build's flags. What the database contains is therefore decided by each project's build and
+  configure options, which are on the stream pages (Builds). This page is what codegraph does
+  with any database. How the arguments are then changed for libclang (dropped and added ones,
+  one entry per file): libclang.config.md. What an entry holds: compile-database.output.md.
+watch:
+- packages/extract-cpp/src/codegraph_extract_cpp/toolchain.py
+- packages/extract-cpp/src/codegraph_extract_cpp/run.py
+groups:
+
+- id: producers
+  title: What can write a database
+  description: >-
+    The format is written by build tools, not by codegraph. Which one a project uses is stream
+    level; this lists what is offered.
+  options:
+  - id: cmake-export
+    name: CMAKE_EXPORT_COMPILE_COMMANDS=ON
+    reach: setting
+    meaning: >-
+      CMake writes compile_commands.json into the build directory at configure time, for the
+      Makefile and Ninja generators.
+    default: 'Off'
+    ours: >-
+      FreeCAD (set by its own CMake presets) and OpenSCAD (its CMakeLists.txt sets it for its
+      own three targets; the configure command in docs/projects.md turns it on for all,
+      submodules included).
+    status: chosen
+  - id: bear
+    name: bear -- make
+    reach: setting
+    meaning: >-
+      Bear runs any build and records the compiler calls it makes; --append adds to an existing
+      database instead of replacing it.
+    default: Not used.
+    ours: LinuxCNC (autotools, which cannot write a database).
+    status: chosen
+  - id: ninja-compdb
+    name: ninja -t compdb
+    reach: setting
+    meaning: Ninja prints a database for the rules of a build file, without building.
+    default: Not used.
+    status: unreviewed
+    note: CMake's own export already covers the Ninja projects.
+  - id: clang-mj
+    name: clang -MJ FILE
+    reach: argument
+    meaning: Each compiler call writes its own database fragment, to be joined afterwards.
+    default: Not used.
+    status: unreviewed
+
+- id: reading
+  title: Reading the database (toolchain.py, load_compile_db)
+  options:
+  - id: location
+    name: BUILD/compile_commands.json
+    reach: setting
+    meaning: The file is read from the profile's cpp.build directory under its standard name.
+    default: Required for C and C++.
+    status: chosen
+    token: '"compile_commands.json"'
+  - id: arguments-first
+    name: arguments before command
+    reach: setting
+    meaning: >-
+      An entry gives its command either as a list (arguments) or as one shell-escaped string
+      (command); the format prefers arguments, since shell (un)escaping is a possible source of
+      errors.
+    default: Either; one is required.
+    ours: arguments when present, otherwise command split by shlex.split
+    status: chosen
+    token: e.get("arguments") or shlex.split(e["command"])
+  - id: command-splitting
+    name: shlex.split (POSIX shell rules)
+    reach: setting
+    meaning: >-
+      How a command string becomes arguments. The format says only double quotes and
+      backslashes are special and no shell expansion is done; shlex also treats single quotes.
+    default: Not applicable.
+    status: chosen
+    note: >-
+      FreeCAD's and OpenSCAD's databases use command (CMake), LinuxCNC's arguments (bear). A
+      single quote inside a CMake command (a -D value with an apostrophe) would split
+      differently from the format's rule; none was seen.
+    token: shlex.split
+  - id: relative-paths
+    name: paths relative to directory
+    reach: setting
+    meaning: >-
+      Paths in file and in the command are either absolute or relative to the entry's
+      directory.
+    default: Not applicable.
+    ours: >-
+      The source path is joined to directory, include paths are made absolute, and libclang
+      gets -working-directory.
+    status: chosen
+    reason: >-
+      Autotools under bear writes relative paths (LinuxCNC: -I., hal/hal_lib.c); a header
+      found through a relative include directory is named outside the checkout and its
+      declarations were lost (toolchain.py, _absolute_paths and load_compile_db).
+    token: _absolute_paths(args, d)
+  - id: output-field
+    name: output
+    reach: setting
+    meaning: >-
+      The optional name of what a compilation writes; it tells apart two compilations of the
+      same file.
+    default: Not applicable.
+    status: unreviewed
+    note: >-
+      Not read. LinuxCNC compiles HAL sources twice (user space and real time); one entry per
+      file is kept by number of arguments instead (libclang.config.md, one entry per source
+      file). output would say which one was kept.
+    token: '"output"'
+  - id: stale-entries
+    name: entries for files that no longer exist
+    reach: setting
+    meaning: >-
+      A database written by an earlier build can list sources a later commit deleted; the
+      format does not say what a reader should do with them.
+    default: Not applicable.
+    status: unreviewed
+    note: >-
+      cg-extract-cpp hands them to libclang like the others. LinuxCNC's build command drops
+      them after each build (bear --append keeps old entries); CMake rewrites the whole file
+      at configure time, which an incremental build may not rerun.
+    token: os.path.exists(os.path.join(e
+  - id: headers
+    name: headers without an entry
+    reach: setting
+    meaning: >-
+      A database lists compilations, so headers appear only through the translation units
+      that include them.
+    default: Not applicable.
+    status: unreviewed
+    note: >-
+      A header that no compiled source includes (a template library part nobody uses, a
+      header of a module switched off at configure time) is never parsed and is not in the
+      graph.
+  - id: match
+    name: cg-extract-cpp --match TEXT
+    reach: argument
+    meaning: codegraph's own - only entries whose source path contains this text.
+    default: Every entry.
+    ours: Not passed by the night run.
+    status: unreviewed
+    note: For trial runs on part of a project.
+
+stream_keys:
+  description: >-
+    Profile keys each stream sets for each of its projects (codegraph_schema/projects/*.toml).
+    Every key a profile sets under [build] must be listed here (checked). Which translation
+    units are skipped (cpp.skip_tu, cpp.skip_tu_names) is on the libclang page.
+  sections: [build]
+  keys:
+  - key: build.command
+    meaning: >-
+      The night run's build step, run in the checkout before the extract; it brings the build,
+      and so the database, up to the synced revision. Empty for a project with nothing to
+      build.
+    default: No build step.
+  - key: cpp.build
+    meaning: The build directory holding compile_commands.json, relative to the checkout.
+    default: Required for C and C++.

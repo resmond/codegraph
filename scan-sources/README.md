@@ -13,7 +13,10 @@ the night run's parse depends on:
 **Stream level:** what one stream chooses. A stream is one programme's set of projects, loaded
 into that programme's own graph. One record per stream, `streams/<stream>.yaml`, names its
 projects. Its page shows the values the projects' profiles give every tool's stream keys, with the
-reasons written at the end of the profile lines. The values are not copied into the record: they
+reasons written at the end of the profile lines. It also records, by hand, each C and C++ project's build
+(`builds`): what writes its compile database, where the configure step is written down, the
+configure options that decide which code is compiled (and so parsed), and what the database held
+when last looked at. Every project that parses C or C++ needs one (checked). The values are not copied into the record: they
 are read from the profiles when the page is rendered, so a profile change makes the page stale
 and the test fails until it is rendered again. Every profile belongs to exactly one stream. The
 profiles still live in codegraph's package (`packages/schema/src/codegraph_schema/projects/`);
@@ -36,7 +39,7 @@ Streams: [cadcam](streams/cadcam.md).
 | Tool | Configuration | Output | Status |
 |---|---|---|---|
 | libclang (C, C++) | [libclang.config.md](libclang.config.md) | [libclang.output.md](libclang.output.md) | pilot, 2026-12-15 |
-| compile database (the projects' builds) | - | - | planned |
+| compile database (the projects' builds) | [compile-database.config.md](compile-database.config.md) | [compile-database.output.md](compile-database.output.md) | 2026-12-15 |
 | Python `ast` | [python-ast.config.md](python-ast.config.md) | [python-ast.output.md](python-ast.output.md) | 2026-12-15 |
 | git | [git.config.md](git.config.md) | [git.output.md](git.output.md) | 2026-12-15 |
 

@@ -126,6 +126,7 @@ def render_stream(doc: dict, src: str) -> str:
         "A project with no value for any key of a tool does not use that tool.",
         "",
     ]
+    out += _builds(doc)
     for t in tool_configs():
         sk = t.get("stream_keys")
         if not sk:
@@ -156,6 +157,47 @@ def render_stream(doc: dict, src: str) -> str:
         if notes:
             out += ["Notes from the profiles:", "", *notes, ""]
     return "\n".join(out).rstrip() + "\n"
+
+
+def _builds(doc: dict) -> list[str]:
+    """The stream's builds: what writes each compile database and what its configure decides."""
+    if not doc.get("builds"):
+        return []
+    out = [
+        "## Builds",
+        "",
+        "What writes each C and C++ project's compile database, and the configure options that "
+        "decide which code is compiled, hence parsed. How codegraph reads a database: "
+        "[compile-database.config.md](../compile-database.config.md).",
+        "",
+    ]
+    for b in doc["builds"]:
+        out += [
+            f"### {b['project']}",
+            "",
+            f"**Written by:** {_cell(b['producer'])}  ",
+            f"**Recipe:** {_cell(b['recipe'])}",
+            "",
+        ]
+        if b.get("database"):
+            out += [f"**Database:** {_cell(b['database'])}", ""]
+        opts = b.get("options") or []
+        if opts:
+            out += ["| Option | Status | Ours | Meaning |", "|---|---|---|---|"]
+            for o in opts:
+                out.append(
+                    f"| `{_cell(o['name'])}` | {o['status']} | {_cell(o.get('ours'))} | "
+                    f"{_cell(o['meaning'])} |"
+                )
+            notes = [o for o in opts if o.get("reason") or o.get("note")]
+            if notes:
+                out.append("")
+                for o in notes:
+                    parts = [f"why: {_cell(o['reason'])}"] if o.get("reason") else []
+                    parts += [f"note: {_cell(o['note'])}"] if o.get("note") else []
+                    out.append(f"- `{o['name']}` - " + "; ".join(parts))
+            out.append("")
+    return out
 
 
 def render_output(doc: dict, src: str) -> str:

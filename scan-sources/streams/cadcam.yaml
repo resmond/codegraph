@@ -13,3 +13,160 @@ summary: >-
   projects, and graphkit-core as the programme's own code, all loaded into one graph and told
   apart by their project.
 projects: [freecad, openscad, linuxcnc, nodegraphqt, graphkit-core]
+builds:
+- project: freecad
+  producer: CMake (Ninja generator), CMAKE_EXPORT_COMPILE_COMMANDS from FreeCAD's own presets
+  recipe: >-
+    Configured once with FreeCAD's pixi task configure-release (cmake --preset
+    conda-linux-release, the upstream preset, unchanged); built by the profile's build.command
+    (pixi run build-release). docs/projects.md, FreeCAD.
+  database: >-
+    2026-12-15 - 3703 entries in the command form, none duplicated, none for a missing file;
+    the 2026-12-14 run parsed 2177 of them (the rest are 3rdParty, moc and qrc units, skipped by
+    the profile).
+  options:
+  - id: preset
+    name: cmake --preset conda-linux-release
+    meaning: >-
+      FreeCAD's own configure preset for a conda (pixi) build on Linux in release mode; every
+      option below comes from it or from FreeCAD's CMake defaults.
+    ours: unchanged
+    status: chosen
+  - id: compiler
+    name: CMAKE_CXX_COMPILER
+    meaning: The compiler the database names; its version must match libclang's.
+    ours: pixi's clang++ 21.1.8 (conda-forge)
+    status: chosen
+    reason: >-
+      A mismatched libclang broke FreeCAD's first parse (docs/projects.md, Why the compiler
+      version matters).
+  - id: build-type
+    name: CMAKE_BUILD_TYPE
+    meaning: Release defines NDEBUG and optimisation flags.
+    ours: Release
+    status: chosen
+    note: >-
+      Code under #ifndef NDEBUG (debug checks, some asserts) is not parsed; a Debug
+      configuration would show it.
+  - id: modules-off
+    name: BUILD_DESIGNER_PLUGIN, BUILD_JTREADER, BUILD_TEMPLATE, BUILD_TRACY_FRAME_PROFILER
+    meaning: Modules FreeCAD builds only when asked.
+    ours: OFF (default)
+    status: unreviewed
+    note: >-
+      Their sources are not in the database, so not in the graph; every other BUILD_* module
+      is ON.
+  - id: tests
+    name: ENABLE_DEVELOPER_TESTS, BUILD_TEST
+    meaning: Build FreeCAD's C++ unit tests (tests/).
+    ours: ON (from the preset)
+    status: chosen
+    note: The tests are parsed (profile cpp.project_dirs includes tests), so questions about which tests cover a function can be answered.
+  - id: external-smesh
+    name: FREECAD_USE_EXTERNAL_SMESH
+    meaning: Use the system's (conda's) SMESH instead of the copy in src/3rdParty.
+    ours: ON (from the preset)
+    status: unreviewed
+    note: >-
+      SMESH is not compiled, so calls into it are external symbols either way (3rdParty is
+      skipped).
+  - id: pch
+    name: FREECAD_USE_PCH
+    meaning: Precompiled headers.
+    ours: OFF (from the preset)
+    status: unreviewed
+    note: With precompiled headers each entry would also load a .pch built by the compiler; not tried with libclang.
+
+- project: openscad
+  producer: CMake (Ninja generator), CMAKE_EXPORT_COMPILE_COMMANDS passed at configure
+  recipe: >-
+    Configured once with the cmake command in docs/projects.md (OpenSCAD); built by the
+    profile's build.command (ninja -C build/release).
+  database: >-
+    2026-12-15 - 301 entries in the command form (written 2026-12-09), 4 for a file that also
+    has another entry, none for a missing file; the 2026-12-15 run parsed 265 (submodules and
+    uic/moc units skipped by the profile).
+  options:
+  - id: compiler
+    name: CMAKE_C_COMPILER, CMAKE_CXX_COMPILER
+    meaning: The compilers the database names; their version must match libclang's.
+    ours: /usr/bin/clang-21, /usr/bin/clang++-21
+    status: chosen
+    reason: Must match libclang 21 (docs/projects.md, Why the compiler version matters).
+  - id: export
+    name: CMAKE_EXPORT_COMPILE_COMMANDS
+    meaning: Write the database for every target, not only the three OpenSCAD marks itself.
+    ours: 'ON'
+    status: chosen
+  - id: build-type
+    name: CMAKE_BUILD_TYPE
+    meaning: Release defines NDEBUG and optimisation flags.
+    ours: Release
+    status: chosen
+  - id: experimental
+    name: EXPERIMENTAL
+    meaning: Compile OpenSCAD's experimental features.
+    ours: 'ON'
+    status: chosen
+    note: Their code is in the graph; OpenSCAD's own releases are built without it.
+  - id: tests
+    name: ENABLE_TESTS
+    meaning: Build OpenSCAD's tests.
+    ours: 'OFF'
+    status: chosen
+    note: Its C++ test code is not parsed.
+  - id: python
+    name: ENABLE_PYTHON
+    meaning: Compile OpenSCAD's Python scripting support.
+    ours: OFF (default)
+    status: unreviewed
+    note: Its sources are not in the database, so not in the graph.
+  - id: optional-devices
+    name: ENABLE_HIDAPI, ENABLE_SPNAV, ENABLE_GAMEPAD, ENABLE_CAIRO
+    meaning: Optional input devices and export; AUTO builds them when the library is found.
+    ours: AUTO (default)
+    status: declined
+    reason: '"May be disabled at configure time; that does not matter for analytics" (docs/projects.md).'
+
+- project: linuxcnc
+  producer: bear --append around make (autotools cannot write a database)
+  recipe: >-
+    Configured once in src/ with ./configure in docs/projects.md (LinuxCNC); built by the
+    profile's build.command, which also drops entries for files that no longer exist.
+  database: >-
+    2026-12-15 - 533 entries in the arguments form, 2 internal -cc1 calls (dropped), 40 for a
+    HAL source compiled twice (user space and real time), none for a missing file; the
+    2026-12-15 run parsed 493.
+  options:
+  - id: compiler
+    name: CC, CXX
+    meaning: The compilers configure records; their version must match libclang's.
+    ours: clang-21, clang++-21
+    status: chosen
+    reason: Must match libclang 21 (linuxcnc.toml, first lines).
+  - id: realtime
+    name: --with-realtime=uspace
+    meaning: Build the user-space real-time system instead of kernel modules.
+    ours: uspace
+    status: chosen
+    reason: uspace keeps real-time kernel modules out (docs/projects.md).
+    note: Kernel-module variants of the real-time code are not parsed.
+  - id: runtime-deps
+    name: --disable-check-runtime-deps
+    meaning: Do not check for programs LinuxCNC needs only when it runs.
+    ours: disabled
+    status: chosen
+    note: Changes nothing that is compiled.
+  - id: docs
+    name: debian/configure no-docs
+    meaning: Leave the documentation build out of the build dependencies.
+    ours: no-docs
+    status: chosen
+  - id: append
+    name: bear --append
+    meaning: Add to the existing database rather than replace it.
+    ours: --append
+    status: chosen
+    reason: >-
+      The build is incremental: without --append, entries for files make did not rebuild would
+      be lost (linuxcnc.toml, [build]).

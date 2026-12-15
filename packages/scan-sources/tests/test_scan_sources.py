@@ -26,6 +26,8 @@ def test_there_are_records():
     assert (RECORDS / "python-ast.output.yaml") in FILES
     assert (RECORDS / "git.config.yaml") in FILES
     assert (RECORDS / "git.output.yaml") in FILES
+    assert (RECORDS / "compile-database.config.yaml") in FILES
+    assert (RECORDS / "compile-database.output.yaml") in FILES
     assert (RECORDS / "streams" / "cadcam.yaml") in FILES
 
 
@@ -123,6 +125,18 @@ def test_commit_placeholders_are_read_from_the_page():
         ("%aN", "Author name (respecting .mailmap, see git-shortlog)"),
         ("%(describe)", "Human-readable name, like git-describe; empty string."),
     ]
+
+
+def test_check_stream_wants_a_build_for_every_c_and_cpp_project():
+    from codegraph_scan_sources import check_stream
+
+    doc = {"stream": "s", "projects": ["openscad", "nodegraphqt"], "builds": []}
+    assert check_stream(doc) == ["stream s: openscad parses C or C++ but has no build"]
+    doc["builds"] = [
+        {"project": "openscad", "producer": "p", "recipe": "r"},
+        {"project": "freecad", "producer": "p", "recipe": "r"},
+    ]
+    assert check_stream(doc) == ["stream s: build of freecad, which is not one of its projects"]
 
 
 # ---- the checks themselves -------------------------------------------------------------

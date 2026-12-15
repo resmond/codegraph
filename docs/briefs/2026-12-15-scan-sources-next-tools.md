@@ -2,7 +2,7 @@
 id: brief-2026-12-15-scan-sources-next-tools
 kind: brief
 track: T2
-status: open
+status: done
 read_first:
   - scan-sources/README.md
   - scan-sources/libclang.config.yaml
@@ -66,7 +66,9 @@ carries the design forward to the other tools the night run's parse depends on.
      and leave unset (rename detection, `--first-parent`, mailmap, and so on).
    - *Stream keys:* `git.paths`, `git.suffixes`, `sync.policy`, `sync.branch`, `sync.ref`.
    - *Output:* the format placeholders and numstat fields, and what is consumed.
-3. **The compile database** (the projects' builds: CMake with
+3. *Done 2026-12-15:* `compile-database.config.yaml` / `.output.yaml` (tool level: how any
+   database is read) and `builds` in `streams/cadcam.yaml` (stream level: producer, configure
+   options, the database's shape per project). **The compile database** (the projects' builds: CMake with
    `CMAKE_EXPORT_COMPILE_COMMANDS`, pixi, ninja, and `bear` for LinuxCNC).
    - Almost all *stream level*: `build.command` and each project's build choices.
    - *Tool level:* the JSON Compilation Database format (fields offered, which ones

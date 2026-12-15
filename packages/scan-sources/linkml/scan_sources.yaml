@@ -91,6 +91,25 @@ classes:
         multivalued: true
         required: true
         description: Profile names; every profile belongs to exactly one stream (checked).
+      builds:
+        range: Build
+        multivalued: true
+        inlined_as_list: true
+        description: >-
+          How each project's compile database is made. Every project whose profile has a [cpp]
+          section has one (checked).
+
+  Build:
+    description: >-
+      One project's build, as far as it decides what the C and C++ parse sees: what writes the
+      compile database, where the configure step is written down, the configure options that
+      change which code is compiled, and what the database held when last looked at.
+    attributes:
+      project: {required: true}
+      producer: {required: true, description: "What writes compile_commands.json."}
+      recipe: {required: true, description: "Where the configure and build commands are written down."}
+      options: {range: Option, multivalued: true, inlined_as_list: true}
+      database: {description: "What the database held, with the date it was looked at."}
 
   OptionGroup:
     attributes:

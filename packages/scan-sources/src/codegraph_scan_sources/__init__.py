@@ -181,9 +181,22 @@ def check_output(doc: dict) -> list[str]:
 
 
 def check_stream(doc: dict) -> list[str]:
-    """Problems in a stream record: projects without a profile."""
+    """Problems in a stream record: projects without a profile; C and C++ projects without a
+    build, builds of projects the stream does not have."""
     known = profiles()
-    return [f"stream {doc['stream']}: no profile {p!r}" for p in doc["projects"] if p not in known]
+    s = doc["stream"]
+    out = [f"stream {s}: no profile {p!r}" for p in doc["projects"] if p not in known]
+    built = [b["project"] for b in doc.get("builds", [])]
+    for p in doc["projects"]:
+        if p in known and known[p].get("cpp") and p not in built:
+            out.append(f"stream {s}: {p} parses C or C++ but has no build")
+    out += [f"stream {s}: build of {p}, which is not one of its projects" for p in built
+            if p not in doc["projects"]]  # fmt: skip
+    for b in doc.get("builds", []):
+        for o in b.get("options", []):
+            if o["status"] == "declined" and not o.get("reason"):
+                out.append(f"stream {s}: {b['project']} {o['id']} declined without a reason")
+    return out
 
 
 def check(doc: dict) -> list[str]:
