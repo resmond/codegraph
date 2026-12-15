@@ -350,6 +350,11 @@ groups:
     use: The Python files cg-extract-py parses (split on whitespace)
     note: 'Split on whitespace and not NUL-separated: a path with a space or quoting would break (none
       in the projects'' Python paths today).'
+    maps_to:
+    - code:File
+    - code:Module
+    - code:module_contains
+    - code:py_declared_in
   - name: ls-tree -r --name-only
     doc: Every path in a commit's tree, one per line.
     consumed: true

@@ -26,7 +26,7 @@ Offered by: JSON Compilation Database Format Specification, "Format"
 | Element | Meaning | Used for | Feeds | In |
 |---|---|---|---|---|
 | `directory` | The working directory of the compilation; all paths in the command or file fields are either absolute or relative to it. | Resolves the source and include paths; passed on as -working-directory |  | toolchain.py |
-| `file` | The main translation unit source processed by this compilation step. | The translation unit to parse; it becomes a File (and the tu record), and its path decides skip_tu and which module it belongs to | code:File | toolchain.py |
+| `file` | The main translation unit source processed by this compilation step. | The translation unit to parse; it becomes a File (and the tu record), and its path decides skip_tu and which module it belongs to | code:File, code:Module, code:module_contains | toolchain.py |
 | `arguments` | The compile command as a list of strings; arguments[0] is the executable. Preferred over command, since shell (un)escaping is a possible source of errors. | The flags of the parse, after the changes on the libclang page (compiler, -c, -o and the source removed; -cc1 entries dropped) |  | toolchain.py |
 | `command` | The compile command as a single shell-escaped string; only double quotes and backslashes are special, and there is no shell expansion. Either arguments or command is required. | Split into arguments when arguments is absent (FreeCAD and OpenSCAD databases) |  | toolchain.py |
 

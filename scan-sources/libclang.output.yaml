@@ -441,6 +441,7 @@ groups:
     use: A field named in a constructor's initializer list (a write, op init) or a designated initialiser.
     maps_to:
     - code:writes
+    - code:cpp_flow_writes
   - name: LABEL_REF
     c_name: CXCursor_LabelRef
     value: 48
@@ -505,6 +506,8 @@ groups:
     - code:references
     - code:reads
     - code:writes
+    - code:cpp_flow_reads
+    - code:cpp_flow_writes
   - name: MEMBER_REF_EXPR
     c_name: CXCursor_MemberRefExpr
     value: 102
@@ -517,6 +520,8 @@ groups:
     maps_to:
     - code:reads
     - code:writes
+    - code:cpp_flow_reads
+    - code:cpp_flow_writes
   - name: CALL_EXPR
     c_name: CXCursor_CallExpr
     value: 103
@@ -608,6 +613,7 @@ groups:
     use: Tells a write from a read (ops assign, compound, item).
     maps_to: &id004
     - code:writes
+    - code:cpp_flow_writes
   - name: BINARY_OPERATOR
     c_name: CXCursor_BinaryOperator
     value: 114
@@ -2661,6 +2667,7 @@ groups:
     use: Identity of every symbol across translation units and runs.
     maps_to:
     - code:Symbol
+    - code:External
   - name: has_attrs
     consumed: false
   - name: hash
@@ -2770,6 +2777,7 @@ groups:
     - code:calls
     - code:uses_type
     - code:references
+    - code:External
   - name: result_type
     consumed: true
     consumed_in:
@@ -3106,6 +3114,8 @@ groups:
     use: The file path, made relative to the checkout.
     maps_to:
     - code:File
+    - code:Module
+    - code:module_contains
   - name: time
     doc: Return the last modification time of the file.
     consumed: false

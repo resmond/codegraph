@@ -145,6 +145,8 @@ groups:
     - code:py_reads
     - code:py_writes
     - code:PyField
+    - code:flow_reads
+    - code:flow_writes
   - name: AugAssign
     category: stmt
     signature: AugAssign(expr target, operator op, expr value)
@@ -275,6 +277,7 @@ groups:
     use: del writes of attributes
     maps_to:
     - code:py_writes
+    - code:flow_writes
   - name: Delete
     category: stmt
     signature: Delete(expr* targets)
@@ -437,6 +440,7 @@ groups:
     use: An imports edge from the module, and a name in the import table that resolves calls
     maps_to:
     - code:imports
+    - code:PyExternal
   - name: ImportFrom
     category: stmt
     signature: ImportFrom(identifier? module, alias* names, int? level)
@@ -447,6 +451,7 @@ groups:
     use: An imports edge with the names imported; relative imports resolved against the module id
     maps_to:
     - code:imports
+    - code:PyExternal
   - name: In
     category: cmpop
     doc: Comparison operator tokens.
@@ -601,6 +606,7 @@ groups:
       docstring); csg.py parses FreeCAD''s grammar and exporter files'
     maps_to:
     - code:PyModule
+    - code:py_declared_in
   - name: Mult
     category: operator
     doc: Binary operator tokens.
@@ -735,6 +741,7 @@ groups:
     use: Tells an attribute write from a read (assign, augment, item)
     maps_to:
     - code:py_writes
+    - code:flow_writes
   - name: Sub
     category: operator
     doc: Binary operator tokens.

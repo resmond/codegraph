@@ -62,18 +62,18 @@ Offered by: enum CXCursorKind (Index.h); clang.cindex.CursorKind
 | `CXX_BASE_SPECIFIER` (44) |  | Base class of the class being walked, with its access. | code:inherits | extract.py |
 | `TEMPLATE_REF` (45) | A reference to a class template, function template, template template parameter, or class template partial specialization. | Recognised as names that are not values (qualifiers before a name). |  | extract.py, flow.py |
 | `NAMESPACE_REF` (46) | A reference to a namespace or namespace alias. | Recognised as names that are not values (qualifiers before a name). |  | extract.py, flow.py |
-| `MEMBER_REF` (47) | A reference to a member of a struct, union, or class that occurs in some non-expression context, e.g., a designated initializer. | A field named in a constructor's initializer list (a write, op init) or a designated initialiser. | code:writes | extract.py, flow.py |
+| `MEMBER_REF` (47) | A reference to a member of a struct, union, or class that occurs in some non-expression context, e.g., a designated initializer. | A field named in a constructor's initializer list (a write, op init) or a designated initialiser. | code:writes, code:cpp_flow_writes | extract.py, flow.py |
 | `UNEXPOSED_EXPR` (100) | An expression whose specific kind is not exposed via this interface. | Looked through to reach the value of an argument or initialiser, or the target of a write. |  | extract.py, flow.py |
-| `DECL_REF_EXPR` (101) | An expression that refers to some value declaration, such as a function, variable, or enumerator. | A name used in an expression: a function named without being called, or a variable read or written. | code:references, code:reads, code:writes | extract.py, flow.py |
-| `MEMBER_REF_EXPR` (102) | An expression that refers to a member of a struct, union, class, Objective-C class, etc. | A field used in an expression: read or written. | code:reads, code:writes | extract.py |
+| `DECL_REF_EXPR` (101) | An expression that refers to some value declaration, such as a function, variable, or enumerator. | A name used in an expression: a function named without being called, or a variable read or written. | code:references, code:reads, code:writes, code:cpp_flow_reads, code:cpp_flow_writes | extract.py, flow.py |
+| `MEMBER_REF_EXPR` (102) | An expression that refers to a member of a struct, union, class, Objective-C class, etc. | A field used in an expression: read or written. | code:reads, code:writes, code:cpp_flow_reads, code:cpp_flow_writes | extract.py |
 | `CALL_EXPR` (103) | An expression that calls a function. | A call of the referenced function: the calls edge with its sites; callarg records; INTO from the call site in control flow. | code:calls, code:into | extract.py |
 | `INTEGER_LITERAL` (106) | An integer literal. | In control flow: a comparison with 0 or null marks a guard (every_valid_path). |  | flow.py |
 | `STRING_LITERAL` (109) | A string literal. | A string as an argument, initialiser or return value (callarg, init, ret records; read by cg-lift-boundaries). |  | extract.py |
 | `PAREN_EXPR` (111) | A parenthesized expression, e.g. | Looked through to reach the value of an argument or initialiser, or the target of a write. |  | extract.py, flow.py |
 | `UNARY_OPERATOR` (112) | This represents the unary-expression's (except sizeof and alignof). | Looked through to reach the value of an argument or initialiser, or the target of a write. |  | extract.py |
-| `ARRAY_SUBSCRIPT_EXPR` (113) | [C99 6.5.2.1] Array Subscripting. | Tells a write from a read (ops assign, compound, item). | code:writes | extract.py |
-| `BINARY_OPERATOR` (114) | A builtin binary operation expression such as "x + y" or "x <= y". | Tells a write from a read (ops assign, compound, item). | code:writes | extract.py |
-| `COMPOUND_ASSIGNMENT_OPERATOR` (115) | Compound assignment such as "+=". | Tells a write from a read (ops assign, compound, item). | code:writes | extract.py |
+| `ARRAY_SUBSCRIPT_EXPR` (113) | [C99 6.5.2.1] Array Subscripting. | Tells a write from a read (ops assign, compound, item). | code:writes, code:cpp_flow_writes | extract.py |
+| `BINARY_OPERATOR` (114) | A builtin binary operation expression such as "x + y" or "x <= y". | Tells a write from a read (ops assign, compound, item). | code:writes, code:cpp_flow_writes | extract.py |
+| `COMPOUND_ASSIGNMENT_OPERATOR` (115) | Compound assignment such as "+=". | Tells a write from a read (ops assign, compound, item). | code:writes, code:cpp_flow_writes | extract.py |
 | `CONDITIONAL_OPERATOR` (116) | The ?: | Control flow: where basic blocks start and end and how they join (flow.py). Branches also count towards cc. | code:BasicBlock, code:cpp_flow_contains, code:next_block | extract.py |
 | `CSTYLE_CAST_EXPR` (117) | An explicit cast in C (C99 6.5.4) or a C-style cast in C++ (C++ [expr.cast]), which uses the syntax (Type)expr. | Looked through to reach the value of an argument or initialiser, or the target of a write. |  | extract.py, flow.py |
 | `INIT_LIST_EXPR` (119) | Describes an C or C++ initializer list. | A brace initialiser: rows of an init record (PyMethodDef and similar tables). |  | extract.py |
@@ -492,7 +492,7 @@ Offered by: clang.cindex.Cursor
 | `get_children` |  | Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within one translation unit. |  | extract.py, flow.py |
 | `get_included_file` |  | The header an #include line resolved to. | code:includes | extract.py |
 | `get_tokens` |  | Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within one translation unit. |  | flow.py |
-| `get_usr` |  | Identity of every symbol across translation units and runs. | code:Symbol | extract.py |
+| `get_usr` |  | Identity of every symbol across translation units and runs. | code:Symbol, code:External | extract.py |
 | `hash` |  | Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within one translation unit. |  | extract.py |
 | `is_const_method` |  | flags on function sym records. | code:Function | extract.py |
 | `is_definition` |  | def on sym records; only definitions get metrics and control flow. |  | extract.py |
@@ -501,7 +501,7 @@ Offered by: clang.cindex.Cursor
 | `is_virtual_method` |  | flags on function sym records. | code:Function | extract.py |
 | `kind` |  | Every dispatch in the walk. |  | extract.py, flow.py |
 | `location` |  | File, line and end of a symbol; call and reference sites; byte offsets for control flow. |  | extract.py, flow.py |
-| `referenced` |  | What a call, type reference or name refers to: the far end of calls, uses_type, references, reads and writes. | code:calls, code:uses_type, code:references | extract.py, flow.py |
+| `referenced` |  | What a call, type reference or name refers to: the far end of calls, uses_type, references, reads and writes. | code:calls, code:uses_type, code:references, code:External | extract.py, flow.py |
 | `result_type` |  | Type spellings: sig of functions, type of fields, variables and aliases. |  | flow.py |
 | `semantic_parent` |  | The parent USR of a symbol, and its qualified name. | code:contains_sym | extract.py, flow.py |
 | `spelling` |  | Names (name, and qname built along semantic parents). | code:Symbol | extract.py, flow.py |
@@ -717,7 +717,7 @@ Offered by: clang.cindex.File
 
 | Element | Meaning | Used for | Feeds | In |
 |---|---|---|---|---|
-| `name` | Return the complete file and path name of the file. | The file path, made relative to the checkout. | code:File | extract.py, flow.py |
+| `name` | Return the complete file and path name of the file. | The file path, made relative to the checkout. | code:File, code:Module, code:module_contains | extract.py, flow.py |
 
 ### Offered, not consumed (1)
 

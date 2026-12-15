@@ -41,7 +41,7 @@ groups:
     use: >-
       The translation unit to parse; it becomes a File (and the tu record), and its path decides
       skip_tu and which module it belongs to
-    maps_to: [code:File]
+    maps_to: [code:File, code:Module, code:module_contains]
   - name: arguments
     doc: >-
       The compile command as a list of strings; arguments[0] is the executable. Preferred over
