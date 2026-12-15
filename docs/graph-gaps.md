@@ -150,3 +150,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: partly. The run's `BUILT_WITH` options give the build type (`#ifndef NDEBUG` not parsed) and the BUILD_* modules left off
 - Missing or misleading fact: the project profile's skipped translation units (`cpp.skip_tu`, `cpp.skip_tu_names`: 3rdParty, qrc and moc units) are not in the lineage, so a reading from the graph alone loses that limit
 - **Fixed in the lineage (2026-12-15), in the graph from the next night run:** the profile's skips (`cpp.skip_tu`, `cpp.skip_tu_names`, `cpp.exclude`, `python.exclude`) are `:BuildOption` nodes of the run, `producer` the project's profile
+
+## 2026-12-15 Which limits apply to a C++ CALLS link? (lineage, read from the graph)
+- Asked: the limits of the parse behind a FreeCAD `CALLS` link (layer-shapes draft, jump 6)
+- Graph answer: every limit of the run, including `python.exclude`, which has no bearing on C++ calls
+- Missing or misleading fact: a `:BuildOption` hangs off the `:Run` only; nothing says which tool or kind of fact it limits
+- Would be fixed by: a link from each build option to the tool it constrains (`cpp.*` and the build record to libclang and the compile database, `python.*` to python-ast), written by `cg-scan-sources load`
