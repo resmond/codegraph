@@ -149,4 +149,4 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Asked: the limits of the run behind a FreeCAD `CALLS` link, from the lineage the `lineage` step loads
 - Graph answer: partly. The run's `BUILT_WITH` options give the build type (`#ifndef NDEBUG` not parsed) and the BUILD_* modules left off
 - Missing or misleading fact: the project profile's skipped translation units (`cpp.skip_tu`, `cpp.skip_tu_names`: 3rdParty, qrc and moc units) are not in the lineage, so a reading from the graph alone loses that limit
-- Would be fixed by: the profile's skips as `:BuildOption` nodes of the run (or a property of the `:Run`), written by `cg-scan-sources load`
+- **Fixed in the lineage (2026-12-15), in the graph from the next night run:** the profile's skips (`cpp.skip_tu`, `cpp.skip_tu_names`, `cpp.exclude`, `python.exclude`) are `:BuildOption` nodes of the run, `producer` the project's profile
