@@ -28,7 +28,7 @@ from . import FACTS, RECORDS, STREAMS, load, profile_comments, profile_value
 
 # What load() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
 WRITES_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption"}
-WRITES_RELS = {"OFFERS", "HAS_OPTION", "FEEDS", "PARSED_WITH", "BUILT_WITH"}
+WRITES_RELS = {"OFFERS", "HAS_OPTION", "FEEDS", "PARSED_WITH", "BUILT_WITH", "LIMITS"}
 
 
 def _fact_kinds() -> dict[str, dict]:
@@ -196,6 +196,11 @@ def model() -> dict:
                         "producer": b["producer"],
                     }
                 )
+    # Which tools a build option limits: a profile skip, the tools that read its key; a configure
+    # option of the build record, the tools that read the compile database (`cpp.build`).
+    for b in builds:
+        key = b["name"] if b["producer"] == "the project's profile" else "cpp.build"
+        b["limits"] = sorted(t for t, ks in keys.items() if key in ks)
     fed = {f["kind"] for f in feeds}
     for k in kinds.values():
         k["fed"] = k["id"] in fed

@@ -243,6 +243,11 @@ def test_lineage_holds_the_profiles_skips():
             else:
                 assert builds[bid]["project"] == project and builds[bid]["note"]
     assert "3rdParty" in builds["freecad:profile-cpp-skip-tu"]["ours"]
+    # Each limits the tools that read it: a C++ skip is not a limit of Python ast, nor the reverse.
+    assert builds["freecad:profile-cpp-skip-tu"]["limits"] == ["libclang"]
+    assert builds["freecad:profile-python-exclude"]["limits"] == ["python-ast"]
+    assert builds["freecad:build-type"]["limits"] == ["compile-database", "libclang"]
+    assert all(b["limits"] for b in builds.values())
 
 
 def test_lineage_page_is_current():

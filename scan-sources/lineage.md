@@ -80,7 +80,7 @@ Projects and the tools they use (from the profiles' stream keys):
 
 Made by codegraph's own stages (lift, structure, history, annotations) or not mapped yet.
 
-`AT` (`code:trace_at`), `Annotation` (`code:Annotation`), `BUILT_WITH` (`code:built_with`), `Boundary` (`code:Boundary`), `BuildOption` (`code:BuildOption`), `Cluster` (`code:Cluster`), `DECLARES` (`code:declares`), `Endpoint` (`code:Endpoint`), `FEEDS` (`code:feeds`), `FactKind` (`code:FactKind`), `GENERATES` (`code:generates`), `HAS_ENDPOINT` (`code:has_endpoint`), `HAS_OPTION` (`code:has_option`), `IMPLEMENTS` (`code:implements`), `OFFERS` (`code:offers`), `PARSED_WITH` (`code:parsed_with`), `PROPOSAL_TARGETS` (`code:proposal_targets`), `ParseTool` (`code:ParseTool`), `RefactorProposal` (`code:RefactorProposal`), `ToolElement` (`code:ToolElement`), `ToolOption` (`code:ToolOption`), `TracePoint` (`code:TracePoint`), `USES` (`code:uses_endpoint`)
+`AT` (`code:trace_at`), `Annotation` (`code:Annotation`), `BUILT_WITH` (`code:built_with`), `Boundary` (`code:Boundary`), `BuildOption` (`code:BuildOption`), `Cluster` (`code:Cluster`), `DECLARES` (`code:declares`), `Endpoint` (`code:Endpoint`), `FEEDS` (`code:feeds`), `FactKind` (`code:FactKind`), `GENERATES` (`code:generates`), `HAS_ENDPOINT` (`code:has_endpoint`), `HAS_OPTION` (`code:has_option`), `IMPLEMENTS` (`code:implements`), `LIMITS` (`code:limits`), `OFFERS` (`code:offers`), `PARSED_WITH` (`code:parsed_with`), `PROPOSAL_TARGETS` (`code:proposal_targets`), `ParseTool` (`code:ParseTool`), `RefactorProposal` (`code:RefactorProposal`), `ToolElement` (`code:ToolElement`), `ToolOption` (`code:ToolOption`), `TracePoint` (`code:TracePoint`), `USES` (`code:uses_endpoint`)
 
 ## What each build leaves out
 

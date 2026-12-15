@@ -95,7 +95,8 @@ where each kind of fact comes from. These nodes carry no `project` and are repla
 | `:BuildOption` | a project's configure choice (stream build record) or a skip from its profile (`cpp.skip_tu`, `cpp.skip_tu_names`, `cpp.exclude`, `python.exclude`; `producer` is then the profile): `project`, `name`, `status`, `ours`, `note` (what it leaves out, e.g. code under `#ifndef NDEBUG`, or 3rdParty units) |
 
 Links: `(:ParseTool)-[:OFFERS]->(:ToolElement)-[:FEEDS]->(:FactKind)`, `(:ParseTool)-[:HAS_OPTION]->(:ToolOption)`,
-`(:Run)-[:PARSED_WITH]->(:ParseTool)`, `(:Run)-[:BUILT_WITH]->(:BuildOption)`.
+`(:Run)-[:PARSED_WITH]->(:ParseTool)`, `(:Run)-[:BUILT_WITH]->(:BuildOption)-[:LIMITS]->(:ParseTool)` (the tools whose
+input the option narrows: `cpp.*` skips and configure options libclang and the compile database, `python.exclude` Python ast).
 
 ```cypher
 // where FreeCAD's C++ CALLS links come from, and what its build leaves out

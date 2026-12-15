@@ -647,6 +647,7 @@ slots:
   feeds:            {domain: ToolElement, range: FactKind, multivalued: true, description: "The element is read into facts of this kind (its record's maps_to).", annotations: {neo4j_rel: FEEDS, profile: dev, provenance: added, status: active}}
   parsed_with:      {domain: Run, range: ParseTool, multivalued: true, description: "The run's project uses the tool (its profile sets the tool's stream keys).", exact_mappings: [prov:used], annotations: {neo4j_rel: PARSED_WITH, profile: dev, provenance: specialised, status: active}}
   built_with:       {domain: Run, range: BuildOption, multivalued: true, description: "The project's build options, as its stream record has them, and its profile's skips.", annotations: {neo4j_rel: BUILT_WITH, profile: dev, provenance: added, status: active}}
+  limits:           {domain: BuildOption, range: ParseTool, multivalued: true, description: "The tools whose input the option narrows: a profile skip, the tools that read its key (their record's stream_keys); a configure option, the tools that read the compile database (cpp.build).", annotations: {neo4j_rel: LIMITS, profile: dev, provenance: added, status: active}}
 
 enums:
   FileLang:

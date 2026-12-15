@@ -23,7 +23,7 @@ STRUCTURE_LABELS = {"Cluster"}
 LIFT_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
 # Written by the lineage step (packages/scan-sources, lineage.WRITES_*; checked there too).
 LINEAGE_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption"}
-LINEAGE_RELS = {"OFFERS", "HAS_OPTION", "FEEDS", "PARSED_WITH", "BUILT_WITH"}
+LINEAGE_RELS = {"OFFERS", "HAS_OPTION", "FEEDS", "PARSED_WITH", "BUILT_WITH", "LIMITS"}
 
 
 def active(schema: Path) -> tuple[set[str], set[str]]:

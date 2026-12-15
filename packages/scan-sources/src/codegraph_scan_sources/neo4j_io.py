@@ -18,9 +18,16 @@ NODES = [
 ]
 
 
+LINKS_ONLY = {"limits"}  # row keys written as links, not properties
+
+
 def _props(row: dict) -> dict:
     """Neo4j properties: no nulls, lists of strings only."""
-    return {k: v for k, v in row.items() if v is not None and not isinstance(v, dict)}
+    return {
+        k: v
+        for k, v in row.items()
+        if v is not None and not isinstance(v, dict) and k not in LINKS_ONLY
+    }
 
 
 def write(driver: Driver, db: str, m: dict) -> dict[str, int]:
@@ -37,6 +44,7 @@ def write(driver: Driver, db: str, m: dict) -> dict[str, int]:
     want = {key: len(m[key]) for key, _ in NODES} | {
         "offers": len(m["elements"]) + len(m["options"]),
         "feeds": len(m["feeds"]),
+        "limits": sum(len(b["limits"]) for b in m["builds"]),
     }
     got: dict[str, int] = {}
     with driver.session(database=db) as s, s.begin_transaction() as tx:
@@ -63,6 +71,11 @@ def write(driver: Driver, db: str, m: dict) -> dict[str, int]:
             "UNWIND $rows AS r MATCH (e:ToolElement {id: r.element}), (k:FactKind {id: r.kind}) "
             "CREATE (e)-[:FEEDS]->(k) RETURN count(*) AS c",
             rows=m["feeds"],
+        ).single()["c"]
+        got["limits"] = tx.run(
+            "UNWIND $rows AS r MATCH (b:BuildOption {id: r.build}), (t:ParseTool {id: r.tool}) "
+            "CREATE (b)-[:LIMITS]->(t) RETURN count(*) AS c",
+            rows=[{"build": b["id"], "tool": t} for b in m["builds"] for t in b["limits"]],
         ).single()["c"]
         if got != want:
             tx.rollback()
