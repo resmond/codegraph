@@ -92,7 +92,7 @@ where each kind of fact comes from. These nodes carry no `project` and are repla
 | `:ToolElement` | what an outside tool gives back and we consume: `tool`, `name` (`CALL_EXPR`), `doc` (the upstream's meaning), `use` |
 | `:ParseTool` | `id` (`libclang`, `python-ast`, `git`, `compile-database`), `version` |
 | `:ToolOption` | what a tool offers to set: `status` (`chosen`, `declined`, `unreviewed`), `ours`, `note` |
-| `:BuildOption` | a project's configure choice: `project`, `name`, `status`, `note` (what it leaves out, e.g. code under `#ifndef NDEBUG`) |
+| `:BuildOption` | a project's configure choice (stream build record) or a skip from its profile (`cpp.skip_tu`, `cpp.skip_tu_names`, `cpp.exclude`, `python.exclude`; `producer` is then the profile): `project`, `name`, `status`, `ours`, `note` (what it leaves out, e.g. code under `#ifndef NDEBUG`, or 3rdParty units) |
 
 Links: `(:ParseTool)-[:OFFERS]->(:ToolElement)-[:FEEDS]->(:FactKind)`, `(:ParseTool)-[:HAS_OPTION]->(:ToolOption)`,
 `(:Run)-[:PARSED_WITH]->(:ParseTool)`, `(:Run)-[:BUILT_WITH]->(:BuildOption)`.

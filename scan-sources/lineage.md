@@ -86,6 +86,10 @@ Made by codegraph's own stages (lift, structure, history, annotations) or not ma
 
 ### freecad
 
+- `cpp.skip_tu` (chosen, /3rdParty/): Whole translation units at these paths are not parsed.
+- `cpp.skip_tu_names` (chosen, qrc_, moc_, mocs_compilation.cpp): These translation units (generated code) are not parsed.
+- `cpp.exclude` (chosen, /3rdParty/): Code at these paths is not parsed as the project's own: calls into it become external symbols.
+- `python.exclude` (chosen, src/3rdParty/): Python files at these paths are not parsed.
 - `CMAKE_BUILD_TYPE` (chosen, Release): Code under #ifndef NDEBUG (debug checks, some asserts) is not parsed; a Debug configuration would show it.
 - `BUILD_DESIGNER_PLUGIN, BUILD_JTREADER, BUILD_TEMPLATE, BUILD_TRACY_FRAME_PROFILER` (unreviewed, OFF (default)): Their sources are not in the database, so not in the graph; every other BUILD_* module is ON.
 - `ENABLE_DEVELOPER_TESTS, BUILD_TEST` (chosen, ON (from the preset)): The tests are parsed (profile cpp.project_dirs includes tests), so questions about which tests cover a function can be answered.
@@ -94,11 +98,15 @@ Made by codegraph's own stages (lift, structure, history, annotations) or not ma
 
 ### linuxcnc
 
+- `cpp.skip_tu_names` (chosen, qrc_, moc_): These translation units (generated code) are not parsed.
 - `--with-realtime=uspace` (chosen, uspace): Kernel-module variants of the real-time code are not parsed.
 - `--disable-check-runtime-deps` (chosen, disabled): Changes nothing that is compiled.
 
 ### openscad
 
+- `cpp.skip_tu` (chosen, /submodules/): Whole translation units at these paths are not parsed.
+- `cpp.skip_tu_names` (chosen, qrc_, moc_, mocs_compilation.cpp): These translation units (generated code) are not parsed.
+- `cpp.exclude` (chosen, /submodules/): Code at these paths is not parsed as the project's own: calls into it become external symbols.
 - `EXPERIMENTAL` (chosen, ON): Their code is in the graph; OpenSCAD's own releases are built without it.
 - `ENABLE_TESTS` (chosen, OFF): Its C++ test code is not parsed.
 - `ENABLE_PYTHON` (unreviewed, OFF (default)): Its sources are not in the database, so not in the graph.

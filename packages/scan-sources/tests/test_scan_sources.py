@@ -229,6 +229,22 @@ def test_lineage_model_holds_together():
     assert kinds["code:calls"]["fed"]
 
 
+def test_lineage_holds_the_profiles_skips():
+    """Each profile key that leaves code out of the parse is a build option of the run."""
+    from codegraph_scan_sources import profile_value
+    from codegraph_scan_sources.lineage import PROFILE_SKIPS, model
+
+    builds = {b["id"]: b for b in model()["builds"]}
+    for project in ("freecad", "openscad", "linuxcnc"):
+        for key in PROFILE_SKIPS:
+            bid = f"{project}:profile-{key.replace('.', '-').replace('_', '-')}"
+            if profile_value(project, key) in (None, "", []):
+                assert bid not in builds
+            else:
+                assert builds[bid]["project"] == project and builds[bid]["note"]
+    assert "3rdParty" in builds["freecad:profile-cpp-skip-tu"]["ours"]
+
+
 def test_lineage_page_is_current():
     from codegraph_scan_sources.lineage import PAGE, render_page
 

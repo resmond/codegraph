@@ -338,8 +338,9 @@ classes:
 
   BuildOption:
     description: >-
-      One project's configure choice that decides which code is compiled, hence parsed, from the
-      stream's build record; a note says what it leaves out.
+      One project's choice that decides which code is compiled or parsed: a configure option from the
+      stream's build record, or a skip from the project's profile (cpp.skip_tu, cpp.skip_tu_names,
+      cpp.exclude, python.exclude); a note says what it leaves out.
     attributes:
       id: {identifier: true, description: "<project>:<option id>"}
       project: {}
@@ -350,7 +351,7 @@ classes:
       meaning: {}
       reason: {}
       note: {}
-      producer: {description: "What writes the project's compile database."}
+      producer: {description: "What writes the project's compile database, or the project's profile for its skips."}
     annotations: {neo4j_label: BuildOption, neo4j_key: id, profile: dev, provenance: added, status: active}
 
   # ---- planned ---------------------------------------------------------------------
@@ -645,7 +646,7 @@ slots:
   has_option:       {domain: ParseTool, range: ToolOption, multivalued: true, annotations: {neo4j_rel: HAS_OPTION, profile: dev, provenance: added, status: active}}
   feeds:            {domain: ToolElement, range: FactKind, multivalued: true, description: "The element is read into facts of this kind (its record's maps_to).", annotations: {neo4j_rel: FEEDS, profile: dev, provenance: added, status: active}}
   parsed_with:      {domain: Run, range: ParseTool, multivalued: true, description: "The run's project uses the tool (its profile sets the tool's stream keys).", exact_mappings: [prov:used], annotations: {neo4j_rel: PARSED_WITH, profile: dev, provenance: specialised, status: active}}
-  built_with:       {domain: Run, range: BuildOption, multivalued: true, description: "The project's build options, as its stream record has them.", annotations: {neo4j_rel: BUILT_WITH, profile: dev, provenance: added, status: active}}
+  built_with:       {domain: Run, range: BuildOption, multivalued: true, description: "The project's build options, as its stream record has them, and its profile's skips.", annotations: {neo4j_rel: BUILT_WITH, profile: dev, provenance: added, status: active}}
 
 enums:
   FileLang:

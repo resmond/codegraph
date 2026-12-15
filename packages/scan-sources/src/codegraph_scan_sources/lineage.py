@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import yaml
 
-from . import FACTS, RECORDS, STREAMS, load, profile_value
+from . import FACTS, RECORDS, STREAMS, load, profile_comments, profile_value
 
 # What load() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
 WRITES_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption"}
@@ -64,6 +64,54 @@ def _fact_kinds() -> dict[str, dict]:
                 "description": " ".join(str((d or {}).get("description") or "").split()) or None,
             }
     return kinds
+
+
+# The profile's keys that leave code out of the parse, with what each leaves out. They become build
+# options of the project's run, beside the stream record's, so the lineage holds every limit.
+PROFILE_SKIPS = {
+    "cpp.skip_tu": (
+        "Translation units whose path contains one of these",
+        "Whole translation units at these paths are not parsed.",
+    ),
+    "cpp.skip_tu_names": (
+        "Translation units whose file name starts with one of these",
+        "These translation units (generated code) are not parsed.",
+    ),
+    "cpp.exclude": (
+        "Paths inside the project's own directories that are not its own code",
+        "Code at these paths is not parsed as the project's own: "
+        "calls into it become external symbols.",
+    ),
+    "python.exclude": (
+        "Python paths left out of the project's files",
+        "Python files at these paths are not parsed.",
+    ),
+}
+
+
+def profile_skips(project: str, stream: str) -> list[dict]:
+    """The profile's skips for one project, as build options (only keys it sets non-empty)."""
+    comments = profile_comments(project)
+    out = []
+    for key, (meaning, note) in PROFILE_SKIPS.items():
+        v = profile_value(project, key)
+        if v in (None, "", []):
+            continue
+        out.append(
+            {
+                "id": f"{project}:profile-{key.replace('.', '-').replace('_', '-')}",
+                "project": project,
+                "stream": stream,
+                "name": key,
+                "status": "chosen",
+                "ours": ", ".join(v) if isinstance(v, list) else str(v),
+                "meaning": meaning,
+                "reason": comments.get(key),
+                "note": note,
+                "producer": "the project's profile",
+            }
+        )
+    return out
 
 
 def model() -> dict:
@@ -131,6 +179,7 @@ def model() -> dict:
                 for t, ks in keys.items()
                 if any(profile_value(project, k) not in (None, "", []) for k in ks)
             )
+            builds += profile_skips(project, doc["stream"])
         for b in doc.get("builds") or []:
             for o in b.get("options") or []:
                 builds.append(
