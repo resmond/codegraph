@@ -188,3 +188,48 @@ def test_check_config_wants_every_profile_key_listed(tmp_path, monkeypatch):
     }
     problems = check_config(doc)
     assert any("cpp.compiler" in p for p in problems)
+
+
+# ---- lineage ---------------------------------------------------------------------------------
+
+
+def test_lineage_writes_are_active_in_the_schema():
+    import yaml
+    from codegraph_scan_sources import FACTS
+    from codegraph_scan_sources.lineage import WRITES_LABELS, WRITES_RELS
+
+    doc = yaml.safe_load(FACTS.read_text())
+    status = {}
+    for d in list(doc["classes"].values()) + list(doc["slots"].values()):
+        a = (d or {}).get("annotations") or {}
+        for k in ("neo4j_label", "neo4j_rel"):
+            if k in a:
+                status[a[k]] = a.get("status", "active")
+    for name in WRITES_LABELS | WRITES_RELS:
+        assert status.get(name) == "active", name
+
+
+def test_lineage_model_holds_together():
+    from codegraph_scan_sources.lineage import model
+
+    m = model()
+    for key in ("tools", "elements", "options", "kinds", "builds"):
+        ids = [r["id"] for r in m[key]]
+        assert len(ids) == len(set(ids)), f"{key}: ids must be unique"
+    kinds = {k["id"]: k for k in m["kinds"]}
+    elements = {e["id"] for e in m["elements"]}
+    for f in m["feeds"]:
+        assert f["element"] in elements and f["kind"] in kinds
+    tools = {t["id"] for t in m["tools"]}
+    assert {e["tool"] for e in m["elements"]} <= tools
+    assert all(set(ts) <= tools for ts in m["uses"].values())
+    # A relationship name alone is not a kind: CALLS comes from two slots, told apart by its ends.
+    calls = [k for k in m["kinds"] if k["neo4j"] == "CALLS"]
+    assert len(calls) >= 2 and len({(k["domain"], k["range"]) for k in calls}) == len(calls)
+    assert kinds["code:calls"]["fed"]
+
+
+def test_lineage_page_is_current():
+    from codegraph_scan_sources.lineage import PAGE, render_page
+
+    assert PAGE.read_text() == render_page(), "run: uv run cg-scan-sources render"

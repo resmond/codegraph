@@ -21,6 +21,9 @@ LIFT_LABELS = {"Boundary", "Endpoint"}
 # Written by the structure step (packages/structure, neo4j_io.WRITES_LABELS; checked there too).
 STRUCTURE_LABELS = {"Cluster"}
 LIFT_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
+# Written by the lineage step (packages/scan-sources, lineage.WRITES_*; checked there too).
+LINEAGE_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption"}
+LINEAGE_RELS = {"OFFERS", "HAS_OPTION", "FEEDS", "PARSED_WITH", "BUILT_WITH"}
 
 
 def active(schema: Path) -> tuple[set[str], set[str]]:
@@ -45,12 +48,15 @@ def test_labels_match_the_loader():
         | OVERLAY_LABELS
         | LIFT_LABELS
         | STRUCTURE_LABELS
+        | LINEAGE_LABELS
     )
     labels, _ = active(SCHEMA)
     assert labels == written
 
 
 def test_relationship_types_match_the_loader():
-    written = {rtype for rtype, _a, _b in REL_SPECS.values()} | OVERLAY_RELS | LIFT_RELS
+    written = (
+        {rtype for rtype, _a, _b in REL_SPECS.values()} | OVERLAY_RELS | LIFT_RELS | LINEAGE_RELS
+    )
     _, rels = active(SCHEMA)
     assert rels == written

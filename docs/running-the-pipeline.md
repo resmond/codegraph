@@ -25,7 +25,7 @@ middle of a load, leave a mixture. So the database has one **writer lock**
 (`packages/store`, `lock.py`), a `:WriterLock` node that every machine sees:
 
 - Every command that writes facts takes it (`cg-load`, `cg-lift-boundaries`, `cg-lift-types`,
-  `cg-scan-types`, `cg-structure`, `cg-history stamp`, `cg-annotations load`) and stops with the
+  `cg-scan-types`, `cg-structure`, `cg-scan-sources load`, `cg-history stamp`, `cg-annotations load`) and stops with the
   holder's name when another has it.
 - `nightly.sh` takes it once, before its first load, and keeps it through the post-run hooks. It
   waits `NIGHTLY_LOCK_WAIT` minutes (default 60) for another run; after that its loads count as

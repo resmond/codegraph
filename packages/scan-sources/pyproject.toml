@@ -4,10 +4,13 @@ version = "0.0.1"
 description = "Records of the outside tools the extractors parse with: what each offers, what we set, what it outputs and what we use of it (scan-sources/)."
 license = "LGPL-2.1-or-later"
 requires-python = ">=3.13"
-dependencies = ["pyyaml>=6"]
+dependencies = ["pyyaml>=6", "codegraph-store", "neo4j>=6.4,<7"]
 
 [project.scripts]
 cg-scan-sources = "codegraph_scan_sources.cli:main"
+
+[tool.uv.sources]
+codegraph-store = { workspace = true }
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

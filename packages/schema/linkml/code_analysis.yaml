@@ -271,6 +271,88 @@ classes:
       id: {description: Dotted name of the unresolved import.}
     annotations: {neo4j_label: PyExternal, neo4j_key: id, profile: dev, provenance: added, status: active}
 
+  # ---- lineage (scan-sources/lineage.md): written by `cg-scan-sources load` after the loads ----
+  ParseTool:
+    description: >-
+      An outside tool the extractors parse with (libclang, Python ast, git, the compile database),
+      at the version its scan-sources records describe.
+    exact_mappings: [prov:SoftwareAgent]
+    attributes:
+      id: {identifier: true, description: "The records' tool id, e.g. libclang."}
+      title: {}
+      version: {description: "The version the records describe."}
+      as_of: {description: "codegraph commit and date the configuration record was checked against."}
+      as_of_output: {}
+      used_by: {multivalued: true, description: "codegraph commands that run it."}
+    annotations: {neo4j_label: ParseTool, neo4j_key: id, profile: dev, provenance: specialised, status: active}
+
+  ToolElement:
+    description: >-
+      Something a tool gives back that codegraph consumes (a cursor kind, an ast node class, a git
+      placeholder), with the upstream's documented meaning and what codegraph does with it.
+    attributes:
+      id: {identifier: true, description: "<tool>:<group>:<name>"}
+      tool: {}
+      group: {}
+      name: {}
+      c_name: {}
+      doc: {description: "The upstream's first sentence."}
+      use: {description: "What codegraph does with it."}
+      consumed: {range: boolean}
+      note: {}
+    annotations: {neo4j_label: ToolElement, neo4j_key: id, profile: dev, provenance: added, status: active}
+
+  ToolOption:
+    description: >-
+      Something a tool offers to set, whether codegraph sets it or not: chosen, declined (with a
+      reason) or unreviewed. What was not looked at is part of a fact's lineage.
+    attributes:
+      id: {identifier: true, description: "<tool>:<group>:<option id>"}
+      tool: {}
+      group: {}
+      name: {}
+      status: {description: "chosen, declined or unreviewed."}
+      ours: {}
+      default: {}
+      meaning: {}
+      reason: {}
+      note: {}
+    annotations: {neo4j_label: ToolOption, neo4j_key: id, profile: dev, provenance: added, status: active}
+
+  FactKind:
+    description: >-
+      A kind of fact the graph stores: a class or slot of this schema with its graph name. A
+      relationship's kind keeps the labels at its ends, since one relationship type can come from
+      several slots (CALLS from calls and py_calls).
+    attributes:
+      id: {identifier: true, description: "code:<class or slot>"}
+      name: {}
+      element: {description: "class or slot."}
+      neo4j: {description: "The node label or relationship type in the graph."}
+      domain: {description: "Label at the start of a relationship."}
+      range: {description: "Label at its end."}
+      rel_props: {}
+      description: {}
+      fed: {range: boolean, description: "Some outside tool's element feeds it; otherwise codegraph's own stages make it."}
+    annotations: {neo4j_label: FactKind, neo4j_key: id, profile: dev, provenance: added, status: active}
+
+  BuildOption:
+    description: >-
+      One project's configure choice that decides which code is compiled, hence parsed, from the
+      stream's build record; a note says what it leaves out.
+    attributes:
+      id: {identifier: true, description: "<project>:<option id>"}
+      project: {}
+      stream: {}
+      name: {}
+      status: {}
+      ours: {}
+      meaning: {}
+      reason: {}
+      note: {}
+      producer: {description: "What writes the project's compile database."}
+    annotations: {neo4j_label: BuildOption, neo4j_key: id, profile: dev, provenance: added, status: active}
+
   # ---- planned ---------------------------------------------------------------------
   Annotation:
     description: >-
@@ -559,6 +641,11 @@ slots:
   links_target:     {domain: BuildTarget, range: BuildTarget, multivalued: true, close_mappings: [spdx:hasStaticLink, spdx:hasDynamicLink], annotations: {neo4j_rel: LINKS, neo4j_rel_props: "link: static|dynamic", profile: dev, provenance: specialised, status: planned}}
   trace_at:         {domain: TracePoint, range: BasicBlock, annotations: {neo4j_rel: AT, profile: dev, provenance: added, status: active}}
   proposal_targets: {domain: RefactorProposal, range: Symbol, multivalued: true, annotations: {neo4j_rel: PROPOSAL_TARGETS, profile: dev, provenance: added, status: active}}
+  offers:           {domain: ParseTool, range: ToolElement, multivalued: true, annotations: {neo4j_rel: OFFERS, profile: dev, provenance: added, status: active}}
+  has_option:       {domain: ParseTool, range: ToolOption, multivalued: true, annotations: {neo4j_rel: HAS_OPTION, profile: dev, provenance: added, status: active}}
+  feeds:            {domain: ToolElement, range: FactKind, multivalued: true, description: "The element is read into facts of this kind (its record's maps_to).", annotations: {neo4j_rel: FEEDS, profile: dev, provenance: added, status: active}}
+  parsed_with:      {domain: Run, range: ParseTool, multivalued: true, description: "The run's project uses the tool (its profile sets the tool's stream keys).", exact_mappings: [prov:used], annotations: {neo4j_rel: PARSED_WITH, profile: dev, provenance: specialised, status: active}}
+  built_with:       {domain: Run, range: BuildOption, multivalued: true, description: "The project's build options, as its stream record has them.", annotations: {neo4j_rel: BUILT_WITH, profile: dev, provenance: added, status: active}}
 
 enums:
   FileLang:

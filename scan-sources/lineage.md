@@ -1,0 +1,96 @@
+# Lineage: where each kind of fact comes from
+
+<!-- Generated from the scan-sources records and the fact schema by `uv run cg-scan-sources render`. Do not edit. -->
+
+For each kind of fact the graph stores, the fact-schema element behind it and the
+outside tools' elements that feed it, with their documented meaning; then what each
+project's build leaves out. The same is written to the graph after the night run's loads
+(`cg-scan-sources load`: `:FactKind`, `:ToolElement`, `:ParseTool`, `:ToolOption`,
+`:BuildOption`). A relationship name alone is not a kind: CALLS is `calls` from a C++
+Function and `py_calls` from Python, told apart by the labels at its ends.
+
+## Tools
+
+| Tool | Version | Options: chosen / declined / unreviewed | Elements consumed |
+|---|---|---|---|
+| compile-database | JSON Compilation Database format (Clang documentation, LLVM 21) | 6 / 0 / 6 | 4 |
+| git | git 2.53.0 | 21 / 7 / 0 | 18 |
+| libclang | libclang 21.1.8 (Ubuntu libclang-21.so.1); Python bindings clang==21.1.7 | 15 / 0 / 27 | 107 |
+| python-ast | Python 3.13.18 (CPython, uv-managed); module ast | 3 / 0 / 7 | 64 |
+
+Projects and the tools they use (from the profiles' stream keys):
+
+- `freecad`: compile-database, git, libclang, python-ast
+- `graphkit-core`: git, python-ast
+- `linuxcnc`: compile-database, git, libclang, python-ast
+- `nodegraphqt`: git, python-ast
+- `openscad`: compile-database, git, libclang
+
+## Kinds of fact fed by an outside tool
+
+| In the graph | Fact schema | Fed by |
+|---|---|---|
+| `:BasicBlock` | `code:BasicBlock` | libclang `CONDITIONAL_OPERATOR`: The ?:; libclang `CXX_THROW_EXPR`: [C++ 15] C++ Throw Expression.; libclang `LABEL_STMT`: A labelled statement in a function.; libclang `COMPOUND_STMT`: A group of statements like { stmt stmt }.; libclang `CASE_STMT`: A case statement.; libclang `DEFAULT_STMT`: A default statement.; libclang `IF_STMT`: An if statement; libclang `SWITCH_STMT`: A switch statement.; libclang `WHILE_STMT`: A while statement.; libclang `DO_STMT`: A do statement.; libclang `FOR_STMT`: A for statement.; libclang `GOTO_STMT`: A goto statement.; libclang `CONTINUE_STMT`: A continue statement.; libclang `BREAK_STMT`: A break statement.; libclang `RETURN_STMT`: A return statement.; libclang `CXX_CATCH_STMT`: C++'s catch statement.; libclang `CXX_TRY_STMT`: C++'s try statement.; libclang `CXX_FOR_RANGE_STMT`: C++'s for (* :; python-ast `AsyncFor`: async for loops and async with context managers.; python-ast `AsyncWith`: async for loops and async with context managers.; python-ast `Break`: The break and continue statements.; python-ast `Continue`: The break and continue statements.; python-ast `For`: A for loop.; python-ast `If`: An if statement.; python-ast `Match`: A match statement.; python-ast `MatchAs`: A match "as-pattern", capture pattern or wildcard pattern.; python-ast `Raise`: A raise statement.; python-ast `Return`: A return statement.; python-ast `Try`: try blocks.; python-ast `TryStar`: try blocks which are followed by except* clauses.; python-ast `While`: A while loop.; python-ast `With`: A with block. |
+| `(Function)-[:CALLS]->(Symbol)` | `code:calls` | libclang `CALL_EXPR`: An expression that calls a function.; libclang `referenced` |
+| `(None)-[:CALLS]->(None)` | `code:py_calls` | python-ast `AsyncFunctionDef`: An async def function definition.; python-ast `Call`: A function call.; python-ast `FunctionDef`: A function definition. |
+| `(Symbol)-[:CONTAINS]->(Symbol)` | `code:contains_sym` | libclang `STRUCT_DECL`: A C or C++ struct.; libclang `UNION_DECL`: A C or C++ union.; libclang `CLASS_DECL`: A C++ class.; libclang `FUNCTION_DECL`: A function.; libclang `CXX_METHOD`: A C++ class method.; libclang `NAMESPACE`: A C++ namespace.; libclang `CONSTRUCTOR`: A C++ constructor.; libclang `DESTRUCTOR`: A C++ destructor.; libclang `CONVERSION_FUNCTION`: A C++ conversion function.; libclang `FUNCTION_TEMPLATE`: A C++ function template.; libclang `CLASS_TEMPLATE`: A C++ class template.; libclang `CLASS_TEMPLATE_PARTIAL_SPECIALIZATION`: A C++ class template partial specialization.; libclang `semantic_parent` |
+| `(Function)-[:CONTAINS]->(BasicBlock)` | `code:cpp_flow_contains` | libclang `CONDITIONAL_OPERATOR`: The ?:; libclang `CXX_THROW_EXPR`: [C++ 15] C++ Throw Expression.; libclang `LABEL_STMT`: A labelled statement in a function.; libclang `COMPOUND_STMT`: A group of statements like { stmt stmt }.; libclang `CASE_STMT`: A case statement.; libclang `DEFAULT_STMT`: A default statement.; libclang `IF_STMT`: An if statement; libclang `SWITCH_STMT`: A switch statement.; libclang `WHILE_STMT`: A while statement.; libclang `DO_STMT`: A do statement.; libclang `FOR_STMT`: A for statement.; libclang `GOTO_STMT`: A goto statement.; libclang `CONTINUE_STMT`: A continue statement.; libclang `BREAK_STMT`: A break statement.; libclang `RETURN_STMT`: A return statement.; libclang `CXX_CATCH_STMT`: C++'s catch statement.; libclang `CXX_TRY_STMT`: C++'s try statement.; libclang `CXX_FOR_RANGE_STMT`: C++'s for (* : |
+| `(PyFunc)-[:CONTAINS]->(BasicBlock)` | `code:flow_contains` | python-ast `AsyncFor`: async for loops and async with context managers.; python-ast `AsyncFunctionDef`: An async def function definition.; python-ast `AsyncWith`: async for loops and async with context managers.; python-ast `Break`: The break and continue statements.; python-ast `Continue`: The break and continue statements.; python-ast `For`: A for loop.; python-ast `FunctionDef`: A function definition.; python-ast `If`: An if statement.; python-ast `Match`: A match statement.; python-ast `MatchAs`: A match "as-pattern", capture pattern or wildcard pattern.; python-ast `Raise`: A raise statement.; python-ast `Return`: A return statement.; python-ast `Try`: try blocks.; python-ast `TryStar`: try blocks which are followed by except* clauses.; python-ast `While`: A while loop.; python-ast `With`: A with block. |
+| `(None)-[:CONTAINS]->(None)` | `code:py_contains` | python-ast `AsyncFunctionDef`: An async def function definition.; python-ast `ClassDef`: A class definition.; python-ast `FunctionDef`: A function definition. |
+| `(PyClass)-[:CONTAINS]->(PyField)` | `code:py_field` | python-ast `ClassDef`: A class definition. |
+| `(File)-[:CO_CHANGED]->(File)` | `code:co_changed` | git `path`: The file's path from the top of the checkout; quoted in C style when it holds unusual bytes (core.quotePath), shown as old => new when renames are detected. |
+| `:Class` | `code:Class` | libclang `STRUCT_DECL`: A C or C++ struct.; libclang `UNION_DECL`: A C or C++ union.; libclang `CLASS_DECL`: A C++ class.; libclang `CLASS_TEMPLATE`: A C++ class template.; libclang `CLASS_TEMPLATE_PARTIAL_SPECIALIZATION`: A C++ class template partial specialization. |
+| `(Symbol)-[:DECLARED_IN]->(File)` | `code:declared_in` | libclang `STRUCT_DECL`: A C or C++ struct.; libclang `UNION_DECL`: A C or C++ union.; libclang `CLASS_DECL`: A C++ class.; libclang `FUNCTION_DECL`: A function.; libclang `CXX_METHOD`: A C++ class method.; libclang `CONSTRUCTOR`: A C++ constructor.; libclang `DESTRUCTOR`: A C++ destructor.; libclang `CONVERSION_FUNCTION`: A C++ conversion function.; libclang `FUNCTION_TEMPLATE`: A C++ function template.; libclang `CLASS_TEMPLATE`: A C++ class template.; libclang `CLASS_TEMPLATE_PARTIAL_SPECIALIZATION`: A C++ class template partial specialization. |
+| `:Enum` | `code:Enum` | libclang `ENUM_DECL`: An enumeration. |
+| `:Field` | `code:Field` | libclang `FIELD_DECL`: A field (in C) or non-static data member (in C++) in a struct, union, or C++ class. |
+| `:File` | `code:File` | compile-database `file`: The main translation unit source processed by this compilation step.; git `%aN`: Author name (respecting .mailmap, see git-shortlog or git-blame); git `%at`: Author date, UNIX timestamp; git `added`: Number of lines added; - for a binary file.; git `deleted`: Number of lines deleted; - for a binary file.; git `path`: The file's path from the top of the checkout; quoted in C style when it holds unusual bytes (core.quotePath), shown as old => new when renames are detected.; libclang `name`: Return the complete file and path name of the file. |
+| `:Function` | `code:Function` | libclang `FUNCTION_DECL`: A function.; libclang `CXX_METHOD`: A C++ class method.; libclang `CONSTRUCTOR`: A C++ constructor.; libclang `DESTRUCTOR`: A C++ destructor.; libclang `CONVERSION_FUNCTION`: A C++ conversion function.; libclang `FUNCTION_TEMPLATE`: A C++ function template.; libclang `is_const_method`; libclang `is_pure_virtual_method`; libclang `is_static_method`; libclang `is_virtual_method` |
+| `(PyModule)-[:IMPORTS]->(None)` | `code:imports` | python-ast `Import`: An import statement.; python-ast `ImportFrom`: Represents from x import y. |
+| `(File)-[:INCLUDES]->(File)` | `code:includes` | libclang `INCLUSION_DIRECTIVE`; libclang `get_included_file` |
+| `(Class)-[:INHERITS]->(Symbol)` | `code:inherits` | libclang `CXX_BASE_SPECIFIER`; libclang `access_specifier` |
+| `(BasicBlock)-[:INTO]->(BasicBlock)` | `code:into` | libclang `CALL_EXPR`: An expression that calls a function. |
+| `(BasicBlock)-[:NEXT]->(BasicBlock)` | `code:next_block` | libclang `CONDITIONAL_OPERATOR`: The ?:; libclang `CXX_THROW_EXPR`: [C++ 15] C++ Throw Expression.; libclang `LABEL_STMT`: A labelled statement in a function.; libclang `COMPOUND_STMT`: A group of statements like { stmt stmt }.; libclang `CASE_STMT`: A case statement.; libclang `DEFAULT_STMT`: A default statement.; libclang `IF_STMT`: An if statement; libclang `SWITCH_STMT`: A switch statement.; libclang `WHILE_STMT`: A while statement.; libclang `DO_STMT`: A do statement.; libclang `FOR_STMT`: A for statement.; libclang `GOTO_STMT`: A goto statement.; libclang `CONTINUE_STMT`: A continue statement.; libclang `BREAK_STMT`: A break statement.; libclang `RETURN_STMT`: A return statement.; libclang `CXX_CATCH_STMT`: C++'s catch statement.; libclang `CXX_TRY_STMT`: C++'s try statement.; libclang `CXX_FOR_RANGE_STMT`: C++'s for (* :; python-ast `AsyncFor`: async for loops and async with context managers.; python-ast `AsyncWith`: async for loops and async with context managers.; python-ast `Break`: The break and continue statements.; python-ast `Continue`: The break and continue statements.; python-ast `For`: A for loop.; python-ast `If`: An if statement.; python-ast `Match`: A match statement.; python-ast `MatchAs`: A match "as-pattern", capture pattern or wildcard pattern.; python-ast `Raise`: A raise statement.; python-ast `Return`: A return statement.; python-ast `Try`: try blocks.; python-ast `TryStar`: try blocks which are followed by except* clauses.; python-ast `While`: A while loop.; python-ast `With`: A with block. |
+| `:Namespace` | `code:Namespace` | libclang `NAMESPACE`: A C++ namespace. |
+| `(Function)-[:OVERRIDES]->(Function)` | `code:overrides` | libclang `clang_getOverriddenCursors`: Determine the set of methods that are overridden by the given method. |
+| `:PyClass` | `code:PyClass` | python-ast `ClassDef`: A class definition. |
+| `:PyField` | `code:PyField` | python-ast `Attribute`: Attribute access, e.g.; python-ast `ClassDef`: A class definition. |
+| `:PyFunc` | `code:PyFunc` | python-ast `AsyncFunctionDef`: An async def function definition.; python-ast `FunctionDef`: A function definition. |
+| `:PyModule` | `code:PyModule` | python-ast `Module`: A Python module, as with file input. |
+| `(PyFunc)-[:READS]->(PyField)` | `code:py_reads` | python-ast `Attribute`: Attribute access, e.g.; python-ast `FunctionDef`: A function definition. |
+| `(Function)-[:READS]->(Symbol)` | `code:reads` | libclang `DECL_REF_EXPR`: An expression that refers to some value declaration, such as a function, variable, or enumerator.; libclang `MEMBER_REF_EXPR`: An expression that refers to a member of a struct, union, class, Objective-C class, etc. |
+| `(Symbol)-[:REFERENCES]->(Symbol)` | `code:references` | libclang `DECL_REF_EXPR`: An expression that refers to some value declaration, such as a function, variable, or enumerator.; libclang `referenced` |
+| `:Run` | `code:Run` | libclang `clang_getClangVersion`: Return a version string, suitable for showing to a user, but not intended to be parsed (the format is not guaranteed to be stable). |
+| `:Symbol` | `code:Symbol` | libclang `get_usr`; libclang `spelling` |
+| `:Type` | `code:Type` | libclang `TYPEDEF_DECL`: A typedef.; libclang `TYPE_ALIAS_DECL`: A C++ alias declaration |
+| `(Function)-[:USES_TYPE]->(Symbol)` | `code:uses_type` | libclang `TYPE_REF`: A reference to a type declaration.; libclang `referenced`; libclang `get_declaration`: Return the cursor for the declaration of the given type. |
+| `:Variable` | `code:Variable` | libclang `VAR_DECL`: A variable. |
+| `(PyFunc)-[:WRITES]->(PyField)` | `code:py_writes` | python-ast `AnnAssign`: An assignment with a type annotation.; python-ast `Assign`: An assignment.; python-ast `Attribute`: Attribute access, e.g.; python-ast `AugAssign`: Augmented assignment, such as a += 1.; python-ast `Del`: Variable references can be used to load the value of a variable, to assign a new value to it, or to delete it.; python-ast `FunctionDef`: A function definition.; python-ast `Store`: Variable references can be used to load the value of a variable, to assign a new value to it, or to delete it.; python-ast `Subscript`: A subscript, such as l[1]. |
+| `(Function)-[:WRITES]->(Symbol)` | `code:writes` | libclang `MEMBER_REF`: A reference to a member of a struct, union, or class that occurs in some non-expression context, e.g., a designated initializer.; libclang `DECL_REF_EXPR`: An expression that refers to some value declaration, such as a function, variable, or enumerator.; libclang `MEMBER_REF_EXPR`: An expression that refers to a member of a struct, union, class, Objective-C class, etc.; libclang `ARRAY_SUBSCRIPT_EXPR`: [C99 6.5.2.1] Array Subscripting.; libclang `BINARY_OPERATOR`: A builtin binary operation expression such as "x + y" or "x <= y".; libclang `COMPOUND_ASSIGNMENT_OPERATOR`: Compound assignment such as "+=". |
+
+## Kinds of fact no outside tool feeds
+
+Made by codegraph's own stages (lift, structure, history, annotations) or not mapped yet.
+
+`AT` (`code:trace_at`), `Annotation` (`code:Annotation`), `BUILT_WITH` (`code:built_with`), `Boundary` (`code:Boundary`), `BuildOption` (`code:BuildOption`), `CONTAINS` (`code:module_contains`), `Cluster` (`code:Cluster`), `DECLARED_IN` (`code:py_declared_in`), `DECLARES` (`code:declares`), `Endpoint` (`code:Endpoint`), `External` (`code:External`), `FEEDS` (`code:feeds`), `FactKind` (`code:FactKind`), `GENERATES` (`code:generates`), `HAS_ENDPOINT` (`code:has_endpoint`), `HAS_OPTION` (`code:has_option`), `IMPLEMENTS` (`code:implements`), `Module` (`code:Module`), `OFFERS` (`code:offers`), `PARSED_WITH` (`code:parsed_with`), `PROPOSAL_TARGETS` (`code:proposal_targets`), `ParseTool` (`code:ParseTool`), `PyExternal` (`code:PyExternal`), `READS` (`code:cpp_flow_reads`), `READS` (`code:flow_reads`), `RefactorProposal` (`code:RefactorProposal`), `ToolElement` (`code:ToolElement`), `ToolOption` (`code:ToolOption`), `TracePoint` (`code:TracePoint`), `USES` (`code:uses_endpoint`), `WRITES` (`code:cpp_flow_writes`), `WRITES` (`code:flow_writes`)
+
+## What each build leaves out
+
+### freecad
+
+- `CMAKE_BUILD_TYPE` (chosen, Release): Code under #ifndef NDEBUG (debug checks, some asserts) is not parsed; a Debug configuration would show it.
+- `BUILD_DESIGNER_PLUGIN, BUILD_JTREADER, BUILD_TEMPLATE, BUILD_TRACY_FRAME_PROFILER` (unreviewed, OFF (default)): Their sources are not in the database, so not in the graph; every other BUILD_* module is ON.
+- `ENABLE_DEVELOPER_TESTS, BUILD_TEST` (chosen, ON (from the preset)): The tests are parsed (profile cpp.project_dirs includes tests), so questions about which tests cover a function can be answered.
+- `FREECAD_USE_EXTERNAL_SMESH` (unreviewed, ON (from the preset)): SMESH is not compiled, so calls into it are external symbols either way (3rdParty is skipped).
+- `FREECAD_USE_PCH` (unreviewed, OFF (from the preset)): With precompiled headers each entry would also load a .pch built by the compiler; not tried with libclang.
+
+### linuxcnc
+
+- `--with-realtime=uspace` (chosen, uspace): Kernel-module variants of the real-time code are not parsed.
+- `--disable-check-runtime-deps` (chosen, disabled): Changes nothing that is compiled.
+
+### openscad
+
+- `EXPERIMENTAL` (chosen, ON): Their code is in the graph; OpenSCAD's own releases are built without it.
+- `ENABLE_TESTS` (chosen, OFF): Its C++ test code is not parsed.
+- `ENABLE_PYTHON` (unreviewed, OFF (default)): Its sources are not in the database, so not in the graph.
+- `ENABLE_HIDAPI, ENABLE_SPNAV, ENABLE_GAMEPAD, ENABLE_CAIRO` (declined, AUTO (default))

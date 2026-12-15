@@ -83,6 +83,27 @@ names in line with them.
 
 Ignore labels starting with `Kg` and `_Neodash`: other tools' data, not codegraph's.
 
+**Lineage** (`cg-scan-sources load`, after the loads; `scan-sources/lineage.md` is the same as a page):
+where each kind of fact comes from. These nodes carry no `project` and are replaced whole each night.
+
+| Label | Useful properties |
+|---|---|
+| `:FactKind` | `id` (`code:calls`), `neo4j` (the label or relationship type), `domain` and `range` (the labels at a relationship's ends: **a relationship type alone is not a kind**, CALLS is `code:calls` from a C++ `Function` and `code:py_calls` from a `PyFunc`), `fed` (false: made by codegraph's own stages) |
+| `:ToolElement` | what an outside tool gives back and we consume: `tool`, `name` (`CALL_EXPR`), `doc` (the upstream's meaning), `use` |
+| `:ParseTool` | `id` (`libclang`, `python-ast`, `git`, `compile-database`), `version` |
+| `:ToolOption` | what a tool offers to set: `status` (`chosen`, `declined`, `unreviewed`), `ours`, `note` |
+| `:BuildOption` | a project's configure choice: `project`, `name`, `status`, `note` (what it leaves out, e.g. code under `#ifndef NDEBUG`) |
+
+Links: `(:ParseTool)-[:OFFERS]->(:ToolElement)-[:FEEDS]->(:FactKind)`, `(:ParseTool)-[:HAS_OPTION]->(:ToolOption)`,
+`(:Run)-[:PARSED_WITH]->(:ParseTool)`, `(:Run)-[:BUILT_WITH]->(:BuildOption)`.
+
+```cypher
+// where FreeCAD's C++ CALLS links come from, and what its build leaves out
+MATCH (k:FactKind {neo4j: 'CALLS', domain: 'Function'})<-[:FEEDS]-(e:ToolElement)<-[:OFFERS]-(t:ParseTool)
+RETURN t.id, t.version, e.name, e.doc
+// MATCH (:Run {project: 'freecad'})-[:BUILT_WITH]->(b:BuildOption) WHERE b.note IS NOT NULL RETURN b.name, b.note
+```
+
 ## Relationships (direction as written)
 | Relationship | From -> to | Properties |
 |---|---|---|

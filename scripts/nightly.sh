@@ -23,6 +23,8 @@
 #                   --lift-types --scan-types --annotations
 #   4b. boundaries  cg-lift-boundaries after the loads (when any project was loaded)
 #   4c. structure   cg-structure after FreeCAD's load (users and clusters of its files)
+#   4c'. lineage    cg-scan-sources load after the loads: where each kind of fact comes from
+#                   (tools, their elements and options, builds), linked to each :Run
 #   4d. history-<p> cg-history: what came and went since the last run; `since` on live facts
 #   4e. answers  cg-check-answers: questions with known answers (questions/), asked of the new
 #                load; fails when the graph answers worse than it did
@@ -268,6 +270,18 @@ elif [[ ${RC[load-freecad]:-} == 0 ]]; then
   step structure structure
 else
   skip structure "FreeCAD was not loaded"
+fi
+
+# 4c'. lineage: where each kind of fact comes from (scan-sources/lineage.md), written to the graph
+# and linked to every :Run (a load deletes its run's links). Its own step: a failure leaves the
+# loads recorded as done.
+if ! want load; then
+  skip lineage "not selected (runs with load)"
+elif ((lifted)); then
+  lineage() { cd "$REPO" && uv run cg-scan-sources load; }
+  step lineage lineage
+else
+  skip lineage "nothing loaded"
 fi
 
 # 4d. history: compare each run loaded tonight with the one before it, and write `since` on the

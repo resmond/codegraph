@@ -472,11 +472,17 @@ name = "codegraph-scan-sources"
 version = "0.0.1"
 source = { editable = "packages/scan-sources" }
 dependencies = [
+    { name = "codegraph-store" },
+    { name = "neo4j" },
     { name = "pyyaml" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "pyyaml", specifier = ">=6" }]
+requires-dist = [
+    { name = "codegraph-store", editable = "packages/store" },
+    { name = "neo4j", specifier = ">=6.4,<7" },
+    { name = "pyyaml", specifier = ">=6" },
+]
 
 [[package]]
 name = "codegraph-schema"
