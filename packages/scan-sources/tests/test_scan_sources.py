@@ -1,0 +1,91 @@
+"""scan-sources records: valid, rendered, and in agreement with the code and the profiles."""
+
+from __future__ import annotations
+
+import pytest
+from codegraph_scan_sources import (
+    RECORDS,
+    SCHEMA,
+    check,
+    check_config,
+    code_only,
+    load,
+    record_files,
+)
+from codegraph_scan_sources.render import render
+
+FILES = record_files()
+
+
+def test_there_are_records():
+    assert (RECORDS / "libclang.config.yaml") in FILES
+    assert (RECORDS / "libclang.output.yaml") in FILES
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_record_is_valid(path):
+    from linkml.validator import validate
+
+    doc = load(path)
+    target = "ToolConfig" if doc["kind"] == "tool_config" else "ToolOutput"
+    report = validate(doc, str(SCHEMA), target)
+    assert not report.results, [r.message for r in report.results][:10]
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_markdown_is_current(path):
+    md = path.with_suffix(".md")
+    assert md.exists(), f"{md.name} missing: uv run cg-scan-sources render"
+    assert md.read_text() == render(load(path), path.name), (
+        f"{md.name} is stale: uv run cg-scan-sources render"
+    )
+
+
+@pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
+def test_record_agrees_with_code_and_profiles(path):
+    assert check(load(path)) == []
+
+
+def test_libclang_output_lists_every_kind_the_bindings_offer():
+    ci = pytest.importorskip("clang.cindex")
+    doc = load(RECORDS / "libclang.output.yaml")
+    groups = {g["id"]: {e["name"] for e in g["elements"]} for g in doc["groups"]}
+    assert groups["cursor-kinds"] == {k.name for k in ci.CursorKind.get_all_kinds()}
+    assert groups["type-kinds"] == {k.name for k in ci.TypeKind}
+
+
+# ---- the checks themselves -------------------------------------------------------------
+
+
+def test_code_only_drops_comments_and_docstrings_but_keeps_strings():
+    src = '"""Uses tu.get_includes() in prose."""\nx = f(a)  # .get_includes\ny = "-nostdinc"\n'
+    out = code_only(src)
+    assert "get_includes" not in out
+    assert '"-nostdinc"' in out
+    assert out.count("\n") == src.count("\n")
+
+
+def _doc(tmp_watch, status, token, **extra):
+    return {
+        "tool": "t",
+        "watch": [tmp_watch],
+        "groups": [
+            {
+                "id": "g",
+                "options": [{"id": "o", "name": "o", "status": status, "token": token, **extra}],
+            }
+        ],
+    }
+
+
+def test_check_config_flags_tokens_that_disagree(tmp_path, monkeypatch):
+    import codegraph_scan_sources as s
+
+    monkeypatch.setattr(s, "REPO", tmp_path)
+    (tmp_path / "w.py").write_text("tu = index.parse(f, options=FLAG_A)\n# FLAG_C in a comment\n")
+    assert check_config(_doc("w.py", "chosen", "FLAG_A")) == []
+    assert check_config(_doc("w.py", "chosen", "FLAG_B"))  # chosen but not set
+    assert check_config(_doc("w.py", "unreviewed", "FLAG_A"))  # set but recorded as unset
+    assert check_config(_doc("w.py", "unreviewed", "FLAG_C")) == []  # comment only
+    assert check_config(_doc("w.py", "declined", "FLAG_B"))  # declined needs a reason
+    assert check_config(_doc("w.py", "declined", "FLAG_B", reason="r")) == []

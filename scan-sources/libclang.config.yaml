@@ -1,0 +1,535 @@
+# libclang configuration: what libclang offers to set, what cg-extract-cpp sets, and what it
+# leaves unset. Hand-written. Schema: packages/scan-sources/linkml/scan_sources.yaml
+# (ToolConfig). The .md beside it is generated: `uv run cg-scan-sources render`.
+# Status: chosen (set on purpose), declined (considered and left unset, with a reason),
+# unreviewed (left unset, nobody has recorded looking at it). A reason is given only where one
+# was written down somewhere; `note` is our reading of what an option would change, not a
+# decision. `token` and `per_project` are checked against the code and the profiles
+# (packages/scan-sources/tests).
+kind: tool_config
+tool: libclang
+title: libclang configuration - what is offered and what we set
+version: libclang 21.1.8 (Ubuntu libclang-21.so.1); Python bindings clang==21.1.7
+as_of: codegraph@e4f0b2b, 2026-12-15
+upstream:
+- name: clang-c/Index.h at llvmorg-21.1.8 (index, parse flags)
+  url: https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/clang/include/clang-c/Index.h
+- name: Python bindings clang/cindex.py at llvmorg-21.1.7
+  url: https://github.com/llvm/llvm-project/blob/llvmorg-21.1.7/clang/bindings/python/clang/cindex.py
+- name: Clang command line argument reference
+  url: https://clang.llvm.org/docs/ClangCommandLineReference.html
+- name: JSON Compilation Database format
+  url: https://clang.llvm.org/docs/JSONCompilationDatabase.html
+used_by:
+- cg-extract-cpp
+summary: >-
+  cg-extract-cpp parses each translation unit of a project's compile_commands.json with
+  libclang, through the Python bindings. Four things decide what libclang sees: which library is
+  loaded, how the index is created, the flags passed to the parse call, and the compiler
+  arguments (the build's own, plus a few codegraph adds so that libclang finds the same headers
+  as the real compiler). Before a run, codegraph refuses to start unless the library and the
+  project's compiler have the same x.y.z (toolchain.py, check_versions). What is parsed at all
+  is set per project in the profiles (last two groups). How the output is read:
+  libclang.output.md.
+watch:
+- packages/extract-cpp/src/codegraph_extract_cpp/extract.py
+- packages/extract-cpp/src/codegraph_extract_cpp/run.py
+- packages/extract-cpp/src/codegraph_extract_cpp/toolchain.py
+groups:
+
+- id: library
+  title: Which library is loaded
+  options:
+  - id: library-file
+    name: Config.set_library_file
+    reach: bindings
+    meaning: Load libclang from this exact file.
+    default: The bindings search the system for libclang.so.
+    ours: /usr/lib/llvm-21/lib/libclang-21.so.1
+    status: chosen
+    reason: >-
+      It must be the same clang version as the project's compiler. FreeCAD's pixi environment
+      also holds libclang.so.13, which is clang 23: with clang 21's builtin headers it failed
+      on x86 SIMD built-ins and truncated translation units at 20 errors (toolchain.py;
+      docs/projects.md, Why the compiler version matters; docs/build-log-2026-11.md).
+    token: set_library_file
+  - id: library-path
+    name: Config.set_library_path
+    reach: bindings
+    meaning: Load libclang from this directory, under the default file name.
+    default: Not set.
+    status: unreviewed
+    note: set_library_file names the exact library instead.
+    token: set_library_path
+  - id: compatibility-check
+    name: Config.set_compatibility_check
+    reach: bindings
+    meaning: >-
+      Whether the bindings check that each C function they call exists in the loaded library
+      with the expected signature.
+    default: On.
+    status: unreviewed
+    token: set_compatibility_check
+
+- id: index
+  title: How the index is created
+  description: >-
+    The extractor calls Index.create() once per worker process (run.py). The bindings wrap only
+    clang_createIndex; the richer clang_createIndexWithOptions (CXIndexOptions) is C API only.
+  options:
+  - id: exclude-decls-from-pch
+    name: Index.create(excludeDecls)
+    c_name: clang_createIndex(excludeDeclarationsFromPCH)
+    reach: bindings
+    meaning: Leave out declarations that come from a precompiled header when visiting.
+    default: Off.
+    status: unreviewed
+    note: No precompiled headers are used, so it would change nothing.
+    token: excludeDecls
+  - id: display-diagnostics
+    name: displayDiagnostics
+    c_name: clang_createIndex(displayDiagnostics)
+    reach: c-api
+    meaning: Print diagnostics to stderr while parsing.
+    default: The bindings always pass 0 (off).
+    status: unreviewed
+    note: Diagnostics are read from the translation unit instead (errors only, into the tu record).
+    token: displayDiagnostics
+  - id: thread-priority
+    name: ThreadBackgroundPriorityForIndexing / ForEditing
+    c_name: CXIndexOptions, clang_CXIndex_setGlobalOptions
+    reach: c-api
+    meaning: Run libclang's own worker threads at background priority.
+    default: Depends on the process environment.
+    status: unreviewed
+    token: ThreadBackgroundPriority
+  - id: store-preambles-in-memory
+    name: StorePreamblesInMemory
+    c_name: CXIndexOptions
+    reach: c-api
+    meaning: Keep precompiled preambles in memory rather than in temporary files.
+    default: Temporary files.
+    status: unreviewed
+    note: No preambles are built (see PrecompiledPreamble).
+    token: StorePreamblesInMemory
+  - id: preamble-storage-path
+    name: PreambleStoragePath
+    c_name: CXIndexOptions
+    reach: c-api
+    meaning: Directory for temporary preamble files.
+    default: The system temporary directory.
+    status: unreviewed
+    token: PreambleStoragePath
+  - id: invocation-emission-path
+    name: InvocationEmissionPath
+    c_name: CXIndexOptions
+    reach: c-api
+    meaning: Directory where libclang logs certain invocations.
+    default: No log.
+    status: unreviewed
+    note: Could record the exact invocation of a translation unit that crashes a worker.
+    token: InvocationEmissionPath
+
+- id: parse-call
+  title: The parse call
+  description: >-
+    Index.parse(path, args, unsaved_files, options), which the bindings implement with
+    clang_parseTranslationUnit; one call per translation unit (extract.py, TuExtractor.run).
+  options:
+  - id: args
+    name: args
+    reach: bindings
+    meaning: Compiler arguments for this translation unit.
+    default: None.
+    ours: codegraph's base arguments, then the entry's own (next two groups)
+    status: chosen
+    token: args=
+  - id: unsaved-files
+    name: unsaved_files
+    reach: bindings
+    meaning: File contents to use instead of what is on disk.
+    default: None; files are read from disk.
+    status: unreviewed
+    token: unsaved_files
+  - id: options
+    name: options
+    reach: bindings
+    meaning: Bit flags for the translation unit (next group).
+    default: 0 (none).
+    ours: PARSE_DETAILED_PROCESSING_RECORD
+    status: chosen
+    token: options=
+
+- id: tu-flags
+  title: Translation unit flags (CXTranslationUnit_Flags)
+  description: >-
+    Every flag libclang 21 offers. The bindings name seven of them (PARSE_*); the rest can be
+    passed as their number. The extractor sets one.
+  options:
+  - id: detailed-preprocessing-record
+    name: PARSE_DETAILED_PROCESSING_RECORD
+    c_name: CXTranslationUnit_DetailedPreprocessingRecord (0x01)
+    reach: bindings
+    meaning: >-
+      Keep a detailed preprocessing record: macro definitions and expansions and inclusion
+      directives become cursors. Costs memory and parse time.
+    default: Off.
+    ours: 'on'
+    status: chosen
+    reason: >-
+      INCLUSION_DIRECTIVE cursors give every #include line, with its line number, also for a
+      header that is already included; TranslationUnit.get_includes lists only headers actually
+      entered (graph gap 2026-11-29, fixed in schema 0.3).
+    note: >-
+      The macro definitions and expansions it also gives are not read (extraction-tools.md §3,
+      blind spot 1).
+    token: PARSE_DETAILED_PROCESSING_RECORD
+  - id: incomplete
+    name: PARSE_INCOMPLETE
+    c_name: CXTranslationUnit_Incomplete (0x02)
+    reach: bindings
+    meaning: >-
+      Treat the translation unit as incomplete: skip the semantic analysis done at its end,
+      such as implicit template instantiation. Meant for building precompiled headers.
+    default: Off.
+    status: unreviewed
+    token: PARSE_INCOMPLETE
+  - id: precompiled-preamble
+    name: PARSE_PRECOMPILED_PREAMBLE
+    c_name: CXTranslationUnit_PrecompiledPreamble (0x04)
+    reach: bindings
+    meaning: Build an implicit precompiled header of the leading includes, to speed up reparsing.
+    default: Off.
+    status: unreviewed
+    note: Each translation unit is parsed once, so there is no reparse to speed up.
+    token: PARSE_PRECOMPILED_PREAMBLE
+  - id: cache-completion-results
+    name: PARSE_CACHE_COMPLETION_RESULTS
+    c_name: CXTranslationUnit_CacheCompletionResults (0x08)
+    reach: bindings
+    meaning: Cache code-completion results with each reparse.
+    default: Off.
+    status: unreviewed
+    note: Code completion is not used.
+    token: PARSE_CACHE_COMPLETION_RESULTS
+  - id: for-serialization
+    name: CXTranslationUnit_ForSerialization
+    c_name: '0x10'
+    reach: flag-value
+    meaning: The translation unit will be saved with clang_saveTranslationUnit.
+    default: Off.
+    status: unreviewed
+    token: ForSerialization
+  - id: cxx-chained-pch
+    name: CXTranslationUnit_CXXChainedPCH
+    c_name: '0x20'
+    reach: flag-value
+    meaning: Chained precompiled preambles in C++. Deprecated upstream.
+    default: Off.
+    status: unreviewed
+    token: CXXChainedPCH
+  - id: skip-function-bodies
+    name: PARSE_SKIP_FUNCTION_BODIES
+    c_name: CXTranslationUnit_SkipFunctionBodies (0x40)
+    reach: bindings
+    meaning: Skip function and method bodies; declarations only.
+    default: Off.
+    status: unreviewed
+    note: Would remove calls, references, writes, reads and control flow, which all come from bodies.
+    token: PARSE_SKIP_FUNCTION_BODIES
+  - id: brief-comments-in-completion
+    name: PARSE_INCLUDE_BRIEF_COMMENTS_IN_CODE_COMPLETION
+    c_name: CXTranslationUnit_IncludeBriefCommentsInCodeCompletion (0x80)
+    reach: bindings
+    meaning: Include brief documentation comments in code-completion results.
+    default: Off.
+    status: unreviewed
+    note: Code completion is not used.
+    token: PARSE_INCLUDE_BRIEF_COMMENTS_IN_CODE_COMPLETION
+  - id: create-preamble-on-first-parse
+    name: CXTranslationUnit_CreatePreambleOnFirstParse
+    c_name: '0x100'
+    reach: flag-value
+    meaning: Build the precompiled preamble on the first parse rather than the first reparse.
+    default: Off.
+    status: unreviewed
+    token: CreatePreambleOnFirstParse
+  - id: keep-going
+    name: CXTranslationUnit_KeepGoing
+    c_name: '0x200'
+    reach: flag-value
+    meaning: >-
+      Do not stop processing at a fatal error, such as an include file that cannot be found;
+      report as much as possible instead.
+    default: Off.
+    status: unreviewed
+    note: >-
+      -ferror-limit=0 keeps ordinary errors from stopping a translation unit; this flag is
+      about fatal ones. Worth a trial on translation units whose tu record shows errors.
+    token: KeepGoing
+  - id: single-file-parse
+    name: CXTranslationUnit_SingleFileParse
+    c_name: '0x400'
+    reach: flag-value
+    meaning: Preprocess only the main file, without entering its includes.
+    default: Off.
+    status: unreviewed
+    token: SingleFileParse
+  - id: limit-skip-to-preamble
+    name: CXTranslationUnit_LimitSkipFunctionBodiesToPreamble
+    c_name: '0x800'
+    reach: flag-value
+    meaning: With SkipFunctionBodies, skip bodies only in the preamble (the leading includes), not in the main file.
+    default: Off.
+    status: unreviewed
+    token: LimitSkipFunctionBodiesToPreamble
+  - id: include-attributed-types
+    name: CXTranslationUnit_IncludeAttributedTypes
+    c_name: '0x1000'
+    reach: flag-value
+    meaning: Report attributed types (e.g. nullability) as types of their own.
+    default: Off.
+    status: unreviewed
+    token: IncludeAttributedTypes
+  - id: visit-implicit-attributes
+    name: CXTranslationUnit_VisitImplicitAttributes
+    c_name: '0x2000'
+    reach: flag-value
+    meaning: Visit attributes the compiler adds implicitly, not only those written.
+    default: Off.
+    status: unreviewed
+    token: VisitImplicitAttributes
+  - id: ignore-non-errors-from-includes
+    name: CXTranslationUnit_IgnoreNonErrorsFromIncludedFiles
+    c_name: '0x4000'
+    reach: flag-value
+    meaning: Leave warnings and notes from included files out of the diagnostics.
+    default: Off.
+    status: unreviewed
+    note: Only errors are kept anyway; it could make reading diagnostics faster.
+    token: IgnoreNonErrorsFromIncludedFiles
+  - id: retain-excluded-conditional-blocks
+    name: CXTranslationUnit_RetainExcludedConditionalBlocks
+    c_name: '0x8000'
+    reach: flag-value
+    meaning: Do not let the preprocessor skip conditional blocks that are excluded (#if branches not taken).
+    default: Off.
+    status: unreviewed
+    note: >-
+      Bears on blind spot 1 (code under #if branches not taken is not in the graph; in
+      LinuxCNC the ULAPI side of HAL). Needs a trial to see what the cursor walk then gives.
+    token: RetainExcludedConditionalBlocks
+
+- id: added-arguments
+  title: Compiler arguments codegraph adds or changes
+  description: >-
+    Put before (or made from) each compile_commands.json entry's own arguments, so that
+    libclang finds the same headers as the real compiler (toolchain.py, base_args and
+    load_compile_db).
+  options:
+  - id: error-limit
+    name: -ferror-limit=0
+    reach: argument
+    meaning: Stop after this many errors (0 = no limit).
+    default: '20'
+    ours: '0'
+    status: chosen
+    reason: Never stop a translation unit early; errors are counted in the tu record instead (toolchain.py).
+    token: '"-ferror-limit=0"'
+  - id: nostdinc
+    name: -nostdinc
+    reach: argument
+    meaning: Do not search the standard system include directories.
+    default: Searched.
+    ours: set, then the compiler's own list as -isystem
+    status: chosen
+    reason: >-
+      libclang ignores the conda compiler's .cfg include setup, so the real compiler's search
+      list is passed explicitly instead (toolchain.py).
+    token: '"-nostdinc"'
+  - id: nostdincxx
+    name: -nostdinc++
+    reach: argument
+    meaning: Do not search the standard C++ library include directories.
+    default: Searched.
+    ours: set for C++ only
+    status: chosen
+    reason: Unused in C, and an error under -Werror there (LinuxCNC's module_helper.c) (toolchain.py).
+    token: '"-nostdinc++"'
+  - id: resource-dir
+    name: -resource-dir
+    reach: argument
+    meaning: Where clang's builtin headers (stddef.h, intrinsics) are.
+    default: Next to libclang.
+    ours: the project compiler's -print-resource-dir
+    status: chosen
+    reason: The builtin headers must be the project compiler's own (toolchain.py).
+    token: '"-resource-dir"'
+  - id: isystem
+    name: -isystem
+    reach: argument
+    meaning: Add a system include directory.
+    ours: every directory in the compiler's own search list (clang++ -E -v), C or C++ as the file needs
+    status: chosen
+    token: '"-isystem"'
+  - id: working-directory
+    name: -working-directory
+    reach: argument
+    meaning: Resolve relative paths against this directory.
+    default: The process's current directory.
+    ours: the entry's directory
+    status: chosen
+    reason: >-
+      Autotools builds recorded with bear (LinuxCNC) use relative paths; include paths are also
+      made absolute so that headers count as project files (toolchain.py, load_compile_db).
+    token: -working-directory=
+  - id: dropped-arguments
+    name: compiler, -c, -o FILE, the source file; -cc1 entries
+    reach: argument
+    meaning: Parts of a compile command that are not compiler flags for a parse.
+    ours: removed; whole entries for clang's internal -cc1 invocations (recorded by bear) are skipped
+    status: chosen
+    reason: libclang takes the source and flags separately and cannot parse -cc1 invocations (toolchain.py).
+    token: '"-cc1"'
+  - id: build-flags
+    name: the build's own flags (-std, -D, -I, -f..., -W...)
+    reach: argument
+    meaning: Language standard, macros, include paths and options as the project is built.
+    ours: taken unchanged from compile_commands.json
+    status: chosen
+    reason: >-
+      The parse reproduces the build: the project is configured with a clang that matches
+      libclang (docs/projects.md, Why the compiler version matters).
+  - id: one-configuration
+    name: one entry per source file
+    reach: argument
+    meaning: A file compiled more than once (LinuxCNC builds HAL code with both -DULAPI and -DRTAPI) has several entries.
+    ours: the entry with the most arguments; ties keep the first
+    status: chosen
+    reason: The more specific configuration (run.py). The other configuration's code is not in the graph (blind spot 1).
+  - id: parse-all-comments
+    name: -fparse-all-comments
+    reach: argument
+    meaning: Treat every comment as documentation, not only Doxygen-style ones.
+    default: Off.
+    status: unreviewed
+    note: Comments are not read at all yet (blind spot 7).
+    token: fparse-all-comments
+  - id: no-warnings
+    name: -w / -Wno-everything
+    reach: argument
+    meaning: Suppress all warnings.
+    default: Warnings as the build sets them.
+    status: unreviewed
+    note: Warnings are discarded after the parse; suppressing them might save time.
+    token: '"-w"'
+  - id: delayed-template-parsing
+    name: -fdelayed-template-parsing
+    reach: argument
+    meaning: Parse template function bodies only when instantiated (MSVC behaviour).
+    default: Off on Linux.
+    status: unreviewed
+    token: delayed-template-parsing
+
+- id: profiles
+  title: What is parsed, per project (profile [cpp] and [flow])
+  description: >-
+    codegraph's own options, not libclang's, but they decide which translation units and which
+    cursors reach the extractor. Values are checked against
+    packages/schema/src/codegraph_schema/projects/*.toml; projects without C++ have none.
+  options:
+  - id: compiler
+    name: cpp.compiler
+    reach: profile
+    meaning: The clang++ the project was built with; it gives the include search list and resource dir, and must match libclang's version.
+    status: chosen
+    profile_key: cpp.compiler
+    per_project:
+    - {project: freecad, value: .pixi/envs/default/bin/clang++}
+    - {project: linuxcnc, value: /usr/bin/clang++-21}
+    - {project: openscad, value: /usr/bin/clang++-21}
+  - id: build
+    name: cpp.build
+    reach: profile
+    meaning: The build directory holding compile_commands.json, relative to the checkout.
+    status: chosen
+    profile_key: cpp.build
+    per_project:
+    - {project: freecad, value: build/release}
+    - {project: linuxcnc, value: build/analytics}
+    - {project: openscad, value: build/release}
+  - id: project-dirs
+    name: cpp.project_dirs
+    reach: profile
+    meaning: Directories whose cursors are walked (plus the build directory, for generated files).
+    status: chosen
+    profile_key: cpp.project_dirs
+    per_project:
+    - {project: freecad, value: 'src, tests'}
+    - {project: linuxcnc, value: 'src, include'}
+    - {project: openscad, value: src}
+  - id: exclude
+    name: cpp.exclude
+    reach: profile
+    meaning: Paths inside project_dirs that are not project code (vendored); their cursors are not walked.
+    status: chosen
+    profile_key: cpp.exclude
+    per_project:
+    - {project: freecad, value: /3rdParty/}
+    - {project: linuxcnc, value: ''}
+    - {project: openscad, value: /submodules/}
+  - id: skip-tu
+    name: cpp.skip_tu
+    reach: profile
+    meaning: Translation units under these paths are not parsed at all.
+    status: chosen
+    profile_key: cpp.skip_tu
+    per_project:
+    - {project: freecad, value: /3rdParty/}
+    - {project: linuxcnc, value: ''}
+    - {project: openscad, value: /submodules/}
+  - id: skip-tu-names
+    name: cpp.skip_tu_names
+    reach: profile
+    meaning: Translation units whose file name starts with or is one of these are not parsed (Qt's generated moc and qrc units).
+    status: chosen
+    profile_key: cpp.skip_tu_names
+    per_project:
+    - {project: freecad, value: 'qrc_, moc_, mocs_compilation.cpp'}
+    - {project: linuxcnc, value: 'qrc_, moc_'}
+    - {project: openscad, value: 'qrc_, moc_, mocs_compilation.cpp'}
+  - id: generated
+    name: cpp.generated
+    reach: profile
+    meaning: Paths of generated sources; parsed as project code and marked File.generated.
+    status: chosen
+    profile_key: cpp.generated
+    per_project:
+    - {project: linuxcnc, value: src/objects/}
+  - id: flow-cpp-paths
+    name: flow.cpp_paths
+    reach: profile
+    meaning: Functions in files under these paths also get their control flow recorded (schema 0.7).
+    status: chosen
+    profile_key: flow.cpp_paths
+    per_project:
+    - {project: freecad, value: src/}
+
+- id: run
+  title: How the parse is run (cg-extract-cpp)
+  description: codegraph's own command-line options; the night run uses their defaults.
+  options:
+  - id: workers
+    name: --workers
+    reach: argument
+    meaning: Parallel worker processes, each with its own libclang index.
+    ours: '6'
+    status: chosen
+    token: default=6
+  - id: maxtasks
+    name: --maxtasks
+    reach: argument
+    meaning: Translation units a worker parses before it is replaced by a fresh process.
+    ours: '40'
+    status: chosen
+    token: default=40

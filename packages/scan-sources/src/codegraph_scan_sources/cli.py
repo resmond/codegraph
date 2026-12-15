@@ -1,0 +1,83 @@
+"""cg-scan-sources: the records in scan-sources/.
+
+cg-scan-sources render [--check]       write each record's .md (--check: fail if one is stale)
+cg-scan-sources check                  records against the code and the project profiles
+cg-scan-sources refresh-libclang HDR   rebuild the generated groups of libclang.output.yaml
+                                       from the installed bindings and Index.h (path HDR)
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import yaml
+
+from . import RECORDS, check, load, record_files
+from .render import render
+
+
+def _md(path: Path) -> Path:
+    return path.with_suffix(".md")
+
+
+def cmd_render(check_only: bool) -> int:
+    stale = []
+    for p in record_files():
+        text = render(load(p), p.name)
+        if _md(p).exists() and _md(p).read_text() == text:
+            continue
+        stale.append(_md(p).name)
+        if not check_only:
+            _md(p).write_text(text)
+    if stale:
+        print(("stale: " if check_only else "written: ") + ", ".join(stale))
+    return 1 if (check_only and stale) else 0
+
+
+def cmd_check() -> int:
+    problems = [x for p in record_files() for x in check(load(p))]
+    for x in problems:
+        print(x)
+    print(f"{len(record_files())} records, {len(problems)} problems")
+    return 1 if problems else 0
+
+
+HEADER = """\
+# libclang output: what libclang gives back, its documented meaning, and what codegraph uses.
+# Schema: packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md is generated.
+# Groups marked `generated: true` are rewritten by `uv run cg-scan-sources refresh-libclang
+# Index.h`: edit only `use`, `maps_to` and `note` there. Docs are the first sentence of the
+# upstream documentation (LLVM, Apache-2.0 WITH LLVM-exception).
+"""
+
+
+def cmd_refresh_libclang(header: Path) -> int:
+    from .libclang import refresh
+
+    p = RECORDS / "libclang.output.yaml"
+    doc = refresh(load(p), header.read_text())
+    p.write_text(HEADER + yaml.safe_dump(doc, sort_keys=False, width=100, allow_unicode=True))
+    print(f"refreshed {p}")
+    return cmd_render(False)
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("render")
+    r.add_argument("--check", action="store_true")
+    sub.add_parser("check")
+    f = sub.add_parser("refresh-libclang")
+    f.add_argument("header", type=Path)
+    a = ap.parse_args(argv)
+    if a.cmd == "render":
+        return cmd_render(a.check)
+    if a.cmd == "check":
+        return cmd_check()
+    return cmd_refresh_libclang(a.header)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

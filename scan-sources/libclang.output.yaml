@@ -1,0 +1,3165 @@
+# libclang output: what libclang gives back, its documented meaning, and what codegraph uses.
+# Schema: packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md is generated.
+# Groups marked `generated: true` are rewritten by `uv run cg-scan-sources refresh-libclang
+# Index.h`: edit only `use`, `maps_to` and `note` there. Docs are the first sentence of the
+# upstream documentation (LLVM, Apache-2.0 WITH LLVM-exception).
+kind: tool_output
+tool: libclang
+title: libclang output - what it gives back and what codegraph uses
+version: libclang 21.1.8 (Ubuntu libclang-21.so.1); Python bindings clang==21.1.7
+as_of: codegraph@e4f0b2b, 2026-12-15
+upstream:
+- name: clang-c/Index.h at llvmorg-21.1.8
+  url: https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/clang/include/clang-c/Index.h
+- name: Python bindings clang/cindex.py at llvmorg-21.1.7
+  url: https://github.com/llvm/llvm-project/blob/llvmorg-21.1.7/clang/bindings/python/clang/cindex.py
+- name: libclang C interface reference
+  url: https://clang.llvm.org/doxygen/group__CINDEX.html
+used_by:
+- cg-extract-cpp
+summary: 'A parsed translation unit is a tree of cursors. Each cursor has a kind (declaration, reference,
+  expression, statement, attribute, preprocessing), a location and extent, and links to the declaration
+  it refers to; types, tokens, diagnostics and the include list hang off the cursors and the translation
+  unit. This page lists everything the bindings offer at this version, with the upstream''s own one-line
+  meaning, and splits it into what cg-extract-cpp consumes (and which fact schema elements that feeds)
+  and what it leaves unread. "Consumed" is found by looking for the element''s name in the extractor''s
+  code, so for methods it is by name only: `.spelling` counts for every class that has one.'
+watch:
+- packages/extract-cpp/src/codegraph_extract_cpp/extract.py
+- packages/extract-cpp/src/codegraph_extract_cpp/flow.py
+- packages/extract-cpp/src/codegraph_extract_cpp/toolchain.py
+groups:
+- id: cursor-kinds
+  title: Cursor kinds
+  description: What a node of the tree is. The extractor walks only cursors located in project files (the
+    profile's project_dirs and the build dir, minus exclude).
+  offered_by: enum CXCursorKind (Index.h); clang.cindex.CursorKind
+  generated: true
+  token: K.{name}
+  elements:
+  - name: UNEXPOSED_DECL
+    c_name: CXCursor_UnexposedDecl
+    value: 1
+    category: declaration
+    doc: A declaration whose specific kind is not exposed via this interface.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Returned for a cursor kind newer than the bindings, so that the walk goes on.
+  - name: STRUCT_DECL
+    c_name: CXCursor_StructDecl
+    value: 2
+    category: declaration
+    doc: A C or C++ struct.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; the scope for its members and base specifiers.
+    maps_to: &id001
+    - code:Class
+    - code:contains_sym
+    - code:declared_in
+  - name: UNION_DECL
+    c_name: CXCursor_UnionDecl
+    value: 3
+    category: declaration
+    doc: A C or C++ union.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; the scope for its members and base specifiers.
+    maps_to: *id001
+  - name: CLASS_DECL
+    c_name: CXCursor_ClassDecl
+    value: 4
+    category: declaration
+    doc: A C++ class.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; the scope for its members and base specifiers.
+    maps_to: *id001
+  - name: ENUM_DECL
+    c_name: CXCursor_EnumDecl
+    value: 5
+    category: declaration
+    doc: An enumeration.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record.
+    maps_to:
+    - code:Enum
+  - name: FIELD_DECL
+    c_name: CXCursor_FieldDecl
+    value: 6
+    category: declaration
+    doc: A field (in C) or non-static data member (in C++) in a struct, union, or C++ class.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; the target of field writes and reads.
+    maps_to:
+    - code:Field
+  - name: ENUM_CONSTANT_DECL
+    c_name: CXCursor_EnumConstantDecl
+    value: 7
+    category: declaration
+    doc: An enumerator constant.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: An enum constant as an argument or initialiser value ({"enum"} in callarg / init records).
+  - name: FUNCTION_DECL
+    c_name: CXCursor_FunctionDecl
+    value: 8
+    category: declaration
+    doc: A function.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record for each declaration and definition; a definition also gets a metric record (lines,
+      cc) and, under the profile's flow paths, its control flow.
+    maps_to: &id002
+    - code:Function
+    - code:contains_sym
+    - code:declared_in
+  - name: VAR_DECL
+    c_name: CXCursor_VarDecl
+    value: 9
+    category: declaration
+    doc: A variable.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record for a variable at namespace or class scope (locals are skipped); a brace initialiser
+      holding strings or functions gives an init record.
+    maps_to:
+    - code:Variable
+  - name: PARM_DECL
+    c_name: CXCursor_ParmDecl
+    value: 10
+    category: declaration
+    doc: A function or method parameter.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'In control flow: parameters are skipped when finding the body, and a test of a parameter marks
+      a guard.'
+  - name: OBJC_INTERFACE_DECL
+    c_name: CXCursor_ObjCInterfaceDecl
+    value: 11
+    category: declaration
+    doc: An Objective-C \@interface.
+    consumed: false
+  - name: OBJC_CATEGORY_DECL
+    c_name: CXCursor_ObjCCategoryDecl
+    value: 12
+    category: declaration
+    doc: An Objective-C \@interface for a category.
+    consumed: false
+  - name: OBJC_PROTOCOL_DECL
+    c_name: CXCursor_ObjCProtocolDecl
+    value: 13
+    category: declaration
+    doc: An Objective-C \@protocol declaration.
+    consumed: false
+  - name: OBJC_PROPERTY_DECL
+    c_name: CXCursor_ObjCPropertyDecl
+    value: 14
+    category: declaration
+    doc: An Objective-C \@property declaration.
+    consumed: false
+  - name: OBJC_IVAR_DECL
+    c_name: CXCursor_ObjCIvarDecl
+    value: 15
+    category: declaration
+    doc: An Objective-C instance variable.
+    consumed: false
+  - name: OBJC_INSTANCE_METHOD_DECL
+    c_name: CXCursor_ObjCInstanceMethodDecl
+    value: 16
+    category: declaration
+    doc: An Objective-C instance method.
+    consumed: false
+  - name: OBJC_CLASS_METHOD_DECL
+    c_name: CXCursor_ObjCClassMethodDecl
+    value: 17
+    category: declaration
+    doc: An Objective-C class method.
+    consumed: false
+  - name: OBJC_IMPLEMENTATION_DECL
+    c_name: CXCursor_ObjCImplementationDecl
+    value: 18
+    category: declaration
+    doc: An Objective-C \@implementation.
+    consumed: false
+  - name: OBJC_CATEGORY_IMPL_DECL
+    c_name: CXCursor_ObjCCategoryImplDecl
+    value: 19
+    category: declaration
+    doc: An Objective-C \@implementation for a category.
+    consumed: false
+  - name: TYPEDEF_DECL
+    c_name: CXCursor_TypedefDecl
+    value: 20
+    category: declaration
+    doc: A typedef.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record.
+    maps_to: &id003
+    - code:Type
+  - name: CXX_METHOD
+    c_name: CXCursor_CXXMethod
+    value: 21
+    category: declaration
+    doc: A C++ class method.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record for each declaration and definition; a definition also gets a metric record (lines,
+      cc) and, under the profile's flow paths, its control flow.
+    maps_to: *id002
+  - name: NAMESPACE
+    c_name: CXCursor_Namespace
+    value: 22
+    category: declaration
+    doc: A C++ namespace.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; a scope for qualified names.
+    maps_to:
+    - code:Namespace
+    - code:contains_sym
+  - name: LINKAGE_SPEC
+    c_name: CXCursor_LinkageSpec
+    value: 23
+    category: declaration
+    doc: A linkage specification, e.g.
+    consumed: false
+  - name: CONSTRUCTOR
+    c_name: CXCursor_Constructor
+    value: 24
+    category: declaration
+    doc: A C++ constructor.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: A sym record for each declaration and definition; a definition also gets a metric record (lines,
+      cc) and, under the profile's flow paths, its control flow.
+    maps_to: *id002
+  - name: DESTRUCTOR
+    c_name: CXCursor_Destructor
+    value: 25
+    category: declaration
+    doc: A C++ destructor.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record for each declaration and definition; a definition also gets a metric record (lines,
+      cc) and, under the profile's flow paths, its control flow.
+    maps_to: *id002
+  - name: CONVERSION_FUNCTION
+    c_name: CXCursor_ConversionFunction
+    value: 26
+    category: declaration
+    doc: A C++ conversion function.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record for each declaration and definition; a definition also gets a metric record (lines,
+      cc) and, under the profile's flow paths, its control flow.
+    maps_to: *id002
+  - name: TEMPLATE_TYPE_PARAMETER
+    c_name: CXCursor_TemplateTypeParameter
+    value: 27
+    category: declaration
+    doc: A C++ template type parameter.
+    consumed: false
+  - name: TEMPLATE_NON_TYPE_PARAMETER
+    c_name: CXCursor_NonTypeTemplateParameter
+    value: 28
+    category: declaration
+    doc: A C++ non-type template parameter.
+    consumed: false
+  - name: TEMPLATE_TEMPLATE_PARAMETER
+    c_name: CXCursor_TemplateTemplateParameter
+    value: 29
+    category: declaration
+    doc: A C++ template template parameter.
+    consumed: false
+  - name: FUNCTION_TEMPLATE
+    c_name: CXCursor_FunctionTemplate
+    value: 30
+    category: declaration
+    doc: A C++ function template.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: A sym record for each declaration and definition; a definition also gets a metric record (lines,
+      cc) and, under the profile's flow paths, its control flow.
+    maps_to: *id002
+  - name: CLASS_TEMPLATE
+    c_name: CXCursor_ClassTemplate
+    value: 31
+    category: declaration
+    doc: A C++ class template.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; the scope for its members and base specifiers.
+    maps_to: *id001
+  - name: CLASS_TEMPLATE_PARTIAL_SPECIALIZATION
+    c_name: CXCursor_ClassTemplatePartialSpecialization
+    value: 32
+    category: declaration
+    doc: A C++ class template partial specialization.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record; the scope for its members and base specifiers.
+    maps_to: *id001
+  - name: NAMESPACE_ALIAS
+    c_name: CXCursor_NamespaceAlias
+    value: 33
+    category: declaration
+    doc: A C++ namespace alias declaration.
+    consumed: false
+  - name: USING_DIRECTIVE
+    c_name: CXCursor_UsingDirective
+    value: 34
+    category: declaration
+    doc: A C++ using directive.
+    consumed: false
+  - name: USING_DECLARATION
+    c_name: CXCursor_UsingDeclaration
+    value: 35
+    category: declaration
+    doc: A C++ using declaration.
+    consumed: false
+  - name: TYPE_ALIAS_DECL
+    c_name: CXCursor_TypeAliasDecl
+    value: 36
+    category: declaration
+    doc: A C++ alias declaration
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A sym record.
+    maps_to: *id003
+  - name: OBJC_SYNTHESIZE_DECL
+    c_name: CXCursor_ObjCSynthesizeDecl
+    value: 37
+    category: declaration
+    doc: An Objective-C \@synthesize definition.
+    consumed: false
+  - name: OBJC_DYNAMIC_DECL
+    c_name: CXCursor_ObjCDynamicDecl
+    value: 38
+    category: declaration
+    doc: An Objective-C \@dynamic definition.
+    consumed: false
+  - name: CXX_ACCESS_SPEC_DECL
+    c_name: CXCursor_CXXAccessSpecifier
+    value: 39
+    category: declaration
+    doc: An access specifier.
+    consumed: false
+  - name: OBJC_SUPER_CLASS_REF
+    c_name: CXCursor_ObjCSuperClassRef
+    value: 40
+    category: reference
+    consumed: false
+  - name: OBJC_PROTOCOL_REF
+    c_name: CXCursor_ObjCProtocolRef
+    value: 41
+    category: reference
+    consumed: false
+  - name: OBJC_CLASS_REF
+    c_name: CXCursor_ObjCClassRef
+    value: 42
+    category: reference
+    consumed: false
+  - name: TYPE_REF
+    c_name: CXCursor_TypeRef
+    value: 43
+    category: reference
+    doc: A reference to a type declaration.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: A type named in a function's signature or body.
+    maps_to:
+    - code:uses_type
+  - name: CXX_BASE_SPECIFIER
+    c_name: CXCursor_CXXBaseSpecifier
+    value: 44
+    category: reference
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Base class of the class being walked, with its access.
+    maps_to:
+    - code:inherits
+  - name: TEMPLATE_REF
+    c_name: CXCursor_TemplateRef
+    value: 45
+    category: reference
+    doc: A reference to a class template, function template, template template parameter, or class template
+      partial specialization.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Recognised as names that are not values (qualifiers before a name).
+  - name: NAMESPACE_REF
+    c_name: CXCursor_NamespaceRef
+    value: 46
+    category: reference
+    doc: A reference to a namespace or namespace alias.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Recognised as names that are not values (qualifiers before a name).
+  - name: MEMBER_REF
+    c_name: CXCursor_MemberRef
+    value: 47
+    category: reference
+    doc: A reference to a member of a struct, union, or class that occurs in some non-expression context,
+      e.g., a designated initializer.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: A field named in a constructor's initializer list (a write, op init) or a designated initialiser.
+    maps_to:
+    - code:writes
+  - name: LABEL_REF
+    c_name: CXCursor_LabelRef
+    value: 48
+    category: reference
+    doc: A reference to a labeled statement.
+    consumed: false
+  - name: OVERLOADED_DECL_REF
+    c_name: CXCursor_OverloadedDeclRef
+    value: 49
+    category: reference
+    doc: A reference to a set of overloaded functions or function templates that has not yet been resolved
+      to a specific function or function template.
+    consumed: false
+  - name: VARIABLE_REF
+    c_name: CXCursor_VariableRef
+    value: 50
+    category: reference
+    doc: A reference to a variable that occurs in some non-expression context, e.g., a C++ lambda capture
+      list.
+    consumed: false
+  - name: INVALID_FILE
+    c_name: CXCursor_InvalidFile
+    value: 70
+    category: invalid
+    consumed: false
+  - name: NO_DECL_FOUND
+    c_name: CXCursor_NoDeclFound
+    value: 71
+    category: invalid
+    consumed: false
+  - name: NOT_IMPLEMENTED
+    c_name: CXCursor_NotImplemented
+    value: 72
+    category: invalid
+    consumed: false
+  - name: INVALID_CODE
+    c_name: CXCursor_InvalidCode
+    value: 73
+    category: invalid
+    consumed: false
+  - name: UNEXPOSED_EXPR
+    c_name: CXCursor_UnexposedExpr
+    value: 100
+    category: expression
+    doc: An expression whose specific kind is not exposed via this interface.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: DECL_REF_EXPR
+    c_name: CXCursor_DeclRefExpr
+    value: 101
+    category: expression
+    doc: An expression that refers to some value declaration, such as a function, variable, or enumerator.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'A name used in an expression: a function named without being called, or a variable read or written.'
+    maps_to:
+    - code:references
+    - code:reads
+    - code:writes
+  - name: MEMBER_REF_EXPR
+    c_name: CXCursor_MemberRefExpr
+    value: 102
+    category: expression
+    doc: An expression that refers to a member of a struct, union, class, Objective-C class, etc.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'A field used in an expression: read or written.'
+    maps_to:
+    - code:reads
+    - code:writes
+  - name: CALL_EXPR
+    c_name: CXCursor_CallExpr
+    value: 103
+    category: expression
+    doc: An expression that calls a function.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'A call of the referenced function: the calls edge with its sites; callarg records; INTO from
+      the call site in control flow.'
+    maps_to:
+    - code:calls
+    - code:into
+  - name: OBJC_MESSAGE_EXPR
+    c_name: CXCursor_ObjCMessageExpr
+    value: 104
+    category: expression
+    doc: An expression that sends a message to an Objective-C object or class.
+    consumed: false
+  - name: BLOCK_EXPR
+    c_name: CXCursor_BlockExpr
+    value: 105
+    category: expression
+    doc: An expression that represents a block literal.
+    consumed: false
+  - name: INTEGER_LITERAL
+    c_name: CXCursor_IntegerLiteral
+    value: 106
+    category: expression
+    doc: An integer literal.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'In control flow: a comparison with 0 or null marks a guard (every_valid_path).'
+  - name: FLOATING_LITERAL
+    c_name: CXCursor_FloatingLiteral
+    value: 107
+    category: expression
+    doc: A floating point number literal.
+    consumed: false
+  - name: IMAGINARY_LITERAL
+    c_name: CXCursor_ImaginaryLiteral
+    value: 108
+    category: expression
+    doc: An imaginary number literal.
+    consumed: false
+  - name: STRING_LITERAL
+    c_name: CXCursor_StringLiteral
+    value: 109
+    category: expression
+    doc: A string literal.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A string as an argument, initialiser or return value (callarg, init, ret records; read by cg-lift-boundaries).
+  - name: CHARACTER_LITERAL
+    c_name: CXCursor_CharacterLiteral
+    value: 110
+    category: expression
+    doc: A character literal.
+    consumed: false
+  - name: PAREN_EXPR
+    c_name: CXCursor_ParenExpr
+    value: 111
+    category: expression
+    doc: A parenthesized expression, e.g.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: UNARY_OPERATOR
+    c_name: CXCursor_UnaryOperator
+    value: 112
+    category: expression
+    doc: This represents the unary-expression's (except sizeof and alignof).
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: ARRAY_SUBSCRIPT_EXPR
+    c_name: CXCursor_ArraySubscriptExpr
+    value: 113
+    category: expression
+    doc: '[C99 6.5.2.1] Array Subscripting.'
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Tells a write from a read (ops assign, compound, item).
+    maps_to: &id004
+    - code:writes
+  - name: BINARY_OPERATOR
+    c_name: CXCursor_BinaryOperator
+    value: 114
+    category: expression
+    doc: A builtin binary operation expression such as "x + y" or "x <= y".
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Tells a write from a read (ops assign, compound, item).
+    maps_to: *id004
+  - name: COMPOUND_ASSIGNMENT_OPERATOR
+    c_name: CXCursor_CompoundAssignOperator
+    value: 115
+    category: expression
+    doc: Compound assignment such as "+=".
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Tells a write from a read (ops assign, compound, item).
+    maps_to: *id004
+  - name: CONDITIONAL_OPERATOR
+    c_name: CXCursor_ConditionalOperator
+    value: 116
+    category: expression
+    doc: 'The ?:'
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: &id005
+    - code:BasicBlock
+    - code:cpp_flow_contains
+    - code:next_block
+  - name: CSTYLE_CAST_EXPR
+    c_name: CXCursor_CStyleCastExpr
+    value: 117
+    category: expression
+    doc: An explicit cast in C (C99 6.5.4) or a C-style cast in C++ (C++ [expr.cast]), which uses the
+      syntax (Type)expr.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: COMPOUND_LITERAL_EXPR
+    c_name: CXCursor_CompoundLiteralExpr
+    value: 118
+    category: expression
+    doc: '[C99 6.5.2.5]'
+    consumed: false
+  - name: INIT_LIST_EXPR
+    c_name: CXCursor_InitListExpr
+    value: 119
+    category: expression
+    doc: Describes an C or C++ initializer list.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'A brace initialiser: rows of an init record (PyMethodDef and similar tables).'
+  - name: ADDR_LABEL_EXPR
+    c_name: CXCursor_AddrLabelExpr
+    value: 120
+    category: expression
+    doc: The GNU address of label extension, representing &&label.
+    consumed: false
+  - name: StmtExpr
+    c_name: CXCursor_StmtExpr
+    value: 121
+    category: expression
+    doc: 'This is the GNU Statement Expression extension:'
+    consumed: false
+  - name: GENERIC_SELECTION_EXPR
+    c_name: CXCursor_GenericSelectionExpr
+    value: 122
+    category: expression
+    doc: Represents a C11 generic selection.
+    consumed: false
+  - name: GNU_NULL_EXPR
+    c_name: CXCursor_GNUNullExpr
+    value: 123
+    category: expression
+    doc: Implements the GNU __null extension, which is a name for a null pointer constant that has integral
+      type (e.g., int or long) and is the same size and alignment as a pointer.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'In control flow: a comparison with 0 or null marks a guard (every_valid_path).'
+  - name: CXX_STATIC_CAST_EXPR
+    c_name: CXCursor_CXXStaticCastExpr
+    value: 124
+    category: expression
+    doc: C++'s static_cast<> expression.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: CXX_DYNAMIC_CAST_EXPR
+    c_name: CXCursor_CXXDynamicCastExpr
+    value: 125
+    category: expression
+    doc: C++'s dynamic_cast<> expression.
+    consumed: false
+  - name: CXX_REINTERPRET_CAST_EXPR
+    c_name: CXCursor_CXXReinterpretCastExpr
+    value: 126
+    category: expression
+    doc: C++'s reinterpret_cast<> expression.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: CXX_CONST_CAST_EXPR
+    c_name: CXCursor_CXXConstCastExpr
+    value: 127
+    category: expression
+    doc: C++'s const_cast<> expression.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: CXX_FUNCTIONAL_CAST_EXPR
+    c_name: CXCursor_CXXFunctionalCastExpr
+    value: 128
+    category: expression
+    doc: Represents an explicit C++ type conversion that uses "functional" notion (C++ [expr.type.conv]).
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Looked through to reach the value of an argument or initialiser, or the target of a write.
+  - name: CXX_TYPEID_EXPR
+    c_name: CXCursor_CXXTypeidExpr
+    value: 129
+    category: expression
+    doc: A C++ typeid expression (C++ [expr.typeid]).
+    consumed: false
+  - name: CXX_BOOL_LITERAL_EXPR
+    c_name: CXCursor_CXXBoolLiteralExpr
+    value: 130
+    category: expression
+    doc: '[C++ 2.13.5] C++ Boolean Literal.'
+    consumed: false
+  - name: CXX_NULL_PTR_LITERAL_EXPR
+    c_name: CXCursor_CXXNullPtrLiteralExpr
+    value: 131
+    category: expression
+    doc: '[C++0x 2.14.7] C++ Pointer Literal.'
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'In control flow: a comparison with 0 or null marks a guard (every_valid_path).'
+  - name: CXX_THIS_EXPR
+    c_name: CXCursor_CXXThisExpr
+    value: 132
+    category: expression
+    doc: Represents the "this" expression in C++
+    consumed: false
+  - name: CXX_THROW_EXPR
+    c_name: CXCursor_CXXThrowExpr
+    value: 133
+    category: expression
+    doc: '[C++ 15] C++ Throw Expression.'
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: CXX_NEW_EXPR
+    c_name: CXCursor_CXXNewExpr
+    value: 134
+    category: expression
+    doc: 'A new expression for memory allocation and constructor calls, e.g:'
+    consumed: false
+  - name: CXX_DELETE_EXPR
+    c_name: CXCursor_CXXDeleteExpr
+    value: 135
+    category: expression
+    doc: A delete expression for memory deallocation and destructor calls, e.g.
+    consumed: false
+  - name: CXX_UNARY_EXPR
+    c_name: CXCursor_UnaryExpr
+    value: 136
+    category: expression
+    doc: A unary expression.
+    consumed: false
+  - name: OBJC_STRING_LITERAL
+    c_name: CXCursor_ObjCStringLiteral
+    value: 137
+    category: expression
+    doc: An Objective-C string literal i.e.
+    consumed: false
+  - name: OBJC_ENCODE_EXPR
+    c_name: CXCursor_ObjCEncodeExpr
+    value: 138
+    category: expression
+    doc: An Objective-C \@encode expression.
+    consumed: false
+  - name: OBJC_SELECTOR_EXPR
+    c_name: CXCursor_ObjCSelectorExpr
+    value: 139
+    category: expression
+    doc: An Objective-C \@selector expression.
+    consumed: false
+  - name: OBJC_PROTOCOL_EXPR
+    c_name: CXCursor_ObjCProtocolExpr
+    value: 140
+    category: expression
+    doc: An Objective-C \@protocol expression.
+    consumed: false
+  - name: OBJC_BRIDGE_CAST_EXPR
+    c_name: CXCursor_ObjCBridgedCastExpr
+    value: 141
+    category: expression
+    doc: An Objective-C "bridged" cast expression, which casts between Objective-C pointers and C pointers,
+      transferring ownership in the process.
+    consumed: false
+  - name: PACK_EXPANSION_EXPR
+    c_name: CXCursor_PackExpansionExpr
+    value: 142
+    category: expression
+    doc: Represents a C++0x pack expansion that produces a sequence of expressions.
+    consumed: false
+  - name: SIZE_OF_PACK_EXPR
+    c_name: CXCursor_SizeOfPackExpr
+    value: 143
+    category: expression
+    doc: Represents an expression that computes the length of a parameter pack.
+    consumed: false
+  - name: LAMBDA_EXPR
+    c_name: CXCursor_LambdaExpr
+    value: 144
+    category: expression
+    consumed: false
+  - name: OBJ_BOOL_LITERAL_EXPR
+    c_name: CXCursor_ObjCBoolLiteralExpr
+    value: 145
+    category: expression
+    doc: Objective-c Boolean Literal.
+    consumed: false
+  - name: OBJ_SELF_EXPR
+    c_name: CXCursor_ObjCSelfExpr
+    value: 146
+    category: expression
+    doc: Represents the "self" expression in an Objective-C method.
+    consumed: false
+  - name: OMP_ARRAY_SECTION_EXPR
+    c_name: CXCursor_ArraySectionExpr
+    value: 147
+    category: expression
+    doc: OpenMP 5.0 [2.1.5, Array Section].
+    consumed: false
+  - name: OBJC_AVAILABILITY_CHECK_EXPR
+    c_name: CXCursor_ObjCAvailabilityCheckExpr
+    value: 148
+    category: expression
+    doc: Represents an @available(...) check.
+    consumed: false
+  - name: FIXED_POINT_LITERAL
+    c_name: CXCursor_FixedPointLiteral
+    value: 149
+    category: expression
+    doc: Fixed point literal
+    consumed: false
+  - name: OMP_ARRAY_SHAPING_EXPR
+    c_name: CXCursor_OMPArrayShapingExpr
+    value: 150
+    category: expression
+    doc: OpenMP 5.0 [2.1.4, Array Shaping].
+    consumed: false
+  - name: OMP_ITERATOR_EXPR
+    c_name: CXCursor_OMPIteratorExpr
+    value: 151
+    category: expression
+    doc: OpenMP 5.0 [2.1.6 Iterators]
+    consumed: false
+  - name: CXX_ADDRSPACE_CAST_EXPR
+    c_name: CXCursor_CXXAddrspaceCastExpr
+    value: 152
+    category: expression
+    doc: OpenCL's addrspace_cast<> expression.
+    consumed: false
+  - name: CONCEPT_SPECIALIZATION_EXPR
+    c_name: CXCursor_ConceptSpecializationExpr
+    value: 153
+    category: expression
+    doc: Expression that references a C++20 concept.
+    consumed: false
+  - name: REQUIRES_EXPR
+    c_name: CXCursor_RequiresExpr
+    value: 154
+    category: expression
+    doc: Expression that references a C++20 requires expression.
+    consumed: false
+  - name: CXX_PAREN_LIST_INIT_EXPR
+    c_name: CXCursor_CXXParenListInitExpr
+    value: 155
+    category: expression
+    doc: Expression that references a C++20 parenthesized list aggregate initializer.
+    consumed: false
+  - name: PACK_INDEXING_EXPR
+    c_name: CXCursor_PackIndexingExpr
+    value: 156
+    category: expression
+    doc: Represents a C++26 pack indexing expression.
+    consumed: false
+  - name: UNEXPOSED_STMT
+    c_name: CXCursor_UnexposedStmt
+    value: 200
+    category: statement
+    doc: A statement whose specific kind is not exposed via this interface.
+    consumed: false
+  - name: LABEL_STMT
+    c_name: CXCursor_LabelStmt
+    value: 201
+    category: statement
+    doc: A labelled statement in a function.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: COMPOUND_STMT
+    c_name: CXCursor_CompoundStmt
+    value: 202
+    category: statement
+    doc: A group of statements like { stmt stmt }.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: CASE_STMT
+    c_name: CXCursor_CaseStmt
+    value: 203
+    category: statement
+    doc: A case statement.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: DEFAULT_STMT
+    c_name: CXCursor_DefaultStmt
+    value: 204
+    category: statement
+    doc: A default statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: IF_STMT
+    c_name: CXCursor_IfStmt
+    value: 205
+    category: statement
+    doc: An if statement
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: SWITCH_STMT
+    c_name: CXCursor_SwitchStmt
+    value: 206
+    category: statement
+    doc: A switch statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: WHILE_STMT
+    c_name: CXCursor_WhileStmt
+    value: 207
+    category: statement
+    doc: A while statement.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: DO_STMT
+    c_name: CXCursor_DoStmt
+    value: 208
+    category: statement
+    doc: A do statement.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: FOR_STMT
+    c_name: CXCursor_ForStmt
+    value: 209
+    category: statement
+    doc: A for statement.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: GOTO_STMT
+    c_name: CXCursor_GotoStmt
+    value: 210
+    category: statement
+    doc: A goto statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: INDIRECT_GOTO_STMT
+    c_name: CXCursor_IndirectGotoStmt
+    value: 211
+    category: statement
+    doc: An indirect goto statement.
+    consumed: false
+  - name: CONTINUE_STMT
+    c_name: CXCursor_ContinueStmt
+    value: 212
+    category: statement
+    doc: A continue statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: BREAK_STMT
+    c_name: CXCursor_BreakStmt
+    value: 213
+    category: statement
+    doc: A break statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: RETURN_STMT
+    c_name: CXCursor_ReturnStmt
+    value: 214
+    category: statement
+    doc: A return statement.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: ASM_STMT
+    c_name: CXCursor_GCCAsmStmt
+    value: 215
+    category: statement
+    doc: A GCC inline assembly statement extension.
+    consumed: false
+  - name: OBJC_AT_TRY_STMT
+    c_name: CXCursor_ObjCAtTryStmt
+    value: 216
+    category: statement
+    doc: Objective-C's overall \@try-\@catch-\@finally statement.
+    consumed: false
+  - name: OBJC_AT_CATCH_STMT
+    c_name: CXCursor_ObjCAtCatchStmt
+    value: 217
+    category: statement
+    doc: Objective-C's \@catch statement.
+    consumed: false
+  - name: OBJC_AT_FINALLY_STMT
+    c_name: CXCursor_ObjCAtFinallyStmt
+    value: 218
+    category: statement
+    doc: Objective-C's \@finally statement.
+    consumed: false
+  - name: OBJC_AT_THROW_STMT
+    c_name: CXCursor_ObjCAtThrowStmt
+    value: 219
+    category: statement
+    doc: Objective-C's \@throw statement.
+    consumed: false
+  - name: OBJC_AT_SYNCHRONIZED_STMT
+    c_name: CXCursor_ObjCAtSynchronizedStmt
+    value: 220
+    category: statement
+    doc: Objective-C's \@synchronized statement.
+    consumed: false
+  - name: OBJC_AUTORELEASE_POOL_STMT
+    c_name: CXCursor_ObjCAutoreleasePoolStmt
+    value: 221
+    category: statement
+    doc: Objective-C's autorelease pool statement.
+    consumed: false
+  - name: OBJC_FOR_COLLECTION_STMT
+    c_name: CXCursor_ObjCForCollectionStmt
+    value: 222
+    category: statement
+    doc: Objective-C's collection statement.
+    consumed: false
+  - name: CXX_CATCH_STMT
+    c_name: CXCursor_CXXCatchStmt
+    value: 223
+    category: statement
+    doc: C++'s catch statement.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: CXX_TRY_STMT
+    c_name: CXCursor_CXXTryStmt
+    value: 224
+    category: statement
+    doc: C++'s try statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: CXX_FOR_RANGE_STMT
+    c_name: CXCursor_CXXForRangeStmt
+    value: 225
+    category: statement
+    doc: 'C++''s for (* :'
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Control flow: where basic blocks start and end and how they join (flow.py). Branches also count
+      towards cc.'
+    maps_to: *id005
+  - name: SEH_TRY_STMT
+    c_name: CXCursor_SEHTryStmt
+    value: 226
+    category: statement
+    doc: Windows Structured Exception Handling's try statement.
+    consumed: false
+  - name: SEH_EXCEPT_STMT
+    c_name: CXCursor_SEHExceptStmt
+    value: 227
+    category: statement
+    doc: Windows Structured Exception Handling's except statement.
+    consumed: false
+  - name: SEH_FINALLY_STMT
+    c_name: CXCursor_SEHFinallyStmt
+    value: 228
+    category: statement
+    doc: Windows Structured Exception Handling's finally statement.
+    consumed: false
+  - name: MS_ASM_STMT
+    c_name: CXCursor_MSAsmStmt
+    value: 229
+    category: statement
+    doc: A MS inline assembly statement extension.
+    consumed: false
+  - name: NULL_STMT
+    c_name: CXCursor_NullStmt
+    value: 230
+    category: statement
+    doc: 'The null statement ";":'
+    consumed: false
+  - name: DECL_STMT
+    c_name: CXCursor_DeclStmt
+    value: 231
+    category: statement
+    doc: Adaptor class for mixing declarations with statements and expressions.
+    consumed: false
+  - name: OMP_PARALLEL_DIRECTIVE
+    c_name: CXCursor_OMPParallelDirective
+    value: 232
+    category: statement
+    doc: OpenMP parallel directive.
+    consumed: false
+  - name: OMP_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPSimdDirective
+    value: 233
+    category: statement
+    doc: OpenMP SIMD directive.
+    consumed: false
+  - name: OMP_FOR_DIRECTIVE
+    c_name: CXCursor_OMPForDirective
+    value: 234
+    category: statement
+    doc: OpenMP for directive.
+    consumed: false
+  - name: OMP_SECTIONS_DIRECTIVE
+    c_name: CXCursor_OMPSectionsDirective
+    value: 235
+    category: statement
+    doc: OpenMP sections directive.
+    consumed: false
+  - name: OMP_SECTION_DIRECTIVE
+    c_name: CXCursor_OMPSectionDirective
+    value: 236
+    category: statement
+    doc: OpenMP section directive.
+    consumed: false
+  - name: OMP_SINGLE_DIRECTIVE
+    c_name: CXCursor_OMPSingleDirective
+    value: 237
+    category: statement
+    doc: OpenMP single directive.
+    consumed: false
+  - name: OMP_PARALLEL_FOR_DIRECTIVE
+    c_name: CXCursor_OMPParallelForDirective
+    value: 238
+    category: statement
+    doc: OpenMP parallel for directive.
+    consumed: false
+  - name: OMP_PARALLEL_SECTIONS_DIRECTIVE
+    c_name: CXCursor_OMPParallelSectionsDirective
+    value: 239
+    category: statement
+    doc: OpenMP parallel sections directive.
+    consumed: false
+  - name: OMP_TASK_DIRECTIVE
+    c_name: CXCursor_OMPTaskDirective
+    value: 240
+    category: statement
+    doc: OpenMP task directive.
+    consumed: false
+  - name: OMP_MASTER_DIRECTIVE
+    c_name: CXCursor_OMPMasterDirective
+    value: 241
+    category: statement
+    doc: OpenMP master directive.
+    consumed: false
+  - name: OMP_CRITICAL_DIRECTIVE
+    c_name: CXCursor_OMPCriticalDirective
+    value: 242
+    category: statement
+    doc: OpenMP critical directive.
+    consumed: false
+  - name: OMP_TASKYIELD_DIRECTIVE
+    c_name: CXCursor_OMPTaskyieldDirective
+    value: 243
+    category: statement
+    doc: OpenMP taskyield directive.
+    consumed: false
+  - name: OMP_BARRIER_DIRECTIVE
+    c_name: CXCursor_OMPBarrierDirective
+    value: 244
+    category: statement
+    doc: OpenMP barrier directive.
+    consumed: false
+  - name: OMP_TASKWAIT_DIRECTIVE
+    c_name: CXCursor_OMPTaskwaitDirective
+    value: 245
+    category: statement
+    doc: OpenMP taskwait directive.
+    consumed: false
+  - name: OMP_FLUSH_DIRECTIVE
+    c_name: CXCursor_OMPFlushDirective
+    value: 246
+    category: statement
+    doc: OpenMP flush directive.
+    consumed: false
+  - name: SEH_LEAVE_STMT
+    c_name: CXCursor_SEHLeaveStmt
+    value: 247
+    category: statement
+    doc: Windows Structured Exception Handling's leave statement.
+    consumed: false
+  - name: OMP_ORDERED_DIRECTIVE
+    c_name: CXCursor_OMPOrderedDirective
+    value: 248
+    category: statement
+    doc: OpenMP ordered directive.
+    consumed: false
+  - name: OMP_ATOMIC_DIRECTIVE
+    c_name: CXCursor_OMPAtomicDirective
+    value: 249
+    category: statement
+    doc: OpenMP atomic directive.
+    consumed: false
+  - name: OMP_FOR_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPForSimdDirective
+    value: 250
+    category: statement
+    doc: OpenMP for SIMD directive.
+    consumed: false
+  - name: OMP_PARALLELFORSIMD_DIRECTIVE
+    c_name: CXCursor_OMPParallelForSimdDirective
+    value: 251
+    category: statement
+    doc: OpenMP parallel for SIMD directive.
+    consumed: false
+  - name: OMP_TARGET_DIRECTIVE
+    c_name: CXCursor_OMPTargetDirective
+    value: 252
+    category: statement
+    doc: OpenMP target directive.
+    consumed: false
+  - name: OMP_TEAMS_DIRECTIVE
+    c_name: CXCursor_OMPTeamsDirective
+    value: 253
+    category: statement
+    doc: OpenMP teams directive.
+    consumed: false
+  - name: OMP_TASKGROUP_DIRECTIVE
+    c_name: CXCursor_OMPTaskgroupDirective
+    value: 254
+    category: statement
+    doc: OpenMP taskgroup directive.
+    consumed: false
+  - name: OMP_CANCELLATION_POINT_DIRECTIVE
+    c_name: CXCursor_OMPCancellationPointDirective
+    value: 255
+    category: statement
+    doc: OpenMP cancellation point directive.
+    consumed: false
+  - name: OMP_CANCEL_DIRECTIVE
+    c_name: CXCursor_OMPCancelDirective
+    value: 256
+    category: statement
+    doc: OpenMP cancel directive.
+    consumed: false
+  - name: OMP_TARGET_DATA_DIRECTIVE
+    c_name: CXCursor_OMPTargetDataDirective
+    value: 257
+    category: statement
+    doc: OpenMP target data directive.
+    consumed: false
+  - name: OMP_TASK_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPTaskLoopDirective
+    value: 258
+    category: statement
+    doc: OpenMP taskloop directive.
+    consumed: false
+  - name: OMP_TASK_LOOP_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTaskLoopSimdDirective
+    value: 259
+    category: statement
+    doc: OpenMP taskloop simd directive.
+    consumed: false
+  - name: OMP_DISTRIBUTE_DIRECTIVE
+    c_name: CXCursor_OMPDistributeDirective
+    value: 260
+    category: statement
+    doc: OpenMP distribute directive.
+    consumed: false
+  - name: OMP_TARGET_ENTER_DATA_DIRECTIVE
+    c_name: CXCursor_OMPTargetEnterDataDirective
+    value: 261
+    category: statement
+    doc: OpenMP target enter data directive.
+    consumed: false
+  - name: OMP_TARGET_EXIT_DATA_DIRECTIVE
+    c_name: CXCursor_OMPTargetExitDataDirective
+    value: 262
+    category: statement
+    doc: OpenMP target exit data directive.
+    consumed: false
+  - name: OMP_TARGET_PARALLEL_DIRECTIVE
+    c_name: CXCursor_OMPTargetParallelDirective
+    value: 263
+    category: statement
+    doc: OpenMP target parallel directive.
+    consumed: false
+  - name: OMP_TARGET_PARALLELFOR_DIRECTIVE
+    c_name: CXCursor_OMPTargetParallelForDirective
+    value: 264
+    category: statement
+    doc: OpenMP target parallel for directive.
+    consumed: false
+  - name: OMP_TARGET_UPDATE_DIRECTIVE
+    c_name: CXCursor_OMPTargetUpdateDirective
+    value: 265
+    category: statement
+    doc: OpenMP target update directive.
+    consumed: false
+  - name: OMP_DISTRIBUTE_PARALLELFOR_DIRECTIVE
+    c_name: CXCursor_OMPDistributeParallelForDirective
+    value: 266
+    category: statement
+    doc: OpenMP distribute parallel for directive.
+    consumed: false
+  - name: OMP_DISTRIBUTE_PARALLEL_FOR_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPDistributeParallelForSimdDirective
+    value: 267
+    category: statement
+    doc: OpenMP distribute parallel for simd directive.
+    consumed: false
+  - name: OMP_DISTRIBUTE_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPDistributeSimdDirective
+    value: 268
+    category: statement
+    doc: OpenMP distribute simd directive.
+    consumed: false
+  - name: OMP_TARGET_PARALLEL_FOR_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTargetParallelForSimdDirective
+    value: 269
+    category: statement
+    doc: OpenMP target parallel for simd directive.
+    consumed: false
+  - name: OMP_TARGET_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTargetSimdDirective
+    value: 270
+    category: statement
+    doc: OpenMP target simd directive.
+    consumed: false
+  - name: OMP_TEAMS_DISTRIBUTE_DIRECTIVE
+    c_name: CXCursor_OMPTeamsDistributeDirective
+    value: 271
+    category: statement
+    doc: OpenMP teams distribute directive.
+    consumed: false
+  - name: OMP_TEAMS_DISTRIBUTE_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTeamsDistributeSimdDirective
+    value: 272
+    category: statement
+    doc: OpenMP teams distribute simd directive.
+    consumed: false
+  - name: OMP_TEAMS_DISTRIBUTE_PARALLEL_FOR_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTeamsDistributeParallelForSimdDirective
+    value: 273
+    category: statement
+    doc: OpenMP teams distribute parallel for simd directive.
+    consumed: false
+  - name: OMP_TEAMS_DISTRIBUTE_PARALLEL_FOR_DIRECTIVE
+    c_name: CXCursor_OMPTeamsDistributeParallelForDirective
+    value: 274
+    category: statement
+    doc: OpenMP teams distribute parallel for directive.
+    consumed: false
+  - name: OMP_TARGET_TEAMS_DIRECTIVE
+    c_name: CXCursor_OMPTargetTeamsDirective
+    value: 275
+    category: statement
+    doc: OpenMP target teams directive.
+    consumed: false
+  - name: OMP_TARGET_TEAMS_DISTRIBUTE_DIRECTIVE
+    c_name: CXCursor_OMPTargetTeamsDistributeDirective
+    value: 276
+    category: statement
+    doc: OpenMP target teams distribute directive.
+    consumed: false
+  - name: OMP_TARGET_TEAMS_DISTRIBUTE_PARALLEL_FOR_DIRECTIVE
+    c_name: CXCursor_OMPTargetTeamsDistributeParallelForDirective
+    value: 277
+    category: statement
+    doc: OpenMP target teams distribute parallel for directive.
+    consumed: false
+  - name: OMP_TARGET_TEAMS_DISTRIBUTE_PARALLEL_FOR_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTargetTeamsDistributeParallelForSimdDirective
+    value: 278
+    category: statement
+    doc: OpenMP target teams distribute parallel for simd directive.
+    consumed: false
+  - name: OMP_TARGET_TEAMS_DISTRIBUTE_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPTargetTeamsDistributeSimdDirective
+    value: 279
+    category: statement
+    doc: OpenMP target teams distribute simd directive.
+    consumed: false
+  - name: BUILTIN_BIT_CAST_EXPR
+    c_name: CXCursor_BuiltinBitCastExpr
+    value: 280
+    category: statement
+    doc: C++2a std::bit_cast expression.
+    consumed: false
+  - name: OMP_MASTER_TASK_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPMasterTaskLoopDirective
+    value: 281
+    category: statement
+    doc: OpenMP master taskloop directive.
+    consumed: false
+  - name: OMP_PARALLEL_MASTER_TASK_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPParallelMasterTaskLoopDirective
+    value: 282
+    category: statement
+    doc: OpenMP parallel master taskloop directive.
+    consumed: false
+  - name: OMP_MASTER_TASK_LOOP_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPMasterTaskLoopSimdDirective
+    value: 283
+    category: statement
+    doc: OpenMP master taskloop simd directive.
+    consumed: false
+  - name: OMP_PARALLEL_MASTER_TASK_LOOP_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPParallelMasterTaskLoopSimdDirective
+    value: 284
+    category: statement
+    doc: OpenMP parallel master taskloop simd directive.
+    consumed: false
+  - name: OMP_PARALLEL_MASTER_DIRECTIVE
+    c_name: CXCursor_OMPParallelMasterDirective
+    value: 285
+    category: statement
+    doc: OpenMP parallel master directive.
+    consumed: false
+  - name: OMP_DEPOBJ_DIRECTIVE
+    c_name: CXCursor_OMPDepobjDirective
+    value: 286
+    category: statement
+    doc: OpenMP depobj directive.
+    consumed: false
+  - name: OMP_SCAN_DIRECTIVE
+    c_name: CXCursor_OMPScanDirective
+    value: 287
+    category: statement
+    doc: OpenMP scan directive.
+    consumed: false
+  - name: OMP_TILE_DIRECTIVE
+    c_name: CXCursor_OMPTileDirective
+    value: 288
+    category: statement
+    doc: OpenMP tile directive.
+    consumed: false
+  - name: OMP_CANONICAL_LOOP
+    c_name: CXCursor_OMPCanonicalLoop
+    value: 289
+    category: statement
+    doc: OpenMP canonical loop.
+    consumed: false
+  - name: OMP_INTEROP_DIRECTIVE
+    c_name: CXCursor_OMPInteropDirective
+    value: 290
+    category: statement
+    doc: OpenMP interop directive.
+    consumed: false
+  - name: OMP_DISPATCH_DIRECTIVE
+    c_name: CXCursor_OMPDispatchDirective
+    value: 291
+    category: statement
+    doc: OpenMP dispatch directive.
+    consumed: false
+  - name: OMP_MASKED_DIRECTIVE
+    c_name: CXCursor_OMPMaskedDirective
+    value: 292
+    category: statement
+    doc: OpenMP masked directive.
+    consumed: false
+  - name: OMP_UNROLL_DIRECTIVE
+    c_name: CXCursor_OMPUnrollDirective
+    value: 293
+    category: statement
+    doc: OpenMP unroll directive.
+    consumed: false
+  - name: OMP_META_DIRECTIVE
+    c_name: CXCursor_OMPMetaDirective
+    value: 294
+    category: statement
+    doc: OpenMP metadirective directive.
+    consumed: false
+  - name: OMP_GENERIC_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPGenericLoopDirective
+    value: 295
+    category: statement
+    doc: OpenMP loop directive.
+    consumed: false
+  - name: OMP_TEAMS_GENERIC_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPTeamsGenericLoopDirective
+    value: 296
+    category: statement
+    doc: OpenMP teams loop directive.
+    consumed: false
+  - name: OMP_TARGET_TEAMS_GENERIC_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPTargetTeamsGenericLoopDirective
+    value: 297
+    category: statement
+    doc: OpenMP target teams loop directive.
+    consumed: false
+  - name: OMP_PARALLEL_GENERIC_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPParallelGenericLoopDirective
+    value: 298
+    category: statement
+    doc: OpenMP parallel loop directive.
+    consumed: false
+  - name: OMP_TARGET_PARALLEL_GENERIC_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPTargetParallelGenericLoopDirective
+    value: 299
+    category: statement
+    doc: OpenMP target parallel loop directive.
+    consumed: false
+  - name: OMP_PARALLEL_MASKED_DIRECTIVE
+    c_name: CXCursor_OMPParallelMaskedDirective
+    value: 300
+    category: statement
+    doc: OpenMP parallel masked directive.
+    consumed: false
+  - name: OMP_MASKED_TASK_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPMaskedTaskLoopDirective
+    value: 301
+    category: statement
+    doc: OpenMP masked taskloop directive.
+    consumed: false
+  - name: OMP_MASKED_TASK_LOOP_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPMaskedTaskLoopSimdDirective
+    value: 302
+    category: statement
+    doc: OpenMP masked taskloop simd directive.
+    consumed: false
+  - name: OMP_PARALLEL_MASKED_TASK_LOOP_DIRECTIVE
+    c_name: CXCursor_OMPParallelMaskedTaskLoopDirective
+    value: 303
+    category: statement
+    doc: OpenMP parallel masked taskloop directive.
+    consumed: false
+  - name: OMP_PARALLEL_MASKED_TASK_LOOP_SIMD_DIRECTIVE
+    c_name: CXCursor_OMPParallelMaskedTaskLoopSimdDirective
+    value: 304
+    category: statement
+    doc: OpenMP parallel masked taskloop simd directive.
+    consumed: false
+  - name: OMP_ERROR_DIRECTIVE
+    c_name: CXCursor_OMPErrorDirective
+    value: 305
+    category: statement
+    doc: OpenMP error directive.
+    consumed: false
+  - name: OMP_SCOPE_DIRECTIVE
+    c_name: CXCursor_OMPScopeDirective
+    value: 306
+    category: statement
+    doc: OpenMP scope directive.
+    consumed: false
+  - name: OMP_STRIPE_DIRECTIVE
+    c_name: CXCursor_OMPStripeDirective
+    value: 310
+    category: statement
+    doc: OpenMP assume directive.
+    consumed: false
+  - name: OPEN_ACC_COMPUTE_DIRECTIVE
+    c_name: CXCursor_OpenACCComputeConstruct
+    value: 320
+    category: statement
+    doc: OpenACC Compute Construct.
+    consumed: false
+  - name: TRANSLATION_UNIT
+    c_name: CXCursor_TranslationUnit
+    value: 350
+    category: translation unit
+    doc: Cursor that represents the translation unit itself.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: The root; where the walk starts and where qualified names end.
+  - name: UNEXPOSED_ATTR
+    c_name: CXCursor_UnexposedAttr
+    value: 400
+    category: attribute
+    doc: An attribute whose specific kind is not exposed via this interface.
+    consumed: false
+  - name: IB_ACTION_ATTR
+    c_name: CXCursor_IBActionAttr
+    value: 401
+    category: attribute
+    consumed: false
+  - name: IB_OUTLET_ATTR
+    c_name: CXCursor_IBOutletAttr
+    value: 402
+    category: attribute
+    consumed: false
+  - name: IB_OUTLET_COLLECTION_ATTR
+    c_name: CXCursor_IBOutletCollectionAttr
+    value: 403
+    category: attribute
+    consumed: false
+  - name: CXX_FINAL_ATTR
+    c_name: CXCursor_CXXFinalAttr
+    value: 404
+    category: attribute
+    consumed: false
+  - name: CXX_OVERRIDE_ATTR
+    c_name: CXCursor_CXXOverrideAttr
+    value: 405
+    category: attribute
+    consumed: false
+  - name: ANNOTATE_ATTR
+    c_name: CXCursor_AnnotateAttr
+    value: 406
+    category: attribute
+    consumed: false
+  - name: ASM_LABEL_ATTR
+    c_name: CXCursor_AsmLabelAttr
+    value: 407
+    category: attribute
+    consumed: false
+  - name: PACKED_ATTR
+    c_name: CXCursor_PackedAttr
+    value: 408
+    category: attribute
+    consumed: false
+  - name: PURE_ATTR
+    c_name: CXCursor_PureAttr
+    value: 409
+    category: attribute
+    consumed: false
+  - name: CONST_ATTR
+    c_name: CXCursor_ConstAttr
+    value: 410
+    category: attribute
+    consumed: false
+  - name: NODUPLICATE_ATTR
+    c_name: CXCursor_NoDuplicateAttr
+    value: 411
+    category: attribute
+    consumed: false
+  - name: CUDACONSTANT_ATTR
+    c_name: CXCursor_CUDAConstantAttr
+    value: 412
+    category: attribute
+    consumed: false
+  - name: CUDADEVICE_ATTR
+    c_name: CXCursor_CUDADeviceAttr
+    value: 413
+    category: attribute
+    consumed: false
+  - name: CUDAGLOBAL_ATTR
+    c_name: CXCursor_CUDAGlobalAttr
+    value: 414
+    category: attribute
+    consumed: false
+  - name: CUDAHOST_ATTR
+    c_name: CXCursor_CUDAHostAttr
+    value: 415
+    category: attribute
+    consumed: false
+  - name: CUDASHARED_ATTR
+    c_name: CXCursor_CUDASharedAttr
+    value: 416
+    category: attribute
+    consumed: false
+  - name: VISIBILITY_ATTR
+    c_name: CXCursor_VisibilityAttr
+    value: 417
+    category: attribute
+    consumed: false
+  - name: DLLEXPORT_ATTR
+    c_name: CXCursor_DLLExport
+    value: 418
+    category: attribute
+    consumed: false
+  - name: DLLIMPORT_ATTR
+    c_name: CXCursor_DLLImport
+    value: 419
+    category: attribute
+    consumed: false
+  - name: NS_RETURNS_RETAINED
+    c_name: CXCursor_NSReturnsRetained
+    value: 420
+    category: attribute
+    consumed: false
+  - name: NS_RETURNS_NOT_RETAINED
+    c_name: CXCursor_NSReturnsNotRetained
+    value: 421
+    category: attribute
+    consumed: false
+  - name: NS_RETURNS_AUTORELEASED
+    c_name: CXCursor_NSReturnsAutoreleased
+    value: 422
+    category: attribute
+    consumed: false
+  - name: NS_CONSUMES_SELF
+    c_name: CXCursor_NSConsumesSelf
+    value: 423
+    category: attribute
+    consumed: false
+  - name: NS_CONSUMED
+    c_name: CXCursor_NSConsumed
+    value: 424
+    category: attribute
+    consumed: false
+  - name: OBJC_EXCEPTION
+    c_name: CXCursor_ObjCException
+    value: 425
+    category: attribute
+    consumed: false
+  - name: OBJC_NSOBJECT
+    c_name: CXCursor_ObjCNSObject
+    value: 426
+    category: attribute
+    consumed: false
+  - name: OBJC_INDEPENDENT_CLASS
+    c_name: CXCursor_ObjCIndependentClass
+    value: 427
+    category: attribute
+    consumed: false
+  - name: OBJC_PRECISE_LIFETIME
+    c_name: CXCursor_ObjCPreciseLifetime
+    value: 428
+    category: attribute
+    consumed: false
+  - name: OBJC_RETURNS_INNER_POINTER
+    c_name: CXCursor_ObjCReturnsInnerPointer
+    value: 429
+    category: attribute
+    consumed: false
+  - name: OBJC_REQUIRES_SUPER
+    c_name: CXCursor_ObjCRequiresSuper
+    value: 430
+    category: attribute
+    consumed: false
+  - name: OBJC_ROOT_CLASS
+    c_name: CXCursor_ObjCRootClass
+    value: 431
+    category: attribute
+    consumed: false
+  - name: OBJC_SUBCLASSING_RESTRICTED
+    c_name: CXCursor_ObjCSubclassingRestricted
+    value: 432
+    category: attribute
+    consumed: false
+  - name: OBJC_EXPLICIT_PROTOCOL_IMPL
+    c_name: CXCursor_ObjCExplicitProtocolImpl
+    value: 433
+    category: attribute
+    consumed: false
+  - name: OBJC_DESIGNATED_INITIALIZER
+    c_name: CXCursor_ObjCDesignatedInitializer
+    value: 434
+    category: attribute
+    consumed: false
+  - name: OBJC_RUNTIME_VISIBLE
+    c_name: CXCursor_ObjCRuntimeVisible
+    value: 435
+    category: attribute
+    consumed: false
+  - name: OBJC_BOXABLE
+    c_name: CXCursor_ObjCBoxable
+    value: 436
+    category: attribute
+    consumed: false
+  - name: FLAG_ENUM
+    c_name: CXCursor_FlagEnum
+    value: 437
+    category: attribute
+    consumed: false
+  - name: CONVERGENT_ATTR
+    c_name: CXCursor_ConvergentAttr
+    value: 438
+    category: attribute
+    consumed: false
+  - name: WARN_UNUSED_ATTR
+    c_name: CXCursor_WarnUnusedAttr
+    value: 439
+    category: attribute
+    consumed: false
+  - name: WARN_UNUSED_RESULT_ATTR
+    c_name: CXCursor_WarnUnusedResultAttr
+    value: 440
+    category: attribute
+    consumed: false
+  - name: ALIGNED_ATTR
+    c_name: CXCursor_AlignedAttr
+    value: 441
+    category: attribute
+    consumed: false
+  - name: PREPROCESSING_DIRECTIVE
+    c_name: CXCursor_PreprocessingDirective
+    value: 500
+    category: preprocessing
+    consumed: false
+  - name: MACRO_DEFINITION
+    c_name: CXCursor_MacroDefinition
+    value: 501
+    category: preprocessing
+    consumed: false
+  - name: MACRO_INSTANTIATION
+    c_name: CXCursor_MacroExpansion
+    value: 502
+    category: preprocessing
+    consumed: false
+  - name: INCLUSION_DIRECTIVE
+    c_name: CXCursor_InclusionDirective
+    value: 503
+    category: preprocessing
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'Every #include line, with its line, also for headers already included. Needs the detailed preprocessing
+      record.'
+    maps_to:
+    - code:includes
+  - name: MODULE_IMPORT_DECL
+    c_name: CXCursor_ModuleImportDecl
+    value: 600
+    category: declaration
+    doc: A module import declaration.
+    consumed: false
+  - name: TYPE_ALIAS_TEMPLATE_DECL
+    c_name: CXCursor_TypeAliasTemplateDecl
+    value: 601
+    category: declaration
+    consumed: false
+  - name: STATIC_ASSERT
+    c_name: CXCursor_StaticAssert
+    value: 602
+    category: declaration
+    doc: A static_assert or _Static_assert node
+    consumed: false
+  - name: FRIEND_DECL
+    c_name: CXCursor_FriendDecl
+    value: 603
+    category: declaration
+    doc: a friend declaration.
+    consumed: false
+  - name: CONCEPT_DECL
+    c_name: CXCursor_ConceptDecl
+    value: 604
+    category: declaration
+    doc: a concept declaration.
+    consumed: false
+  - name: OVERLOAD_CANDIDATE
+    c_name: CXCursor_OverloadCandidate
+    value: 700
+    category: other
+    doc: A code completion overload candidate.
+    consumed: false
+- id: type-kinds
+  title: Type kinds
+  description: What a type is. The extractor mostly keeps a type's spelling (`sig`, `type`) and looks
+    at its kind only to see through pointers.
+  offered_by: enum CXTypeKind (Index.h); clang.cindex.TypeKind
+  generated: true
+  token: TypeKind.{name}
+  elements:
+  - name: INVALID
+    c_name: CXType_Invalid
+    value: 0
+    category: other
+    doc: Represents an invalid type (e.g., where no type is available).
+    consumed: false
+  - name: UNEXPOSED
+    c_name: CXType_Unexposed
+    value: 1
+    category: other
+    doc: A type whose specific kind is not exposed via this interface.
+    consumed: false
+  - name: VOID
+    c_name: CXType_Void
+    value: 2
+    category: builtin
+    consumed: false
+  - name: BOOL
+    c_name: CXType_Bool
+    value: 3
+    category: builtin
+    consumed: false
+  - name: CHAR_U
+    c_name: CXType_Char_U
+    value: 4
+    category: builtin
+    consumed: false
+  - name: UCHAR
+    c_name: CXType_UChar
+    value: 5
+    category: builtin
+    consumed: false
+  - name: CHAR16
+    c_name: CXType_Char16
+    value: 6
+    category: builtin
+    consumed: false
+  - name: CHAR32
+    c_name: CXType_Char32
+    value: 7
+    category: builtin
+    consumed: false
+  - name: USHORT
+    c_name: CXType_UShort
+    value: 8
+    category: builtin
+    consumed: false
+  - name: UINT
+    c_name: CXType_UInt
+    value: 9
+    category: builtin
+    consumed: false
+  - name: ULONG
+    c_name: CXType_ULong
+    value: 10
+    category: builtin
+    consumed: false
+  - name: ULONGLONG
+    c_name: CXType_ULongLong
+    value: 11
+    category: builtin
+    consumed: false
+  - name: UINT128
+    c_name: CXType_UInt128
+    value: 12
+    category: builtin
+    consumed: false
+  - name: CHAR_S
+    c_name: CXType_Char_S
+    value: 13
+    category: builtin
+    consumed: false
+  - name: SCHAR
+    c_name: CXType_SChar
+    value: 14
+    category: builtin
+    consumed: false
+  - name: WCHAR
+    c_name: CXType_WChar
+    value: 15
+    category: builtin
+    consumed: false
+  - name: SHORT
+    c_name: CXType_Short
+    value: 16
+    category: builtin
+    consumed: false
+  - name: INT
+    c_name: CXType_Int
+    value: 17
+    category: builtin
+    consumed: false
+  - name: LONG
+    c_name: CXType_Long
+    value: 18
+    category: builtin
+    consumed: false
+  - name: LONGLONG
+    c_name: CXType_LongLong
+    value: 19
+    category: builtin
+    consumed: false
+  - name: INT128
+    c_name: CXType_Int128
+    value: 20
+    category: builtin
+    consumed: false
+  - name: FLOAT
+    c_name: CXType_Float
+    value: 21
+    category: builtin
+    consumed: false
+  - name: DOUBLE
+    c_name: CXType_Double
+    value: 22
+    category: builtin
+    consumed: false
+  - name: LONGDOUBLE
+    c_name: CXType_LongDouble
+    value: 23
+    category: builtin
+    consumed: false
+  - name: NULLPTR
+    c_name: CXType_NullPtr
+    value: 24
+    category: builtin
+    consumed: false
+  - name: OVERLOAD
+    c_name: CXType_Overload
+    value: 25
+    category: builtin
+    consumed: false
+  - name: DEPENDENT
+    c_name: CXType_Dependent
+    value: 26
+    category: builtin
+    consumed: false
+  - name: OBJCID
+    c_name: CXType_ObjCId
+    value: 27
+    category: builtin
+    consumed: false
+  - name: OBJCCLASS
+    c_name: CXType_ObjCClass
+    value: 28
+    category: builtin
+    consumed: false
+  - name: OBJCSEL
+    c_name: CXType_ObjCSel
+    value: 29
+    category: builtin
+    consumed: false
+  - name: FLOAT128
+    c_name: CXType_Float128
+    value: 30
+    category: builtin
+    consumed: false
+  - name: HALF
+    c_name: CXType_Half
+    value: 31
+    category: builtin
+    consumed: false
+  - name: FLOAT16
+    c_name: CXType_Float16
+    value: 32
+    category: builtin
+    consumed: false
+  - name: IBM128
+    c_name: CXType_Ibm128
+    value: 40
+    category: builtin
+    consumed: false
+  - name: COMPLEX
+    c_name: CXType_Complex
+    value: 100
+    category: other
+    consumed: false
+  - name: POINTER
+    c_name: CXType_Pointer
+    value: 101
+    category: other
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: A write through a pointer, or a call through one, is told from a write to the variable itself.
+  - name: BLOCKPOINTER
+    c_name: CXType_BlockPointer
+    value: 102
+    category: other
+    consumed: false
+  - name: LVALUEREFERENCE
+    c_name: CXType_LValueReference
+    value: 103
+    category: other
+    consumed: false
+  - name: RVALUEREFERENCE
+    c_name: CXType_RValueReference
+    value: 104
+    category: other
+    consumed: false
+  - name: RECORD
+    c_name: CXType_Record
+    value: 105
+    category: other
+    consumed: false
+  - name: ENUM
+    c_name: CXType_Enum
+    value: 106
+    category: other
+    consumed: false
+  - name: TYPEDEF
+    c_name: CXType_Typedef
+    value: 107
+    category: other
+    consumed: false
+  - name: OBJCINTERFACE
+    c_name: CXType_ObjCInterface
+    value: 108
+    category: other
+    consumed: false
+  - name: OBJCOBJECTPOINTER
+    c_name: CXType_ObjCObjectPointer
+    value: 109
+    category: other
+    consumed: false
+  - name: FUNCTIONNOPROTO
+    c_name: CXType_FunctionNoProto
+    value: 110
+    category: other
+    consumed: false
+  - name: FUNCTIONPROTO
+    c_name: CXType_FunctionProto
+    value: 111
+    category: other
+    consumed: false
+  - name: CONSTANTARRAY
+    c_name: CXType_ConstantArray
+    value: 112
+    category: other
+    consumed: false
+  - name: VECTOR
+    c_name: CXType_Vector
+    value: 113
+    category: other
+    consumed: false
+  - name: INCOMPLETEARRAY
+    c_name: CXType_IncompleteArray
+    value: 114
+    category: other
+    consumed: false
+  - name: VARIABLEARRAY
+    c_name: CXType_VariableArray
+    value: 115
+    category: other
+    consumed: false
+  - name: DEPENDENTSIZEDARRAY
+    c_name: CXType_DependentSizedArray
+    value: 116
+    category: other
+    consumed: false
+  - name: MEMBERPOINTER
+    c_name: CXType_MemberPointer
+    value: 117
+    category: other
+    consumed: false
+  - name: AUTO
+    c_name: CXType_Auto
+    value: 118
+    category: other
+    consumed: false
+  - name: ELABORATED
+    c_name: CXType_Elaborated
+    value: 119
+    category: other
+    doc: Represents a type that was referred to using an elaborated type keyword.
+    consumed: false
+  - name: PIPE
+    c_name: CXType_Pipe
+    value: 120
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DRO
+    c_name: CXType_OCLImage1dRO
+    value: 121
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DARRAYRO
+    c_name: CXType_OCLImage1dArrayRO
+    value: 122
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DBUFFERRO
+    c_name: CXType_OCLImage1dBufferRO
+    value: 123
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DRO
+    c_name: CXType_OCLImage2dRO
+    value: 124
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYRO
+    c_name: CXType_OCLImage2dArrayRO
+    value: 125
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DDEPTHRO
+    c_name: CXType_OCLImage2dDepthRO
+    value: 126
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYDEPTHRO
+    c_name: CXType_OCLImage2dArrayDepthRO
+    value: 127
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DMSAARO
+    c_name: CXType_OCLImage2dMSAARO
+    value: 128
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYMSAARO
+    c_name: CXType_OCLImage2dArrayMSAARO
+    value: 129
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DMSAADEPTHRO
+    c_name: CXType_OCLImage2dMSAADepthRO
+    value: 130
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYMSAADEPTHRO
+    c_name: CXType_OCLImage2dArrayMSAADepthRO
+    value: 131
+    category: other
+    consumed: false
+  - name: OCLIMAGE3DRO
+    c_name: CXType_OCLImage3dRO
+    value: 132
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DWO
+    c_name: CXType_OCLImage1dWO
+    value: 133
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DARRAYWO
+    c_name: CXType_OCLImage1dArrayWO
+    value: 134
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DBUFFERWO
+    c_name: CXType_OCLImage1dBufferWO
+    value: 135
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DWO
+    c_name: CXType_OCLImage2dWO
+    value: 136
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYWO
+    c_name: CXType_OCLImage2dArrayWO
+    value: 137
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DDEPTHWO
+    c_name: CXType_OCLImage2dDepthWO
+    value: 138
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYDEPTHWO
+    c_name: CXType_OCLImage2dArrayDepthWO
+    value: 139
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DMSAAWO
+    c_name: CXType_OCLImage2dMSAAWO
+    value: 140
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYMSAAWO
+    c_name: CXType_OCLImage2dArrayMSAAWO
+    value: 141
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DMSAADEPTHWO
+    c_name: CXType_OCLImage2dMSAADepthWO
+    value: 142
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYMSAADEPTHWO
+    c_name: CXType_OCLImage2dArrayMSAADepthWO
+    value: 143
+    category: other
+    consumed: false
+  - name: OCLIMAGE3DWO
+    c_name: CXType_OCLImage3dWO
+    value: 144
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DRW
+    c_name: CXType_OCLImage1dRW
+    value: 145
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DARRAYRW
+    c_name: CXType_OCLImage1dArrayRW
+    value: 146
+    category: other
+    consumed: false
+  - name: OCLIMAGE1DBUFFERRW
+    c_name: CXType_OCLImage1dBufferRW
+    value: 147
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DRW
+    c_name: CXType_OCLImage2dRW
+    value: 148
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYRW
+    c_name: CXType_OCLImage2dArrayRW
+    value: 149
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DDEPTHRW
+    c_name: CXType_OCLImage2dDepthRW
+    value: 150
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYDEPTHRW
+    c_name: CXType_OCLImage2dArrayDepthRW
+    value: 151
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DMSAARW
+    c_name: CXType_OCLImage2dMSAARW
+    value: 152
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYMSAARW
+    c_name: CXType_OCLImage2dArrayMSAARW
+    value: 153
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DMSAADEPTHRW
+    c_name: CXType_OCLImage2dMSAADepthRW
+    value: 154
+    category: other
+    consumed: false
+  - name: OCLIMAGE2DARRAYMSAADEPTHRW
+    c_name: CXType_OCLImage2dArrayMSAADepthRW
+    value: 155
+    category: other
+    consumed: false
+  - name: OCLIMAGE3DRW
+    c_name: CXType_OCLImage3dRW
+    value: 156
+    category: other
+    consumed: false
+  - name: OCLSAMPLER
+    c_name: CXType_OCLSampler
+    value: 157
+    category: other
+    consumed: false
+  - name: OCLEVENT
+    c_name: CXType_OCLEvent
+    value: 158
+    category: other
+    consumed: false
+  - name: OCLQUEUE
+    c_name: CXType_OCLQueue
+    value: 159
+    category: other
+    consumed: false
+  - name: OCLRESERVEID
+    c_name: CXType_OCLReserveID
+    value: 160
+    category: other
+    consumed: false
+  - name: OBJCOBJECT
+    c_name: CXType_ObjCObject
+    value: 161
+    category: other
+    consumed: false
+  - name: OBJCTYPEPARAM
+    c_name: CXType_ObjCTypeParam
+    value: 162
+    category: other
+    consumed: false
+  - name: ATTRIBUTED
+    c_name: CXType_Attributed
+    value: 163
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCMCEPAYLOAD
+    c_name: CXType_OCLIntelSubgroupAVCMcePayload
+    value: 164
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCIMEPAYLOAD
+    c_name: CXType_OCLIntelSubgroupAVCImePayload
+    value: 165
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCREFPAYLOAD
+    c_name: CXType_OCLIntelSubgroupAVCRefPayload
+    value: 166
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCSICPAYLOAD
+    c_name: CXType_OCLIntelSubgroupAVCSicPayload
+    value: 167
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCMCERESULT
+    c_name: CXType_OCLIntelSubgroupAVCMceResult
+    value: 168
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCIMERESULT
+    c_name: CXType_OCLIntelSubgroupAVCImeResult
+    value: 169
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCREFRESULT
+    c_name: CXType_OCLIntelSubgroupAVCRefResult
+    value: 170
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCSICRESULT
+    c_name: CXType_OCLIntelSubgroupAVCSicResult
+    value: 171
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCIMERESULTSINGLEREFERENCESTREAMOUT
+    c_name: CXType_OCLIntelSubgroupAVCImeResultSingleReferenceStreamout
+    value: 172
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCIMERESULTSDUALREFERENCESTREAMOUT
+    c_name: CXType_OCLIntelSubgroupAVCImeResultDualReferenceStreamout
+    value: 173
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCIMERESULTSSINGLEREFERENCESTREAMIN
+    c_name: CXType_OCLIntelSubgroupAVCImeSingleReferenceStreamin
+    value: 174
+    category: other
+    consumed: false
+  - name: OCLINTELSUBGROUPAVCIMEDUALREFERENCESTREAMIN
+    c_name: CXType_OCLIntelSubgroupAVCImeDualReferenceStreamin
+    value: 175
+    category: other
+    consumed: false
+  - name: EXTVECTOR
+    c_name: CXType_ExtVector
+    value: 176
+    category: other
+    consumed: false
+  - name: ATOMIC
+    c_name: CXType_Atomic
+    value: 177
+    category: other
+    consumed: false
+  - name: BTFTAGATTRIBUTED
+    c_name: CXType_BTFTagAttributed
+    value: 178
+    category: other
+    consumed: false
+- id: tu-api
+  title: Translation unit
+  offered_by: clang.cindex.TranslationUnit
+  generated: true
+  token: .{name}
+  elements:
+  - name: codeComplete
+    doc: Code complete in this translation unit.
+    consumed: false
+  - name: cursor
+    doc: Retrieve the cursor that represents the given translation unit.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: The root cursor; the walk starts at its children.
+  - name: diagnostics
+    doc: Return an iterable (and indexable) object containing the diagnostics.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Errors (severity Error and above) are counted in the tu record; the first 20 are kept.
+  - name: get_extent
+    doc: Obtain a SourceRange from this translation unit.
+    consumed: false
+  - name: get_file
+    doc: Obtain a File from this translation unit.
+    consumed: false
+  - name: get_includes
+    doc: Return an iterable sequence of FileInclusion objects that describe the sequence of inclusions
+      in a translation unit.
+    consumed: false
+    note: 'Not used on purpose: it lists only headers actually entered, so a repeated #include is missing
+      (graph gap 2026-11-29); INCLUSION_DIRECTIVE cursors are read instead.'
+  - name: get_location
+    doc: Obtain a SourceLocation for a file in this translation unit.
+    consumed: false
+  - name: get_tokens
+    doc: Obtain tokens in this translation unit.
+    consumed: false
+    consumed_in:
+    - flow.py
+    name_clash: The bindings name it the same on another class; here it is used on Cursor.
+  - name: process_unsaved_files
+    consumed: false
+  - name: reparse
+    doc: Reparse an already parsed translation unit.
+    consumed: false
+  - name: save
+    doc: Saves the TranslationUnit to a file.
+    consumed: false
+  - name: spelling
+    doc: Get the original translation unit source file name.
+    consumed: false
+    consumed_in:
+    - extract.py
+    - flow.py
+    name_clash: The bindings name it the same on another class; here it is used on Cursor, Type, Diagnostic
+      and Token.
+- id: cursor-api
+  title: Cursor properties and methods
+  offered_by: clang.cindex.Cursor
+  generated: true
+  token: .{name}
+  elements:
+  - name: access_specifier
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: access on members and on inherits edges.
+    maps_to:
+    - code:inherits
+  - name: availability
+    consumed: false
+  - name: binary_operator
+    consumed: false
+  - name: brief_comment
+    consumed: false
+  - name: canonical
+    consumed: false
+  - name: displayname
+    consumed: false
+  - name: enum_type
+    consumed: false
+  - name: enum_value
+    consumed: false
+  - name: exception_specification_kind
+    consumed: false
+  - name: extent
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: File, line and end of a symbol; call and reference sites; byte offsets for control flow.
+  - name: get_arguments
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within
+      one translation unit.
+  - name: get_base_offsetof
+    consumed: false
+  - name: get_bitfield_width
+    consumed: false
+  - name: get_children
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within
+      one translation unit.
+  - name: get_definition
+    consumed: false
+  - name: get_field_offsetof
+    consumed: false
+  - name: get_included_file
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'The header an #include line resolved to.'
+    maps_to:
+    - code:includes
+  - name: get_num_template_arguments
+    consumed: false
+  - name: get_template_argument_kind
+    consumed: false
+  - name: get_template_argument_type
+    consumed: false
+  - name: get_template_argument_unsigned_value
+    consumed: false
+  - name: get_template_argument_value
+    consumed: false
+  - name: get_tokens
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within
+      one translation unit.
+  - name: get_usr
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Identity of every symbol across translation units and runs.
+    maps_to:
+    - code:Symbol
+  - name: has_attrs
+    consumed: false
+  - name: hash
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within
+      one translation unit.
+  - name: is_abstract_record
+    consumed: false
+  - name: is_anonymous
+    consumed: false
+  - name: is_anonymous_record_decl
+    consumed: false
+  - name: is_bitfield
+    consumed: false
+  - name: is_const_method
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: flags on function sym records.
+    maps_to: &id006
+    - code:Function
+  - name: is_converting_constructor
+    consumed: false
+  - name: is_copy_assignment_operator_method
+    consumed: false
+  - name: is_copy_constructor
+    consumed: false
+  - name: is_default_constructor
+    consumed: false
+  - name: is_default_method
+    consumed: false
+  - name: is_definition
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: def on sym records; only definitions get metrics and control flow.
+  - name: is_deleted_method
+    consumed: false
+  - name: is_explicit_method
+    consumed: false
+  - name: is_move_assignment_operator_method
+    consumed: false
+  - name: is_move_constructor
+    consumed: false
+  - name: is_mutable_field
+    consumed: false
+  - name: is_null
+    consumed: false
+  - name: is_pure_virtual_method
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: flags on function sym records.
+    maps_to: *id006
+  - name: is_scoped_enum
+    consumed: false
+  - name: is_static_method
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: flags on function sym records.
+    maps_to: *id006
+  - name: is_virtual_base
+    consumed: false
+  - name: is_virtual_method
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: flags on function sym records.
+    maps_to: *id006
+  - name: kind
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Every dispatch in the walk.
+  - name: lexical_parent
+    consumed: false
+  - name: linkage
+    consumed: false
+  - name: location
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: File, line and end of a symbol; call and reference sites; byte offsets for control flow.
+  - name: mangled_name
+    consumed: false
+    note: USRs are used for identity instead.
+  - name: objc_type_encoding
+    consumed: false
+  - name: pretty_printed
+    consumed: false
+  - name: raw_comment
+    consumed: false
+    note: Doxygen comments are not read (extraction-tools.md §3, blind spot 7).
+  - name: referenced
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'What a call, type reference or name refers to: the far end of calls, uses_type, references,
+      reads and writes.'
+    maps_to:
+    - code:calls
+    - code:uses_type
+    - code:references
+  - name: result_type
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Type spellings: sig of functions, type of fields, variables and aliases.'
+  - name: semantic_parent
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: The parent USR of a symbol, and its qualified name.
+    maps_to:
+    - code:contains_sym
+  - name: specialized_template
+    consumed: false
+  - name: spelling
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Names (name, and qname built along semantic parents).
+    maps_to:
+    - code:Symbol
+  - name: storage_class
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Function-local static tables still give init records.
+  - name: tls_kind
+    consumed: false
+  - name: translation_unit
+    consumed: false
+  - name: type
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'Type spellings: sig of functions, type of fields, variables and aliases.'
+  - name: underlying_typedef_type
+    consumed: false
+  - name: walk_preorder
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: Walking the tree; arguments of calls; tokens of a condition; hash keys to remember a cursor within
+      one translation unit.
+- id: type-api
+  title: Type properties and methods
+  offered_by: clang.cindex.Type
+  generated: true
+  token: .{name}
+  elements:
+  - name: argument_types
+    doc: Retrieve a container for the non-variadic arguments for this type.
+    consumed: false
+  - name: element_count
+    doc: Retrieve the number of elements in this type.
+    consumed: false
+  - name: element_type
+    doc: Retrieve the Type of elements within this Type.
+    consumed: false
+  - name: get_address_space
+    consumed: false
+  - name: get_align
+    doc: Retrieve the alignment of the record.
+    consumed: false
+  - name: get_array_element_type
+    doc: Retrieve the type of the elements of the array type.
+    consumed: false
+  - name: get_array_size
+    doc: Retrieve the size of the constant array.
+    consumed: false
+  - name: get_bases
+    doc: Return an iterator for accessing the base classes of this type.
+    consumed: false
+  - name: get_canonical
+    doc: Return the canonical type for a Type.
+    consumed: false
+  - name: get_class_type
+    doc: Retrieve the class type of the member pointer type.
+    consumed: false
+  - name: get_declaration
+    doc: Return the cursor for the declaration of the given type.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: The declaration behind a type when a reference has none (uses_type).
+    maps_to:
+    - code:uses_type
+  - name: get_exception_specification_kind
+    doc: Return the kind of the exception specification; a value from the ExceptionSpecificationKind enumeration.
+    consumed: false
+  - name: get_fields
+    doc: Return an iterator for accessing the fields of this type.
+    consumed: false
+  - name: get_fully_qualified_name
+    doc: Get the fully qualified name for a type.
+    consumed: false
+  - name: get_methods
+    doc: Return an iterator for accessing the methods of this type.
+    consumed: false
+  - name: get_named_type
+    doc: Retrieve the type named by the qualified-id.
+    consumed: false
+  - name: get_num_template_arguments
+    consumed: false
+  - name: get_offset
+    doc: Retrieve the offset of a field in the record.
+    consumed: false
+  - name: get_pointee
+    doc: For pointer types, returns the type of the pointee.
+    consumed: false
+  - name: get_ref_qualifier
+    doc: Retrieve the ref-qualifier of the type.
+    consumed: false
+  - name: get_result
+    doc: Retrieve the result type associated with a function type.
+    consumed: false
+  - name: get_size
+    doc: Retrieve the size of the record.
+    consumed: false
+  - name: get_template_argument_type
+    consumed: false
+  - name: get_typedef_name
+    consumed: false
+  - name: is_const_qualified
+    doc: Determine whether a Type has the "const" qualifier set.
+    consumed: false
+  - name: is_function_variadic
+    doc: Determine whether this function Type is a variadic function type.
+    consumed: false
+  - name: is_pod
+    doc: Determine whether this Type represents plain old data (POD).
+    consumed: false
+  - name: is_restrict_qualified
+    doc: Determine whether a Type has the "restrict" qualifier set.
+    consumed: false
+  - name: is_volatile_qualified
+    doc: Determine whether a Type has the "volatile" qualifier set.
+    consumed: false
+  - name: kind
+    doc: Return the kind of this type.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Pointer or not.
+  - name: pretty_printed
+    doc: Pretty-prints this Type with the given PrintingPolicy
+    consumed: false
+  - name: spelling
+    doc: Retrieve the spelling of this Type.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: sig and type values.
+  - name: translation_unit
+    doc: The TranslationUnit to which this Type is associated.
+    consumed: false
+- id: diagnostic-api
+  title: Diagnostics
+  offered_by: clang.cindex.Diagnostic
+  generated: true
+  token: .{name}
+  elements:
+  - name: Error
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Only errors and fatals are kept.
+  - name: Fatal
+    consumed: false
+  - name: Ignored
+    consumed: false
+  - name: Note
+    consumed: false
+  - name: Warning
+    consumed: false
+  - name: category_name
+    doc: The string name of the category for this diagnostic.
+    consumed: false
+  - name: category_number
+    doc: The category number for this diagnostic or 0 if unavailable.
+    consumed: false
+  - name: children
+    consumed: false
+  - name: disable_option
+    doc: The command-line option that disables this diagnostic.
+    consumed: false
+  - name: fixits
+    consumed: false
+  - name: format
+    doc: Format this diagnostic for display.
+    consumed: false
+  - name: location
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'file:line: message, in the tu record.'
+  - name: option
+    doc: The command-line option that enables this diagnostic.
+    consumed: false
+  - name: ranges
+    consumed: false
+  - name: severity
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Only errors and fatals are kept.
+  - name: spelling
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'file:line: message, in the tu record.'
+- id: location-api
+  title: Source locations
+  offered_by: clang.cindex.SourceLocation
+  generated: true
+  token: .{name}
+  elements:
+  - name: column
+    doc: Get the column represented by this source location.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: 'Where: file, line and call sites (file:line:col).'
+  - name: file
+    doc: Get the file represented by this source location.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Where: file, line and call sites (file:line:col).'
+  - name: is_in_system_header
+    doc: Returns true if the given source location is in a system header.
+    consumed: false
+  - name: line
+    doc: Get the line represented by this source location.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Where: file, line and call sites (file:line:col).'
+  - name: offset
+    doc: Get the file offset represented by this source location.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: 'Byte offsets: comparing extents, and source text between statements in control flow.'
+- id: range-api
+  title: Source ranges (extents)
+  offered_by: clang.cindex.SourceRange
+  generated: true
+  token: .{name}
+  elements:
+  - name: end
+    doc: Return a SourceLocation representing the last character within a source range.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Begin and end of an extent.
+  - name: start
+    doc: Return a SourceLocation representing the first character within a source range.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Begin and end of an extent.
+- id: token-api
+  title: Tokens
+  offered_by: clang.cindex.Token
+  generated: true
+  token: .{name}
+  elements:
+  - name: cursor
+    doc: The Cursor this Token corresponds to.
+    consumed: false
+    consumed_in:
+    - extract.py
+    name_clash: The bindings name it the same on another class; here it is used on TranslationUnit.
+  - name: extent
+    doc: The SourceRange this Token occupies.
+    consumed: false
+    consumed_in:
+    - extract.py
+    - flow.py
+    name_clash: The bindings name it the same on another class; here it is used on Cursor.
+  - name: kind
+    doc: Obtain the TokenKind of the current token.
+    consumed: false
+    consumed_in:
+    - extract.py
+    - flow.py
+    name_clash: The bindings name it the same on another class; here it is used on Cursor and Type.
+  - name: location
+    doc: The SourceLocation this Token occurs at.
+    consumed: false
+    consumed_in:
+    - extract.py
+    - flow.py
+    name_clash: The bindings name it the same on another class; here it is used on Cursor and Diagnostic.
+  - name: spelling
+    doc: The spelling of this token.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: Token text (is a condition the literal 0?).
+- id: inclusion-api
+  title: Inclusions (TranslationUnit.get_includes)
+  offered_by: clang.cindex.FileInclusion
+  generated: true
+  token: .{name}
+  elements:
+  - name: is_input_file
+    doc: True if the included file is the input file.
+    consumed: false
+- id: file-api
+  title: Files
+  offered_by: clang.cindex.File
+  generated: true
+  token: .{name}
+  elements:
+  - name: name
+    doc: Return the complete file and path name of the file.
+    consumed: true
+    consumed_in:
+    - extract.py
+    - flow.py
+    use: The file path, made relative to the checkout.
+    maps_to:
+    - code:File
+  - name: time
+    doc: Return the last modification time of the file.
+    consumed: false
+- id: c-api
+  title: C API outside the bindings
+  description: 'Functions the Python bindings do not wrap. The extractor calls two of them through ctypes;
+    the others are listed because they would give facts the graph lacks (hand-picked, not complete: the
+    C API has several hundred functions).'
+  offered_by: clang-c/Index.h
+  token: '{name}'
+  elements:
+  - name: clang_getOverriddenCursors
+    doc: Determine the set of methods that are overridden by the given method.
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: The methods a method directly overrides.
+    maps_to:
+    - code:overrides
+  - name: clang_disposeOverriddenCursors
+    doc: Free the set of overridden cursors returned by clang_getOverriddenCursors().
+    consumed: true
+    consumed_in:
+    - extract.py
+    use: Frees what clang_getOverriddenCursors returned.
+  - name: clang_getClangVersion
+    doc: Return a version string, suitable for showing to a user, but not intended to be parsed (the format
+      is not guaranteed to be stable).
+    consumed: true
+    consumed_in:
+    - toolchain.py
+    use: The library's version, compared with the project compiler's x.y.z before a run (they must match)
+      and kept in the run record.
+    maps_to:
+    - code:Run
+  - name: clang_indexSourceFile
+    doc: Index the given source file and the translation unit corresponding to that file via callbacks
+      implemented through IndexerCallbacks.
+    consumed: false
+    note: 'The indexing API: declarations and references as events, including macro expansions and implicit
+      references, which the cursor walk does not see (extraction-tools.md §3, blind spot 1).'
+  - name: clang_Cursor_getCommentRange
+    doc: Given a cursor that represents a declaration, return the associated comment's source range.
+    consumed: false
+  - name: clang_Cursor_isMacroFunctionLike
+    doc: Determine whether a CXCursor that is a macro, is function like.
+    consumed: false
+  - name: clang_Cursor_isMacroBuiltin
+    doc: Determine whether a CXCursor that is a macro, is a builtin one.
+    consumed: false
+  - name: clang_getCursorReferenceNameRange
+    doc: Given a cursor that references something else, return the source range covering that reference.
+    consumed: false
+  - name: clang_Cursor_getVarDeclInitializer
+    doc: If cursor refers to a variable declaration and it has initializer returns cursor referring to
+      the initializer otherwise return null cursor.
+    consumed: false

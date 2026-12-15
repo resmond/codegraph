@@ -18,6 +18,7 @@ members = [
     "codegraph-history",
     "codegraph-pipeline",
     "codegraph-proposer",
+    "codegraph-scan-sources",
     "codegraph-schema",
     "codegraph-store",
     "codegraph-structure",
@@ -278,6 +279,7 @@ dependencies = [
     { name = "codegraph-history" },
     { name = "codegraph-pipeline" },
     { name = "codegraph-proposer" },
+    { name = "codegraph-scan-sources" },
     { name = "codegraph-schema" },
     { name = "codegraph-store" },
     { name = "codegraph-structure" },
@@ -302,6 +304,7 @@ requires-dist = [
     { name = "codegraph-history", editable = "packages/history" },
     { name = "codegraph-pipeline", editable = "packages/pipeline" },
     { name = "codegraph-proposer", editable = "packages/proposer" },
+    { name = "codegraph-scan-sources", editable = "packages/scan-sources" },
     { name = "codegraph-schema", editable = "packages/schema" },
     { name = "codegraph-store", editable = "packages/store" },
     { name = "codegraph-structure", editable = "packages/structure" },
@@ -463,6 +466,17 @@ requires-dist = [
     { name = "codegraph-store", editable = "packages/store" },
     { name = "neo4j", specifier = ">=6.4,<7" },
 ]
+
+[[package]]
+name = "codegraph-scan-sources"
+version = "0.0.1"
+source = { editable = "packages/scan-sources" }
+dependencies = [
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pyyaml", specifier = ">=6" }]
 
 [[package]]
 name = "codegraph-schema"

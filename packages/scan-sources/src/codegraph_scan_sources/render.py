@@ -1,0 +1,144 @@
+"""Markdown for a scan-sources record. The .md files are generated: never edit them."""
+
+from __future__ import annotations
+
+STATUS = {
+    "chosen": "chosen",
+    "declined": "declined",
+    "unreviewed": "unreviewed",
+}
+
+
+def _cell(v) -> str:
+    if v is None or v == "":
+        return ""
+    if isinstance(v, list):
+        v = ", ".join(map(str, v))
+    return str(v).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _head(doc: dict, src: str) -> list[str]:
+    out = [
+        f"# {doc['title']}",
+        "",
+        f"<!-- Generated from {src} by `uv run cg-scan-sources render`. Do not edit. -->",
+        "",
+        f"**Version described:** {doc['version']}  ",
+        f"**Checked against:** {doc['as_of']}  ",
+    ]
+    if doc.get("used_by"):
+        out.append(f"**Run by:** {', '.join(f'`{u}`' for u in doc['used_by'])}  ")
+    if doc.get("upstream"):
+        out.append(
+            "**Upstream:** " + "; ".join(f"[{u['name']}]({u['url']})" for u in doc["upstream"])
+        )
+    out.append("")
+    if doc.get("summary"):
+        out += [doc["summary"].strip(), ""]
+    if doc.get("watch"):
+        out += ["Set up or read in: " + ", ".join(f"`{w}`" for w in doc["watch"]), ""]
+    return out
+
+
+def render_config(doc: dict, src: str) -> str:
+    out = _head(doc, src)
+    counts: dict[str, int] = {}
+    for g in doc["groups"]:
+        for o in g["options"]:
+            counts[o["status"]] = counts.get(o["status"], 0) + 1
+    out += [
+        "Status: **chosen** = set on purpose; **declined** = considered and left unset, with a "
+        "reason; **unreviewed** = left unset and nobody has recorded looking at it.",
+        "",
+        "| Status | Options |",
+        "|---|---|",
+        *(f"| {s} | {counts.get(s, 0)} |" for s in STATUS),
+        "",
+    ]
+    for g in doc["groups"]:
+        out += [f"## {g['title']}", ""]
+        if g.get("description"):
+            out += [g["description"].strip(), ""]
+        out += ["| Option | Status | Ours | Default | Meaning |", "|---|---|---|---|---|"]
+        for o in g["options"]:
+            name = f"`{o['name']}`" + (f" (`{o['c_name']}`)" if o.get("c_name") else "")
+            if o.get("reach"):
+                name += f" - {o['reach']}"
+            ours = o.get("ours") or ""
+            if o.get("per_project"):
+                ours = "; ".join(
+                    f"{p['project']}: " + (f"`{p['value']}`" if p["value"] else "(none)")
+                    for p in o["per_project"]
+                )
+            out.append(
+                f"| {_cell(name)} | {o['status']} | {_cell(ours)} | "
+                f"{_cell(o.get('default'))} | {_cell(o['meaning'])} |"
+            )
+        notes = [o for o in g["options"] if o.get("reason") or o.get("note")]
+        if notes:
+            out.append("")
+            for o in notes:
+                parts = []
+                if o.get("reason"):
+                    parts.append(f"why: {_cell(o['reason'])}")
+                if o.get("note"):
+                    parts.append(f"note: {_cell(o['note'])}")
+                out.append(f"- `{o['name']}` - " + "; ".join(parts))
+        out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def render_output(doc: dict, src: str) -> str:
+    out = _head(doc, src)
+    out += ["| Group | Offered | Consumed |", "|---|---|---|"]
+    for g in doc["groups"]:
+        n = len(g["elements"])
+        c = sum(1 for e in g["elements"] if e["consumed"])
+        out.append(f"| [{g['title']}](#{g['id']}) | {n} | {c} |")
+    out.append("")
+    for g in doc["groups"]:
+        out += [f'<a id="{g["id"]}"></a>', "", f"## {g['title']}", ""]
+        if g.get("description"):
+            out += [g["description"].strip(), ""]
+        if g.get("offered_by"):
+            out += [f"Offered by: {g['offered_by']}", ""]
+        has_val = any("value" in e for e in g["elements"])
+        used = [e for e in g["elements"] if e["consumed"]]
+        rest = [e for e in g["elements"] if not e["consumed"]]
+        if used:
+            out += [f"### Consumed ({len(used)})", ""]
+            out += ["| Element | Meaning | Used for | Feeds | In |", "|---|---|---|---|---|"]
+            for e in used:
+                out.append(
+                    f"| {_name(e, has_val)} | {_cell(e.get('doc'))} | {_cell(e.get('use'))}"
+                    f"{' (' + _cell(e['note']) + ')' if e.get('note') else ''} | "
+                    f"{_cell(e.get('maps_to'))} | {_cell(e.get('consumed_in'))} |"
+                )
+            out.append("")
+        if rest:
+            out += [f"### Offered, not consumed ({len(rest)})", ""]
+            cat = any("category" in e for e in rest)
+            out += [
+                "| Element |" + (" Category |" if cat else "") + " Meaning |",
+                "|---|" + ("---|" if cat else "") + "---|",
+            ]
+            for e in rest:
+                note = f" *{_cell(e['note'])}*" if e.get("note") else ""
+                out.append(
+                    f"| {_name(e, has_val)} |"
+                    + (f" {_cell(e.get('category'))} |" if cat else "")
+                    + f" {_cell(e.get('doc'))}{note} |"
+                )
+            out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _name(e: dict, has_val: bool) -> str:
+    s = f"`{e['name']}`"
+    if has_val and "value" in e:
+        s += f" ({e['value']})"
+    return s
+
+
+def render(doc: dict, src: str) -> str:
+    return (render_config if doc["kind"] == "tool_config" else render_output)(doc, src)

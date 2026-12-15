@@ -1,0 +1,154 @@
+# scan-sources schema (LinkML): the records in scan-sources/ at the repository root.
+# Two kinds of file per outside tool that the extractors parse with:
+#   <tool>.config.yaml  - ToolConfig: what the tool offers to set, what we set, where, and why;
+#                         also what we leave unset (status declined or unreviewed).
+#   <tool>.output.yaml  - ToolOutput: what the tool gives back and its documented meaning;
+#                         which parts the extractors consume and which graph elements they feed.
+# The .md beside each file is generated (`uv run cg-scan-sources render`); never edit it.
+# Checked by packages/scan-sources/tests: records validate here, the .md files are current,
+# and the recorded values agree with the code and the project profiles.
+id: https://w3id.org/codegraph/scan-sources   # placeholder namespace, not registered
+name: scan_sources
+title: codegraph scan-sources records
+version: 0.1.0
+license: LGPL-2.1-or-later
+prefixes:
+  linkml: https://w3id.org/linkml/
+  scan: https://w3id.org/codegraph/scan-sources/
+default_prefix: scan
+default_range: string
+imports:
+  - linkml:types
+
+classes:
+
+  Upstream:
+    description: A document the record is taken from, at the version described.
+    attributes:
+      name: {required: true}
+      url: {range: uri, required: true}
+
+  ToolRecord:
+    abstract: true
+    description: What both kinds of file share.
+    attributes:
+      kind: {required: true, description: "tool_config or tool_output"}
+      tool: {required: true, description: "Short id of the outside tool, e.g. libclang."}
+      title: {required: true}
+      version:
+        required: true
+        description: The version described; the meaning of options and output depends on it.
+      as_of:
+        required: true
+        description: codegraph commit and date the record was checked against.
+      upstream: {range: Upstream, multivalued: true, inlined_as_list: true}
+      used_by:
+        multivalued: true
+        description: codegraph commands that run the tool.
+      summary: {description: "A paragraph in plain words."}
+      watch:
+        multivalued: true
+        description: >-
+          Repository files where codegraph sets this tool up or reads its output. A token check
+          looks only here.
+
+  ToolConfig:
+    is_a: ToolRecord
+    tree_root: true
+    attributes:
+      groups: {range: OptionGroup, multivalued: true, inlined_as_list: true, required: true}
+
+  OptionGroup:
+    attributes:
+      id: {identifier: true}
+      title: {required: true}
+      description: {}
+      options: {range: Option, multivalued: true, inlined_as_list: true, required: true}
+
+  Option:
+    description: One thing the tool offers to set, whether or not we set it.
+    attributes:
+      id: {required: true}
+      name: {required: true, description: "As spelled where it is set (API name, flag, key)."}
+      c_name: {description: "The C API name, when the Python name differs."}
+      reach:
+        range: Reach
+        description: How codegraph could set it.
+      meaning: {required: true, description: "What it does, from the upstream documentation."}
+      default: {description: "What happens when it is not set."}
+      ours: {description: "Our value; empty when we leave the default."}
+      status: {range: Status, required: true}
+      reason: {description: "Why, where a reason was given; with a reference."}
+      note: {description: "Our reading of what it would change; not a decision."}
+      token:
+        description: >-
+          Text that appears in a watched file exactly when the option is set: present for
+          chosen, absent otherwise (checked).
+      profile_key:
+        description: Dotted key in the project profiles (codegraph_schema/projects/*.toml).
+      per_project:
+        range: ProjectValue
+        multivalued: true
+        inlined_as_list: true
+        description: Each profile's value of profile_key (checked against the profiles).
+
+  ProjectValue:
+    attributes:
+      project: {required: true}
+      value: {required: true, range: string}
+
+  ToolOutput:
+    is_a: ToolRecord
+    tree_root: true
+    attributes:
+      groups: {range: ElementGroup, multivalued: true, inlined_as_list: true, required: true}
+
+  ElementGroup:
+    attributes:
+      id: {identifier: true}
+      title: {required: true}
+      description: {}
+      offered_by: {description: "Where the upstream defines the set (enum, class)."}
+      generated:
+        range: boolean
+        description: >-
+          Element names, values, docs and `consumed` are written by `cg-scan-sources refresh`;
+          only use, maps_to and note are edited by hand.
+      token: {description: "Pattern with {name}: the text that shows an element is consumed."}
+      elements: {range: Element, multivalued: true, inlined_as_list: true, required: true}
+
+  Element:
+    description: One part of the tool's output.
+    attributes:
+      name: {required: true}
+      c_name: {}
+      value: {range: integer}
+      category: {}
+      doc: {description: "Documented meaning: the upstream's first sentence."}
+      consumed: {range: boolean, required: true}
+      consumed_in:
+        multivalued: true
+        description: Watched files where it is consumed.
+      use: {description: "What codegraph does with it."}
+      maps_to:
+        multivalued: true
+        description: Fact schema elements it feeds, as code:<Class or slot> (checked).
+      name_clash:
+        description: >-
+          The name is found in the code, but on another class (tokens match by name only):
+          why it does not count. The element is then not consumed (checked).
+      note: {}
+
+enums:
+  Status:
+    permissible_values:
+      chosen: {description: "Set by us on purpose."}
+      declined: {description: "Considered and left unset, with a reason."}
+      unreviewed: {description: "Left unset; nobody has recorded looking at it."}
+  Reach:
+    permissible_values:
+      bindings: {description: "Through the Python bindings' own API."}
+      flag-value: {description: "Accepted by the bindings as a number they do not name."}
+      c-api: {description: "Only through the C API (ctypes); the bindings do not wrap it."}
+      argument: {description: "A compiler argument passed to the parse."}
+      profile: {description: "A key in codegraph's project profiles."}

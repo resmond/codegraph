@@ -7,7 +7,8 @@ they follow. It is meant to be the starting point for deciding what to add or ch
 How to build each project and what is parsed: [projects.md](projects.md). Why the tools and
 versions were chosen: [decisions.md](decisions.md) §3. How to query the result:
 [schema-guide.md](schema-guide.md). Missing facts that sessions have hit: [graph-gaps.md](graph-gaps.md). Where code crosses
-between languages and programs: [boundaries.md](boundaries.md).
+between languages and programs: [boundaries.md](boundaries.md). Every option each outside tool offers (set or not) and
+everything it outputs (used or not): [scan-sources/](../scan-sources/README.md).
 
 ## 1. The pipeline at a glance
 
