@@ -173,6 +173,6 @@ enums:
       bindings: {description: "Through the Python bindings' own API."}
       flag-value: {description: "Accepted as a number or flag the call does not name."}
       c-api: {description: "Only through the C API (ctypes); the bindings do not wrap it."}
-      argument: {description: "A compiler argument passed to the parse."}
+      argument: {description: "A command-line argument (for libclang, a compiler argument passed to the parse)."}
       parameter: {description: "A parameter of the tool's own call."}
       setting: {description: "A setting of the interpreter or the process, outside the call."}

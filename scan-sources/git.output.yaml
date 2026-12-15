@@ -1,0 +1,376 @@
+# git output: what the git commands the night run calls give back, their documented meaning, and
+# what codegraph uses. Schema: packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md
+# is generated. The group marked `generated: true` is rewritten by `uv run cg-scan-sources
+# refresh-git pretty-formats.adoc`: edit only `use`, `maps_to`, `note` and `name_clash` there.
+# Meanings are the first sentence of git's documentation (GPL-2.0), quoted with their source.
+kind: tool_output
+tool: git
+title: git output - what the calls give back and what codegraph uses
+version: git 2.53.0
+as_of: codegraph@d7a07ea, 2026-12-15
+upstream:
+- name: Documentation/pretty-formats.adoc at v2.53.0
+  url: https://github.com/git/git/blob/v2.53.0/Documentation/pretty-formats.adoc
+- name: git-log, Generating patch text / --numstat
+  url: https://git-scm.com/docs/git-log
+- name: git-describe
+  url: https://git-scm.com/docs/git-describe
+- name: git-status, porcelain format
+  url: https://git-scm.com/docs/git-status#_porcelain_format_version_1
+used_by:
+- cg-extract-git
+- cg-history
+- cg-extract-py
+- cg-lift-boundaries
+- scripts/nightly.sh
+summary: 'Each git call gives back text in a documented layout. cg-extract-git reads one long git log:
+  a header line per commit in its own --format, then one --numstat line per file. From it come churn per
+  file (commits, lines added and deleted, first and last author time, authors, top three authors) and
+  co-change pairs, which the loader puts on File nodes and CO_CHANGED relations. cg-history reads the
+  commits between two runs'' revisions, and the other calls give names, file lists and file contents.
+  This page lists every commit placeholder git offers for --format, with git''s own meaning and whether
+  codegraph uses it, then the layouts of the other outputs. Nothing per commit reaches the graph today:
+  Commit and Repository are planned in the fact schema.'
+watch:
+- packages/extract-git/src/codegraph_extract_git/__init__.py
+- packages/history/src/codegraph_history/compare.py
+- packages/history/src/codegraph_history/cli.py
+groups:
+- id: commit-placeholders
+  title: Commit placeholders of --format
+  description: Everything --format can print about a commit. The night run's history uses three; cg-history
+    four more. The rest (dates in other forms, emails, committer, signatures, notes, reflog) is not read.
+  offered_by: git log --format (pretty-formats.adoc, "Placeholders that expand to information extracted
+    from the commit")
+  generated: true
+  token: '{name}'
+  elements:
+  - name: '%H'
+    doc: Commit hash
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - compare.py
+    use: 'Commit hash: the header of each commit (cg-extract-git); the commits between two runs and described
+      commits (cg-history)'
+  - name: '%h'
+    doc: Abbreviated commit hash
+    consumed: true
+    consumed_in:
+    - compare.py
+    use: Short hash in cg-history's explanations
+  - name: '%T'
+    doc: Tree hash
+    consumed: false
+  - name: '%t'
+    doc: Abbreviated tree hash
+    consumed: false
+  - name: '%P'
+    doc: Parent hashes
+    consumed: false
+    note: Parents are not read; merges are left out instead (--no-merges).
+  - name: '%p'
+    doc: Abbreviated parent hashes
+    consumed: false
+  - name: '%an'
+    doc: Author name
+    consumed: false
+    note: '%aN is used instead; the same today, as no checkout has a .mailmap.'
+  - name: '%aN'
+    doc: Author name (respecting .mailmap, see git-shortlog or git-blame)
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: 'Author, as .mailmap maps it: authors per file and the top three'
+    maps_to:
+    - code:File
+  - name: '%ae'
+    doc: Author email
+    consumed: false
+  - name: '%aE'
+    doc: Author email (respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%al'
+    doc: Author email local-part (the part before the @ sign)
+    consumed: false
+  - name: '%aL'
+    doc: Author local-part (see %al) respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%ad'
+    doc: Author date (format respects --date= option)
+    consumed: false
+  - name: '%aD'
+    doc: Author date, RFC2822 style
+    consumed: false
+  - name: '%ar'
+    doc: Author date, relative
+    consumed: false
+  - name: '%at'
+    doc: Author date, UNIX timestamp
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: 'Author time, seconds since 1970: first and last change of a file'
+    maps_to:
+    - code:File
+  - name: '%ai'
+    doc: Author date, ISO 8601-like format
+    consumed: false
+  - name: '%aI'
+    doc: Author date, strict ISO 8601 format
+    consumed: false
+  - name: '%as'
+    doc: Author date, short format (YYYY-MM-DD)
+    consumed: false
+  - name: '%ah'
+    doc: Author date, human style (like the --date=human option of git-rev-list)
+    consumed: false
+  - name: '%cn'
+    doc: Committer name
+    consumed: false
+  - name: '%cN'
+    doc: Committer name (respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%ce'
+    doc: Committer email
+    consumed: false
+  - name: '%cE'
+    doc: Committer email (respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%cl'
+    doc: Committer email local-part (the part before the @ sign)
+    consumed: false
+  - name: '%cL'
+    doc: Committer local-part (see %cl) respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%cd'
+    doc: Committer date (format respects --date= option)
+    consumed: false
+  - name: '%cD'
+    doc: Committer date, RFC2822 style
+    consumed: false
+  - name: '%cr'
+    doc: Committer date, relative
+    consumed: false
+  - name: '%ct'
+    doc: Committer date, UNIX timestamp
+    consumed: false
+    note: 'Author time is used, not commit time: a rebased or cherry-picked change keeps its author time.'
+  - name: '%ci'
+    doc: Committer date, ISO 8601-like format
+    consumed: false
+  - name: '%cI'
+    doc: Committer date, strict ISO 8601 format
+    consumed: false
+  - name: '%cs'
+    doc: Committer date, short format (YYYY-MM-DD)
+    consumed: true
+    consumed_in:
+    - cli.py
+    - compare.py
+    use: Committer day of a run's revision (the ledger) and of described commits
+  - name: '%ch'
+    doc: Committer date, human style (like the --date=human option of git-rev-list)
+    consumed: false
+  - name: '%d'
+    doc: Ref names, like the --decorate option of git-log
+    consumed: false
+  - name: '%D'
+    doc: Ref names without the " (", ")" wrapping.
+    consumed: false
+  - name: '%(decorate)'
+    doc: Ref names with custom decorations.
+    consumed: false
+  - name: '%(describe)'
+    doc: Human-readable name, like git-describe; empty string for undescribable commits.
+    consumed: false
+  - name: '%S'
+    doc: Ref name given on the command line by which the commit was reached (like git log --source), only
+      works with git log
+    consumed: false
+  - name: '%e'
+    doc: Encoding
+    consumed: false
+  - name: '%s'
+    doc: Subject
+    consumed: true
+    consumed_in:
+    - compare.py
+    use: Subject of a described commit in cg-history's explanations
+  - name: '%f'
+    doc: Sanitized subject line, suitable for a filename
+    consumed: false
+  - name: '%b'
+    doc: Body
+    consumed: false
+    note: Message bodies are not read (trailers such as Co-authored-by are lost).
+  - name: '%B'
+    doc: Raw body (unwrapped subject and body)
+    consumed: false
+  - name: '%N'
+    doc: Commit notes
+    consumed: false
+  - name: '%GG'
+    doc: Raw verification message from GPG for a signed commit
+    consumed: false
+  - name: '%G?'
+    doc: Show "G" for a good (valid) signature, "B" for a bad signature, "U" for a good signature with
+      unknown validity, "X" for a good signature that has expired, "Y" for a good signature made by an
+      expired key, "R" for a good signature made by a revoked key, "E" if the signature cannot be checked
+      (e.g. missing key) and "N" for no signature
+    consumed: false
+  - name: '%GS'
+    doc: Show the name of the signer for a signed commit
+    consumed: false
+  - name: '%GK'
+    doc: Show the key used to sign a signed commit
+    consumed: false
+  - name: '%GF'
+    doc: Show the fingerprint of the key used to sign a signed commit
+    consumed: false
+  - name: '%GP'
+    doc: Show the fingerprint of the primary key whose subkey was used to sign a signed commit
+    consumed: false
+  - name: '%GT'
+    doc: Show the trust level for the key used to sign a signed commit
+    consumed: false
+  - name: '%gD'
+    doc: Reflog selector, e.g., refs/stash@{1} or refs/stash@{2 minutes ago}; the format follows the rules
+      described for the -g option.
+    consumed: false
+  - name: '%gd'
+    doc: Shortened reflog selector; same as %gD, but the refname portion is shortened for human readability
+      (so refs/heads/master becomes just master).
+    consumed: false
+  - name: '%gn'
+    doc: Reflog identity name
+    consumed: false
+  - name: '%gN'
+    doc: Reflog identity name (respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%ge'
+    doc: Reflog identity email
+    consumed: false
+  - name: '%gE'
+    doc: Reflog identity email (respecting .mailmap, see git-shortlog or git-blame)
+    consumed: false
+  - name: '%gs'
+    doc: Reflog subject
+    consumed: false
+  - name: '%(trailers)'
+    doc: Display the trailers of the body as interpreted by git-interpret-trailers.
+    consumed: false
+    note: Could give co-authors and reviewers.
+- id: format-literals
+  title: Literal placeholders of --format
+  description: Characters the format puts between the placeholders.
+  offered_by: pretty-formats.adoc, placeholders that expand to a single literal character
+  elements:
+  - name: '%n'
+    doc: Newline.
+    consumed: false
+  - name: '%%'
+    doc: A raw %.
+    consumed: false
+  - name: '%xNN'
+    doc: '%x followed by two hexadecimal digits is replaced with a byte with the hexadecimal digits''
+      value.'
+    consumed: true
+    consumed_in:
+    - compare.py
+    use: '%x01 and %x02 separate commits and fields in cg-history''s output (bytes that never occur in
+      a subject)'
+  - name: colour, padding and wrapping (%C..., %<(...), %>(...), %w(...), %m)
+    doc: 'Layout for people: colours, column widths, line wrapping, left and right marks.'
+    consumed: false
+- id: numstat
+  title: --numstat lines
+  description: 'One line per file a commit changed, after the commit''s header line: added, tab, deleted,
+    tab, path.'
+  offered_by: git diff --numstat, as git log prints it per commit
+  elements:
+  - name: added
+    doc: Number of lines added; - for a binary file.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: Summed per file into churn.added (a - counts 0)
+    maps_to:
+    - code:File
+  - name: deleted
+    doc: Number of lines deleted; - for a binary file.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: Summed per file into churn.deleted
+    maps_to:
+    - code:File
+  - name: path
+    doc: The file's path from the top of the checkout; quoted in C style when it holds unusual bytes (core.quotePath),
+      shown as old => new when renames are detected.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: The file of churn and co-change, kept only if it ends in one of git.suffixes; the commit's files
+      form its co-change pairs
+    maps_to:
+    - code:File
+    - code:co_changed
+    note: 'Quoted or renamed paths are not undone (git.config.md: --no-renames, core.quotePath).'
+- id: other-calls
+  title: What the other calls give back
+  elements:
+  - name: describe --tags --always
+    doc: The nearest tag, then -N-gHASH when the commit is N commits past it (FreeCAD now, weekly-2026.12.09-115-g3a62306260);
+      the abbreviated hash alone when no tag is reachable.
+    consumed: true
+    consumed_in:
+    - nightly.sh
+    - extract-git, extract-py, extract-cpp
+    use: rev of every run record; cg-history reads the hash back out of it
+    note: A tag added upstream changes the name of the same commit; cg-history resolves names to hashes.
+  - name: rev-parse --short=10 HEAD
+    doc: The commit hash, abbreviated to 10 characters or more if needed to be unique.
+    consumed: true
+    consumed_in:
+    - nightly.sh
+    use: The run folder's name (runs/DATE-PROJECT-HASH)
+  - name: status --porcelain --untracked-files=no
+    doc: 'One line per changed tracked file: two status letters (index, worktree), a space, the path;
+      stable across git versions.'
+    consumed: true
+    consumed_in:
+    - nightly.sh
+    use: 'Only whether there is any output: the checkout is synced only when there is none'
+  - name: ls-files
+    doc: Tracked paths, one per line, relative to the checkout.
+    consumed: true
+    consumed_in:
+    - extract-py
+    use: The Python files cg-extract-py parses (split on whitespace)
+    note: 'Split on whitespace and not NUL-separated: a path with a space or quoting would break (none
+      in the projects'' Python paths today).'
+  - name: ls-tree -r --name-only
+    doc: Every path in a commit's tree, one per line.
+    consumed: true
+    consumed_in:
+    - boundaries io.py
+    use: The .pyi stubs and named files cg-lift-boundaries reads at the run's revision
+  - name: show SHA:PATH
+    doc: The file's content in that commit.
+    consumed: true
+    consumed_in:
+    - boundaries io.py
+    use: The text cg-lift-boundaries parses, as of the run's revision
+  - name: log --name-only OLD..NEW
+    doc: Each commit's header (our format) followed by the paths it changed, one per line.
+    consumed: true
+    consumed_in:
+    - compare.py
+    use: 'cg-history: which files changed between two runs, to tell code changes from extractor changes'
+  - name: merge-base --is-ancestor
+    doc: 'Exit status only: 0 when the first commit is an ancestor of the second, 1 when not.'
+    consumed: true
+    consumed_in:
+    - compare.py
+    use: 'cg-history: whether a run''s revision is older than another''s'

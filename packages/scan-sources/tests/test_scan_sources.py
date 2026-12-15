@@ -24,6 +24,8 @@ def test_there_are_records():
     assert (RECORDS / "libclang.output.yaml") in FILES
     assert (RECORDS / "python-ast.config.yaml") in FILES
     assert (RECORDS / "python-ast.output.yaml") in FILES
+    assert (RECORDS / "git.config.yaml") in FILES
+    assert (RECORDS / "git.output.yaml") in FILES
     assert (RECORDS / "streams" / "cadcam.yaml") in FILES
 
 
@@ -92,6 +94,35 @@ def test_rst_entries_give_each_name_of_a_directive_its_first_sentence():
     got = rst_entries(rst, "class")
     assert got["Load"] == got["Store"] == "Variable references, see Name."
     assert got["Call"] == "A function call."
+
+
+def test_git_records_describe_the_installed_git():
+    import shutil
+
+    if not shutil.which("git"):
+        pytest.skip("no git")
+    from codegraph_scan_sources.gitlog import installed_version
+
+    for name in ("git.config.yaml", "git.output.yaml"):
+        assert load(RECORDS / name)["version"] == f"git {installed_version()}", (
+            f"{name}: git was upgraded; refresh (scan-sources/README.md)"
+        )
+
+
+def test_commit_placeholders_are_read_from_the_page():
+    from codegraph_scan_sources.gitlog import START, commit_placeholders
+
+    adoc = (
+        f"{START}\n+%H+:: commit hash\n+%aN+:: author name (respecting .mailmap, see\n"
+        "\tlinkgit:git-shortlog[1])\n++%(describe++`[:<option>,...]`++)++::\n"
+        "human-readable name, like linkgit:git-describe[1]; empty string.\n\n- Next section:\n"
+        "+%Z+:: not this one\n"
+    )
+    assert commit_placeholders(adoc) == [
+        ("%H", "Commit hash"),
+        ("%aN", "Author name (respecting .mailmap, see git-shortlog)"),
+        ("%(describe)", "Human-readable name, like git-describe; empty string."),
+    ]
 
 
 # ---- the checks themselves -------------------------------------------------------------

@@ -1,0 +1,361 @@
+# git configuration: what the git commands the night run calls offer, what codegraph passes, and
+# what it leaves unset. Hand-written. Schema: packages/scan-sources/linkml/scan_sources.yaml
+# (ToolConfig). The .md beside it is generated: `uv run cg-scan-sources render`.
+# Status: chosen (set on purpose), declined (considered and left unset, with a reason),
+# unreviewed (left unset, nobody has recorded looking at it). A reason is given only where one
+# was written down somewhere; `note` is our reading of what an option would change, not a
+# decision. `token` is checked against the code (packages/scan-sources/tests). git offers far
+# more than is listed: the options here are those that change what these calls give back.
+# This page is tool level; what each stream sets is under `stream_keys`.
+kind: tool_config
+tool: git
+title: git configuration - what is offered and what we set
+version: git 2.53.0
+as_of: codegraph@d7a07ea, 2026-12-15
+upstream:
+- name: git-log
+  url: https://git-scm.com/docs/git-log
+- name: git-fetch
+  url: https://git-scm.com/docs/git-fetch
+- name: git-merge
+  url: https://git-scm.com/docs/git-merge
+- name: git-describe
+  url: https://git-scm.com/docs/git-describe
+- name: git-config
+  url: https://git-scm.com/docs/git-config
+- name: gitmailmap
+  url: https://git-scm.com/docs/gitmailmap
+used_by:
+- scripts/nightly.sh (sync, run folder)
+- cg-extract-git
+- cg-extract-py
+- cg-extract-cpp
+- cg-history
+- cg-lift-boundaries
+summary: >-
+  The night run calls git in four ways. It syncs each project's checkout (only when nothing
+  local can be lost), names each run by the checkout's revision, reads the history of the
+  profile's paths with git log --numstat (cg-extract-git: churn per file and co-change pairs),
+  and reads trees and file lists at a revision (cg-extract-py's file list, cg-lift-boundaries'
+  files, cg-history's commits between two runs). git is the system's (Ubuntu) and runs with the
+  user's ordinary configuration; on 2026-12-15 no configuration key that changes these outputs
+  was set (log.*, diff.renames, core.quotePath, mailmap.*). cg-when also calls git blame, on
+  demand only; it is not covered here. How the output is read: git.output.md.
+watch:
+- scripts/nightly.sh
+- packages/extract-git/src/codegraph_extract_git/__init__.py
+- packages/extract-py/src/codegraph_extract_py/__init__.py
+- packages/extract-cpp/src/codegraph_extract_cpp/run.py
+- packages/history/src/codegraph_history/compare.py
+- packages/history/src/codegraph_history/cli.py
+- packages/boundaries/src/codegraph_boundaries/io.py
+groups:
+
+- id: setup
+  title: Which git, with which configuration
+  options:
+  - id: git-version
+    name: git --version
+    reach: setting
+    meaning: The installed git; options and output formats are those of its release.
+    default: The system's git.
+    ours: 2.53.0 (Ubuntu package)
+    status: unreviewed
+    note: Not pinned or checked by codegraph; an upgrade without a refresh fails the test.
+  - id: isolated-config
+    name: GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM
+    reach: setting
+    meaning: >-
+      Point git at another global configuration file, or skip the system one, so that the
+      user's settings do not apply.
+    default: The system, global (~/.gitconfig) and repository configuration all apply.
+    status: unreviewed
+    note: >-
+      Keys such as diff.renames, core.quotePath, log.showSignature or mailmap.file would change
+      what the calls give back. Today the explicit flags (--no-renames, the --format) cover the
+      ones that matter most; the rest would change silently.
+    token: GIT_CONFIG_
+
+- id: sync
+  title: Syncing a checkout (scripts/nightly.sh, step 1)
+  description: >-
+    Per project, before the build. The profile's sync.policy decides: follow fast-forwards a
+    branch, pin checks out a fixed ref.
+  options:
+  - id: clean-check
+    name: status --porcelain --untracked-files=no
+    reach: argument
+    meaning: >-
+      List changed tracked files in a stable format; with --untracked-files=no new files are
+      not listed.
+    default: Untracked files are listed too.
+    ours: 'Any output means "local changes" - the checkout is left as it is (return 3).'
+    status: chosen
+    reason: '"Only when nothing local can be lost" (nightly.sh, step 1).'
+    note: Untracked files do not block a sync; a fast-forward or checkout does not touch them.
+    token: status --porcelain --untracked-files=no
+  - id: fetch
+    name: fetch --quiet origin BRANCH
+    reach: argument
+    meaning: >-
+      Download the branch from origin and update origin/BRANCH; tags that point into the
+      fetched history come along (automatic tag following).
+    default: Fetch every branch the remote's refspec names.
+    status: chosen
+    token: fetch --quiet origin
+  - id: fast-forward
+    name: merge --ff-only
+    reach: argument
+    meaning: Move the branch to origin/BRANCH only if no merge commit is needed; fail otherwise.
+    default: Merge, creating a merge commit when the branches diverged.
+    status: chosen
+    reason: '"Only when nothing local can be lost" (nightly.sh, step 1).'
+    token: merge --ff-only
+  - id: pin
+    name: checkout --quiet REF
+    reach: argument
+    meaning: Check out a fixed tag or commit (a detached HEAD).
+    default: Not used for follow projects.
+    ours: The profile's sync.ref, for pin projects.
+    status: chosen
+    token: checkout --quiet
+  - id: submodules
+    name: --recurse-submodules / submodule update
+    reach: argument
+    meaning: Also move the submodules to the commits the new revision records.
+    default: Submodules stay where they are.
+    status: unreviewed
+    note: >-
+      FreeCAD and OpenSCAD have five submodules each (GSL, OndselSolver, coin, pivy,
+      AddonManager; Clipper2, OpenCSG, manifold, mimalloc, sanitizers-cmake). When upstream
+      moves one, the checkout keeps the old commit; the build and the C++ parse then see code
+      that does not match the revision named in the run.
+    token: recurse-submodules
+  - id: prune
+    name: fetch --prune
+    reach: argument
+    meaning: Remove remote-tracking branches that no longer exist on the remote.
+    default: Kept.
+    status: unreviewed
+    note: Only one branch is fetched; nothing else reads remote-tracking branches.
+    token: --prune
+
+- id: revision
+  title: Naming the revision of a run
+  options:
+  - id: describe
+    name: describe --tags --always
+    reach: argument
+    meaning: >-
+      Name a commit by the nearest tag reachable from it (lightweight tags too, with --tags),
+      plus the number of commits since and the abbreviated hash; with --always, the
+      abbreviated hash when no tag is reachable.
+    default: Only annotated tags; an error when none is reachable.
+    ours: The rev of every run record and of the night log.
+    status: chosen
+    token: '"describe", "--tags", "--always"'
+  - id: short-hash
+    name: rev-parse --short=10 HEAD
+    reach: argument
+    meaning: The checkout's commit hash, abbreviated to at least 10 characters.
+    default: The full hash.
+    ours: The run folder's name (runs/DATE-PROJECT-HASH).
+    status: chosen
+    token: rev-parse --short=10 HEAD
+
+- id: history
+  title: Reading history (cg-extract-git)
+  description: >-
+    One git log over the whole history of the profile's git.paths, parsed as it streams.
+    Only files whose name ends in one of git.suffixes are counted.
+  options:
+  - id: no-merges
+    name: --no-merges
+    reach: argument
+    meaning: Leave out commits with more than one parent.
+    default: Merges are listed.
+    status: chosen
+    note: >-
+      git log prints no file list for a merge unless asked (--diff-merges), so merges would
+      add nothing but to the run record's commit count.
+    token: '"--no-merges"'
+  - id: numstat
+    name: --numstat
+    reach: argument
+    meaning: For each file a commit changed, lines added, lines deleted and the path.
+    default: No file list.
+    status: chosen
+    token: '"--numstat"'
+  - id: no-renames
+    name: --no-renames
+    reach: argument
+    meaning: Do not detect renames; a renamed file is a deletion and an addition.
+    default: Detected (diff.renames is true by default since git 2.9).
+    status: chosen
+    note: >-
+      A renamed file starts its history again (docs/extraction-tools.md, section 5). With
+      detection, numstat prints "old => new" paths, which the parser does not read.
+    token: '"--no-renames"'
+  - id: format
+    name: --format=@@%H%x09%at%x09%aN
+    reach: argument
+    meaning: >-
+      One header line per commit in our own layout: a marker, the hash, the author time and
+      the author name (see git.output.md, commit placeholders).
+    default: The medium format (several lines, for people).
+    ours: '"@@" hash, tab, author time, tab, author name'
+    status: chosen
+    token: --format=@@%H\t%at\t%aN
+  - id: first-parent
+    name: --first-parent
+    reach: argument
+    meaning: Follow only the first parent of merges, i.e. the history of the branch itself.
+    default: Every commit reachable.
+    status: unreviewed
+    note: Would drop the commits of merged branches and count each merge as one change instead.
+    token: --first-parent
+  - id: whitespace
+    name: -w / --ignore-all-space
+    reach: argument
+    meaning: Ignore whitespace when comparing lines, so reformatting does not count.
+    default: Every changed line counts.
+    status: unreviewed
+    note: >-
+      Mass reformatting adds churn to every file it touches; --max-files keeps it out of
+      co-change but not out of churn.
+    token: '"-w"'
+  - id: nul-separated
+    name: -z / core.quotePath=false
+    reach: argument
+    meaning: >-
+      Separate fields with NUL and print paths as they are. Otherwise a path with unusual
+      characters (by default any byte above 0x7F) is quoted, in C style, in double quotes.
+    default: Quoted.
+    status: unreviewed
+    note: >-
+      A quoted path would not match its File in the graph. OpenSCAD has 32 such paths, all
+      under tests/ (outside its git.paths); FreeCAD and LinuxCNC have none.
+    token: core.quotePath
+  - id: mailmap
+    name: .mailmap / mailmap.file
+    reach: setting
+    meaning: >-
+      Map the names and emails authors used over the years to one canonical identity;
+      %aN uses it.
+    default: The checkout's .mailmap, if it has one.
+    status: unreviewed
+    note: None of the checkouts has one, so the same person under two spellings counts twice.
+    token: mailmap.file
+  - id: since
+    name: cg-extract-git --since
+    reach: argument
+    meaning: Only commits after this date (git log --since).
+    default: All history.
+    ours: Not passed by the night run.
+    status: unreviewed
+    note: Every night reads the whole history again.
+  - id: max-files
+    name: cg-extract-git --max-files
+    reach: argument
+    meaning: >-
+      codegraph's own: a commit that touches more files than this adds no co-change pairs (it
+      still counts as churn).
+    default: '30'
+    ours: '30'
+    status: chosen
+    reason: Such commits are mass reformatting and moves (cg-extract-git's docstring).
+    token: '"--max-files", type=int, default=30'
+  - id: min-pair
+    name: cg-extract-git --min-pair
+    reach: argument
+    meaning: codegraph's own - a file pair is written only if changed together this often.
+    default: '3'
+    ours: '3'
+    status: chosen
+    token: '"--min-pair", type=int, default=3'
+
+- id: trees
+  title: Reading files and commits at a revision
+  options:
+  - id: ls-files
+    name: ls-files PATHSPEC...
+    reach: argument
+    meaning: The tracked files of the working tree that match the pathspecs.
+    default: Every tracked file.
+    ours: The profile's python.paths (cg-extract-py).
+    status: chosen
+    token: '"ls-files"'
+  - id: ls-tree
+    name: ls-tree -r --name-only SHA
+    reach: argument
+    meaning: Every file path in the commit's tree, recursively.
+    default: One level, with modes and object names.
+    ours: cg-lift-boundaries, to find the .pyi stubs and named files at the run's revision.
+    status: chosen
+    token: '"ls-tree", "-r", "--name-only"'
+  - id: show-blob
+    name: show SHA:PATH
+    reach: argument
+    meaning: A file's content as it was in that commit.
+    default: Not applicable.
+    ours: cg-lift-boundaries reads the files at the run's revision, not the working tree.
+    status: chosen
+    token: '"show", f"{sha}:{p}"'
+  - id: commits-between
+    name: log --no-merges --no-renames --name-only OLD..NEW
+    reach: argument
+    meaning: The commits reachable from NEW but not OLD, each with the paths it changed.
+    default: Not applicable.
+    ours: cg-history, to tell a fact that changed with the code from one the extractor changed.
+    status: chosen
+    token: '"--name-only"'
+  - id: verify
+    name: rev-parse --verify REV^{commit}
+    reach: argument
+    meaning: The full hash of a revision, or an error if it is not a commit.
+    default: Not applicable.
+    ours: cg-history turns the run's described rev back into a hash.
+    status: chosen
+    token: '"rev-parse", "--verify"'
+  - id: is-ancestor
+    name: merge-base --is-ancestor A B
+    reach: argument
+    meaning: Exit status 0 if A is an ancestor of B, 1 if not.
+    default: Not applicable.
+    ours: cg-history, to tell whether one run is older than another in history.
+    status: chosen
+    token: '"merge-base", "--is-ancestor"'
+  - id: commit-day
+    name: log -1 --format=%cs REV
+    reach: argument
+    meaning: The committer date of one commit, as YYYY-MM-DD.
+    default: Not applicable.
+    ours: cg-history's ledger records the day of each run's revision.
+    status: chosen
+    token: '"--format=%cs"'
+
+stream_keys:
+  description: >-
+    Profile keys each stream sets for each of its projects (codegraph_schema/projects/*.toml).
+    Every key a profile sets under [git] and [sync] must be listed here (checked). root is
+    listed too: it is the checkout every call runs in.
+  sections: [git, sync]
+  keys:
+  - key: root
+    meaning: The checkout, with full history (git log reads all of it).
+    default: Required.
+  - key: git.paths
+    meaning: Pathspecs whose history is read (git log -- PATHS).
+    default: src
+  - key: git.suffixes
+    meaning: File name endings counted; other files in the log are skipped.
+    default: .cpp, .cxx, .h, .hpp, .py, .pyi, .ui, .xml (CODE_SUFFIXES)
+  - key: sync.policy
+    meaning: follow (fast-forward sync.branch) or pin (check out sync.ref).
+    default: Required for the sync step.
+  - key: sync.branch
+    meaning: The branch a follow project must be on and is fast-forwarded to.
+    default: Required for follow.
+  - key: sync.ref
+    meaning: The tag or commit a pin project is checked out at.
+    default: Required for pin.

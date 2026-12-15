@@ -38,7 +38,7 @@ Streams: [cadcam](streams/cadcam.md).
 | libclang (C, C++) | [libclang.config.md](libclang.config.md) | [libclang.output.md](libclang.output.md) | pilot, 2026-12-15 |
 | compile database (the projects' builds) | - | - | planned |
 | Python `ast` | [python-ast.config.md](python-ast.config.md) | [python-ast.output.md](python-ast.output.md) | 2026-12-15 |
-| git | - | - | planned |
+| git | [git.config.md](git.config.md) | [git.output.md](git.output.md) | 2026-12-15 |
 
 ## Checks (`packages/scan-sources/tests`, `uv run cg-scan-sources check`)
 
@@ -76,3 +76,15 @@ their source.
    signature of `ast.parse` and the compile flags by hand.
 
 The meanings are the Python documentation's (PSF licence), quoted with their source.
+
+## Refreshing after a version change (git)
+
+1. Fetch `Documentation/pretty-formats.adoc` for the installed release (`v2.53.0` now), e.g.
+   `https://raw.githubusercontent.com/git/git/v2.53.0/Documentation/pretty-formats.adoc`.
+2. `uv run cg-scan-sources refresh-git path/to/pretty-formats.adoc`: rewrites the commit
+   placeholders of `git.output.yaml` (names, meanings, consumed), keeps the hand fields, sets
+   `version` from `git --version`, and renders.
+3. Update `version` and `as_of` in `git.config.yaml` and review its options against the new
+   release notes by hand; the other groups of `git.output.yaml` are hand-written.
+
+The meanings are git's documentation (GPL-2.0), quoted with their source.

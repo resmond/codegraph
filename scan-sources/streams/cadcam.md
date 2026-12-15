@@ -10,6 +10,24 @@ The programme around cadcam-kg: FreeCAD, OpenSCAD, LinuxCNC and NodeGraphQt as u
 
 Values come from the projects' profiles (`packages/schema/src/codegraph_schema/projects/`); what each key does, and what codegraph does the same for every stream, is on the tool pages. A project with no value for any key of a tool does not use that tool.
 
+## git
+
+Tool page: [git.config.md](../git.config.md)
+
+| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core |
+|---|---|---|---|---|---|
+| `root` | `~/src/FreeCAD` | `~/src/openscad` | `~/src/linuxcnc` | `~/src/NodeGraphQt` | `~/src/graphkit-core` |
+| `git.paths` | `src` | `src` | `src`, `lib/python`, `share/qtvcp`, `docs/src` | `NodeGraphQt` | `src` |
+| `git.suffixes` | `.cpp`, `.cxx`, `.h`, `.hpp`, `.py`, `.pyi`, `.ui`, `.xml` | `.cc`, `.cpp`, `.c`, `.h`, `.hpp`, `.y`, `.l`, `.ui` | `.c`, `.cc`, `.cpp`, `.h`, `.hh`, `.hpp`, `.comp`, `.py`, `.ui`, `.adoc` | `.py` | `.py` |
+| `sync.policy` | `follow` | `follow` | `follow` | `pin` | `follow` |
+| `sync.branch` | `main` | `master` | `master` |  | `main` |
+| `sync.ref` |  |  |  | `v0.6.44` |  |
+
+Notes from the profiles:
+
+- freecad `sync.policy`: fast-forward the branch when the checkout is clean
+- nodegraphqt `sync.policy`: check out this tag; move it when qt-graphkit moves
+
 ## libclang
 
 Tool page: [libclang.config.md](../libclang.config.md)

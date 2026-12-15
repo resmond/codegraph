@@ -58,7 +58,9 @@ carries the design forward to the other tools the night run's parse depends on.
    - *Output:* the node classes of `ast` in 3.13, generated from the installed module, with the
      meaning from the Python documentation (cite the source, PSF licence), and the nodes
      `extract-py` consumes and what they feed.
-2. **git** (`cg-extract-git`, `cg-history`, the night run's sync).
+2. **git** (`cg-extract-git`, `cg-history`, the night run's sync). *Done 2026-12-15:*
+   `git.config.yaml` / `.output.yaml`, `cg-scan-sources refresh-git`; also covers the run's
+   revision names, `cg-extract-py`'s file list and `cg-lift-boundaries`' reads at a revision.
    - *Config:* the flags of `git log` (`--numstat`, `--no-merges`, `--no-renames`, `--format`),
      `describe`, `merge-base`, `fetch` / `merge --ff-only`, with everything relevant they offer
      and leave unset (rename detection, `--first-parent`, mailmap, and so on).

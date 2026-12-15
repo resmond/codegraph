@@ -6,6 +6,8 @@ cg-scan-sources refresh-libclang HDR   rebuild the generated groups of libclang.
                                        from the installed bindings and Index.h (path HDR)
 cg-scan-sources refresh-ast RST        rebuild the generated groups of python-ast.output.yaml
                                        from the interpreter's ast module and ast.rst (path RST)
+cg-scan-sources refresh-git ADOC       rebuild the commit placeholders of git.output.yaml from
+                                       git's pretty-formats.adoc (path ADOC)
 """
 
 from __future__ import annotations
@@ -85,6 +87,25 @@ def cmd_refresh_ast(rst: Path) -> int:
     return cmd_render(False)
 
 
+GIT_HEADER = """\
+# git output: what the git commands the night run calls give back, their documented meaning, and
+# what codegraph uses. Schema: packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md
+# is generated. The group marked `generated: true` is rewritten by `uv run cg-scan-sources
+# refresh-git pretty-formats.adoc`: edit only `use`, `maps_to`, `note` and `name_clash` there.
+# Meanings are the first sentence of git's documentation (GPL-2.0), quoted with their source.
+"""
+
+
+def cmd_refresh_git(adoc: Path) -> int:
+    from .gitlog import refresh
+
+    p = RECORDS / "git.output.yaml"
+    doc = refresh(load(p), adoc.read_text())
+    p.write_text(GIT_HEADER + yaml.safe_dump(doc, sort_keys=False, width=100, allow_unicode=True))
+    print(f"refreshed {p}")
+    return cmd_render(False)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -95,11 +116,15 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("header", type=Path)
     t = sub.add_parser("refresh-ast")
     t.add_argument("rst", type=Path)
+    g = sub.add_parser("refresh-git")
+    g.add_argument("adoc", type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "render":
         return cmd_render(a.check)
     if a.cmd == "check":
         return cmd_check()
+    if a.cmd == "refresh-git":
+        return cmd_refresh_git(a.adoc)
     if a.cmd == "refresh-ast":
         return cmd_refresh_ast(a.rst)
     return cmd_refresh_libclang(a.header)
