@@ -11,7 +11,7 @@ kind: tool_config
 tool: git
 title: git configuration - what is offered and what we set
 version: git 2.53.0
-as_of: codegraph@d7a07ea, 2026-12-15
+as_of: codegraph@6fbe3b3, 2026-12-15 (options reviewed)
 upstream:
 - name: git-log
   url: https://git-scm.com/docs/git-log
@@ -60,7 +60,9 @@ groups:
     meaning: The installed git; options and output formats are those of its release.
     default: The system's git.
     ours: 2.53.0 (Ubuntu package)
-    status: unreviewed
+    status: declined
+    reason: >-
+      Not pinned: the test fails when git is upgraded without a refresh (review 2026-12-15).
     note: Not pinned or checked by codegraph; an upgrade without a refresh fails the test.
   - id: isolated-config
     name: GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM
@@ -69,7 +71,9 @@ groups:
       Point git at another global configuration file, or skip the system one, so that the
       user's settings do not apply.
     default: The system, global (~/.gitconfig) and repository configuration all apply.
-    status: unreviewed
+    status: declined
+    reason: >-
+      The explicit flags cover the keys that matter, and nothing relevant is set (review 2026-12-15).
     note: >-
       Keys such as diff.renames, core.quotePath, log.showSignature or mailmap.file would change
       what the calls give back. Today the explicit flags (--no-renames, the --format) cover the
@@ -124,19 +128,21 @@ groups:
     reach: argument
     meaning: Also move the submodules to the commits the new revision records.
     default: Submodules stay where they are.
-    status: unreviewed
+    ours: git submodule update --init --recursive, after each fast-forward or pinned checkout
+    status: chosen
+    reason: >-
+      So that the build and the C++ parse see the submodule commits the synced revision records (review 2026-12-15).
     note: >-
-      FreeCAD and OpenSCAD have five submodules each (GSL, OndselSolver, coin, pivy,
-      AddonManager; Clipper2, OpenCSG, manifold, mimalloc, sanitizers-cmake). When upstream
-      moves one, the checkout keeps the old commit; the build and the C++ parse then see code
-      that does not match the revision named in the run.
-    token: recurse-submodules
+      Without it, a bumped submodule also shows as a local change, and the next night's clean check would leave the checkout as it is.
+    token: submodule update --init --recursive
   - id: prune
     name: fetch --prune
     reach: argument
     meaning: Remove remote-tracking branches that no longer exist on the remote.
     default: Kept.
-    status: unreviewed
+    status: declined
+    reason: >-
+      Nothing reads the other remote-tracking branches (review 2026-12-15).
     note: Only one branch is fetched; nothing else reads remote-tracking branches.
     token: --prune
 
@@ -211,7 +217,9 @@ groups:
     reach: argument
     meaning: Follow only the first parent of merges, i.e. the history of the branch itself.
     default: Every commit reachable.
-    status: unreviewed
+    status: declined
+    reason: >-
+      Co-change needs each commit of a merged branch (review 2026-12-15).
     note: Would drop the commits of merged branches and count each merge as one change instead.
     token: --first-parent
   - id: whitespace
@@ -219,7 +227,9 @@ groups:
     reach: argument
     meaning: Ignore whitespace when comparing lines, so reformatting does not count.
     default: Every changed line counts.
-    status: unreviewed
+    status: declined
+    reason: >-
+      A reformat is still a change people had to review; ignoring it would drop about 1.4% of FreeCAD's file lines (5,481 of 398,335) and make the read 18% slower, 149 s instead of 126 s (review 2026-12-15).
     note: >-
       Mass reformatting adds churn to every file it touches; --max-files keeps it out of
       co-change but not out of churn.
@@ -231,11 +241,13 @@ groups:
       Separate fields with NUL and print paths as they are. Otherwise a path with unusual
       characters (by default any byte above 0x7F) is quoted, in C style, in double quotes.
     default: Quoted.
-    status: unreviewed
+    ours: -c core.quotePath=false (cg-extract-git)
+    status: chosen
+    reason: >-
+      A non-ASCII path must match its File in the graph; one argument does it (review 2026-12-15).
     note: >-
-      A quoted path would not match its File in the graph. OpenSCAD has 32 such paths, all
-      under tests/ (outside its git.paths); FreeCAD and LinuxCNC have none.
-    token: core.quotePath
+      Paths with a tab, newline or double quote are still quoted; -z would cover those but needs a new parser. cg-history's --name-only read is not changed.
+    token: core.quotePath=false
   - id: mailmap
     name: .mailmap / mailmap.file
     reach: setting
@@ -243,7 +255,9 @@ groups:
       Map the names and emails authors used over the years to one canonical identity;
       %aN uses it.
     default: The checkout's .mailmap, if it has one.
-    status: unreviewed
+    status: declined
+    reason: >-
+      No checkout has one upstream; writing our own would be a private correction of their history (review 2026-12-15).
     note: None of the checkouts has one, so the same person under two spellings counts twice.
     token: mailmap.file
   - id: since
@@ -252,7 +266,9 @@ groups:
     meaning: Only commits after this date (git log --since).
     default: All history.
     ours: Not passed by the night run.
-    status: unreviewed
+    status: declined
+    reason: >-
+      First and last change per file need the whole history; the read takes about 2 minutes for FreeCAD (review 2026-12-15).
     note: Every night reads the whole history again.
   - id: max-files
     name: cg-extract-git --max-files

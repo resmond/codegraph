@@ -3,7 +3,7 @@
 <!-- Generated from git.config.yaml by `uv run cg-scan-sources render`. Do not edit. -->
 
 **Version described:** git 2.53.0  
-**Checked against:** codegraph@d7a07ea, 2026-12-15  
+**Checked against:** codegraph@6fbe3b3, 2026-12-15 (options reviewed)  
 **Run by:** `scripts/nightly.sh (sync, run folder)`, `cg-extract-git`, `cg-extract-py`, `cg-extract-cpp`, `cg-history`, `cg-lift-boundaries`  
 **Upstream:** [git-log](https://git-scm.com/docs/git-log); [git-fetch](https://git-scm.com/docs/git-fetch); [git-merge](https://git-scm.com/docs/git-merge); [git-describe](https://git-scm.com/docs/git-describe); [git-config](https://git-scm.com/docs/git-config); [gitmailmap](https://git-scm.com/docs/gitmailmap)
 
@@ -15,19 +15,19 @@ Status: **chosen** = set on purpose; **declined** = considered and left unset, w
 
 | Status | Options |
 |---|---|
-| chosen | 19 |
-| declined | 0 |
-| unreviewed | 9 |
+| chosen | 21 |
+| declined | 7 |
+| unreviewed | 0 |
 
 ## Which git, with which configuration
 
 | Option | Status | Ours | Default | Meaning |
 |---|---|---|---|---|
-| `git --version` - setting | unreviewed | 2.53.0 (Ubuntu package) | The system's git. | The installed git; options and output formats are those of its release. |
-| `GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM` - setting | unreviewed |  | The system, global (~/.gitconfig) and repository configuration all apply. | Point git at another global configuration file, or skip the system one, so that the user's settings do not apply. |
+| `git --version` - setting | declined | 2.53.0 (Ubuntu package) | The system's git. | The installed git; options and output formats are those of its release. |
+| `GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM` - setting | declined |  | The system, global (~/.gitconfig) and repository configuration all apply. | Point git at another global configuration file, or skip the system one, so that the user's settings do not apply. |
 
-- `git --version` - note: Not pinned or checked by codegraph; an upgrade without a refresh fails the test.
-- `GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM` - note: Keys such as diff.renames, core.quotePath, log.showSignature or mailmap.file would change what the calls give back. Today the explicit flags (--no-renames, the --format) cover the ones that matter most; the rest would change silently.
+- `git --version` - why: Not pinned: the test fails when git is upgraded without a refresh (review 2026-12-15).; note: Not pinned or checked by codegraph; an upgrade without a refresh fails the test.
+- `GIT_CONFIG_GLOBAL / GIT_CONFIG_NOSYSTEM` - why: The explicit flags cover the keys that matter, and nothing relevant is set (review 2026-12-15).; note: Keys such as diff.renames, core.quotePath, log.showSignature or mailmap.file would change what the calls give back. Today the explicit flags (--no-renames, the --format) cover the ones that matter most; the rest would change silently.
 
 ## Syncing a checkout (scripts/nightly.sh, step 1)
 
@@ -39,13 +39,13 @@ Per project, before the build. The profile's sync.policy decides: follow fast-fo
 | `fetch --quiet origin BRANCH` - argument | chosen |  | Fetch every branch the remote's refspec names. | Download the branch from origin and update origin/BRANCH; tags that point into the fetched history come along (automatic tag following). |
 | `merge --ff-only` - argument | chosen |  | Merge, creating a merge commit when the branches diverged. | Move the branch to origin/BRANCH only if no merge commit is needed; fail otherwise. |
 | `checkout --quiet REF` - argument | chosen | The profile's sync.ref, for pin projects. | Not used for follow projects. | Check out a fixed tag or commit (a detached HEAD). |
-| `--recurse-submodules / submodule update` - argument | unreviewed |  | Submodules stay where they are. | Also move the submodules to the commits the new revision records. |
-| `fetch --prune` - argument | unreviewed |  | Kept. | Remove remote-tracking branches that no longer exist on the remote. |
+| `--recurse-submodules / submodule update` - argument | chosen | git submodule update --init --recursive, after each fast-forward or pinned checkout | Submodules stay where they are. | Also move the submodules to the commits the new revision records. |
+| `fetch --prune` - argument | declined |  | Kept. | Remove remote-tracking branches that no longer exist on the remote. |
 
 - `status --porcelain --untracked-files=no` - why: "Only when nothing local can be lost" (nightly.sh, step 1).; note: Untracked files do not block a sync; a fast-forward or checkout does not touch them.
 - `merge --ff-only` - why: "Only when nothing local can be lost" (nightly.sh, step 1).
-- `--recurse-submodules / submodule update` - note: FreeCAD and OpenSCAD have five submodules each (GSL, OndselSolver, coin, pivy, AddonManager; Clipper2, OpenCSG, manifold, mimalloc, sanitizers-cmake). When upstream moves one, the checkout keeps the old commit; the build and the C++ parse then see code that does not match the revision named in the run.
-- `fetch --prune` - note: Only one branch is fetched; nothing else reads remote-tracking branches.
+- `--recurse-submodules / submodule update` - why: So that the build and the C++ parse see the submodule commits the synced revision records (review 2026-12-15).; note: Without it, a bumped submodule also shows as a local change, and the next night's clean check would leave the checkout as it is.
+- `fetch --prune` - why: Nothing reads the other remote-tracking branches (review 2026-12-15).; note: Only one branch is fetched; nothing else reads remote-tracking branches.
 
 ## Naming the revision of a run
 
@@ -64,21 +64,21 @@ One git log over the whole history of the profile's git.paths, parsed as it stre
 | `--numstat` - argument | chosen |  | No file list. | For each file a commit changed, lines added, lines deleted and the path. |
 | `--no-renames` - argument | chosen |  | Detected (diff.renames is true by default since git 2.9). | Do not detect renames; a renamed file is a deletion and an addition. |
 | `--format=@@%H%x09%at%x09%aN` - argument | chosen | "@@" hash, tab, author time, tab, author name | The medium format (several lines, for people). | One header line per commit in our own layout: a marker, the hash, the author time and the author name (see git.output.md, commit placeholders). |
-| `--first-parent` - argument | unreviewed |  | Every commit reachable. | Follow only the first parent of merges, i.e. the history of the branch itself. |
-| `-w / --ignore-all-space` - argument | unreviewed |  | Every changed line counts. | Ignore whitespace when comparing lines, so reformatting does not count. |
-| `-z / core.quotePath=false` - argument | unreviewed |  | Quoted. | Separate fields with NUL and print paths as they are. Otherwise a path with unusual characters (by default any byte above 0x7F) is quoted, in C style, in double quotes. |
-| `.mailmap / mailmap.file` - setting | unreviewed |  | The checkout's .mailmap, if it has one. | Map the names and emails authors used over the years to one canonical identity; %aN uses it. |
-| `cg-extract-git --since` - argument | unreviewed | Not passed by the night run. | All history. | Only commits after this date (git log --since). |
+| `--first-parent` - argument | declined |  | Every commit reachable. | Follow only the first parent of merges, i.e. the history of the branch itself. |
+| `-w / --ignore-all-space` - argument | declined |  | Every changed line counts. | Ignore whitespace when comparing lines, so reformatting does not count. |
+| `-z / core.quotePath=false` - argument | chosen | -c core.quotePath=false (cg-extract-git) | Quoted. | Separate fields with NUL and print paths as they are. Otherwise a path with unusual characters (by default any byte above 0x7F) is quoted, in C style, in double quotes. |
+| `.mailmap / mailmap.file` - setting | declined |  | The checkout's .mailmap, if it has one. | Map the names and emails authors used over the years to one canonical identity; %aN uses it. |
+| `cg-extract-git --since` - argument | declined | Not passed by the night run. | All history. | Only commits after this date (git log --since). |
 | `cg-extract-git --max-files` - argument | chosen | 30 | 30 | codegraph's own: a commit that touches more files than this adds no co-change pairs (it still counts as churn). |
 | `cg-extract-git --min-pair` - argument | chosen | 3 | 3 | codegraph's own - a file pair is written only if changed together this often. |
 
 - `--no-merges` - note: git log prints no file list for a merge unless asked (--diff-merges), so merges would add nothing but to the run record's commit count.
 - `--no-renames` - note: A renamed file starts its history again (docs/extraction-tools.md, section 5). With detection, numstat prints "old => new" paths, which the parser does not read.
-- `--first-parent` - note: Would drop the commits of merged branches and count each merge as one change instead.
-- `-w / --ignore-all-space` - note: Mass reformatting adds churn to every file it touches; --max-files keeps it out of co-change but not out of churn.
-- `-z / core.quotePath=false` - note: A quoted path would not match its File in the graph. OpenSCAD has 32 such paths, all under tests/ (outside its git.paths); FreeCAD and LinuxCNC have none.
-- `.mailmap / mailmap.file` - note: None of the checkouts has one, so the same person under two spellings counts twice.
-- `cg-extract-git --since` - note: Every night reads the whole history again.
+- `--first-parent` - why: Co-change needs each commit of a merged branch (review 2026-12-15).; note: Would drop the commits of merged branches and count each merge as one change instead.
+- `-w / --ignore-all-space` - why: A reformat is still a change people had to review; ignoring it would drop about 1.4% of FreeCAD's file lines (5,481 of 398,335) and make the read 18% slower, 149 s instead of 126 s (review 2026-12-15).; note: Mass reformatting adds churn to every file it touches; --max-files keeps it out of co-change but not out of churn.
+- `-z / core.quotePath=false` - why: A non-ASCII path must match its File in the graph; one argument does it (review 2026-12-15).; note: Paths with a tab, newline or double quote are still quoted; -z would cover those but needs a new parser. cg-history's --name-only read is not changed.
+- `.mailmap / mailmap.file` - why: No checkout has one upstream; writing our own would be a private correction of their history (review 2026-12-15).; note: None of the checkouts has one, so the same person under two spellings counts twice.
+- `cg-extract-git --since` - why: First and last change per file need the whole history; the read takes about 2 minutes for FreeCAD (review 2026-12-15).; note: Every night reads the whole history again.
 - `cg-extract-git --max-files` - why: Such commits are mass reformatting and moves (cg-extract-git's docstring).
 
 ## Reading files and commits at a revision

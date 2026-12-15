@@ -316,7 +316,7 @@ groups:
     maps_to:
     - code:File
     - code:co_changed
-    note: 'Quoted or renamed paths are not undone (git.config.md: --no-renames, core.quotePath).'
+    note: 'Non-ASCII paths come out as UTF-8 (core.quotePath=false); a path with a tab, newline or double quote is still quoted, and renames are not detected (git.config.md).'
 - id: other-calls
   title: What the other calls give back
   elements:

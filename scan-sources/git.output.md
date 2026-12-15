@@ -132,7 +132,7 @@ Offered by: git diff --numstat, as git log prints it per commit
 |---|---|---|---|---|
 | `added` | Number of lines added; - for a binary file. | Summed per file into churn.added (a - counts 0) | code:File | __init__.py |
 | `deleted` | Number of lines deleted; - for a binary file. | Summed per file into churn.deleted | code:File | __init__.py |
-| `path` | The file's path from the top of the checkout; quoted in C style when it holds unusual bytes (core.quotePath), shown as old => new when renames are detected. | The file of churn and co-change, kept only if it ends in one of git.suffixes; the commit's files form its co-change pairs (Quoted or renamed paths are not undone (git.config.md: --no-renames, core.quotePath).) | code:File, code:co_changed | __init__.py |
+| `path` | The file's path from the top of the checkout; quoted in C style when it holds unusual bytes (core.quotePath), shown as old => new when renames are detected. | The file of churn and co-change, kept only if it ends in one of git.suffixes; the commit's files form its co-change pairs (Non-ASCII paths come out as UTF-8 (core.quotePath=false); a path with a tab, newline or double quote is still quoted, and renames are not detected (git.config.md).) | code:File, code:co_changed | __init__.py |
 
 <a id="other-calls"></a>
 

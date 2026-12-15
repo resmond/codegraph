@@ -47,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
         "git",
         "-C",
         str(freecad),
+        "-c",
+        "core.quotePath=false",  # non-ASCII paths as UTF-8, so that they match their File
         "log",
         "--no-merges",
         "--numstat",
@@ -56,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         *(proj.git_paths or ["src"]),
     ]
     if a.since:
-        cmd.insert(4, f"--since={a.since}")
+        cmd.insert(cmd.index("log") + 1, f"--since={a.since}")
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, errors="replace")
 
     commits = Counter()

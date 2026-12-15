@@ -140,12 +140,16 @@ sync_project() {
     [[ "$(git -C "$root" rev-parse HEAD)" == "$(git -C "$root" rev-parse "$target^{commit}")" ]] \
       && { echo "at $target (pinned)"; return 0; }
     if ((DRY)); then echo "dry run: clean - would check out $target"; return 0; fi
-    git -C "$root" checkout --quiet "$target" && echo "checked out $target (pinned)"; return
+    git -C "$root" checkout --quiet "$target" && git -C "$root" submodule update --init --recursive --quiet \
+      && echo "checked out $target (pinned)"; return
   fi
   branch=$(git -C "$root" rev-parse --abbrev-ref HEAD)
   [[ "$branch" == "$target" ]] || { echo "not on $target ($branch)"; return 3; }
   if ((DRY)); then echo "dry run: clean on $target - would fast-forward to origin/$target"; return 0; fi
+  # submodules follow the revision, or the build and the parse see the old ones (and the next
+  # night's clean check sees them as local changes)
   git -C "$root" fetch --quiet origin "$target" && git -C "$root" merge --ff-only --quiet "origin/$target" \
+    && git -C "$root" submodule update --init --recursive --quiet \
     && echo "now at $(git -C "$root" describe --tags --always)"
 }
 
