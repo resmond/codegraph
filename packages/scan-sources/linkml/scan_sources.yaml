@@ -1,9 +1,13 @@
 # scan-sources schema (LinkML): the records in scan-sources/ at the repository root.
-# Two kinds of file per outside tool that the extractors parse with:
-#   <tool>.config.yaml  - ToolConfig: what the tool offers to set, what we set, where, and why;
-#                         also what we leave unset (status declined or unreviewed).
+# Tool level, two files per outside tool that the extractors parse with:
+#   <tool>.config.yaml  - ToolConfig: what the tool offers to set, what codegraph's code sets,
+#                         where, and why; what it leaves unset (declined or unreviewed); and the
+#                         profile keys each stream sets (stream_keys).
 #   <tool>.output.yaml  - ToolOutput: what the tool gives back and its documented meaning;
 #                         which parts the extractors consume and which graph elements they feed.
+# Stream level, one file per stream (a programme's set of projects with its own graph):
+#   streams/<stream>.yaml - Stream: its projects; its page shows their profiles' values for every
+#                         tool's stream keys.
 # The .md beside each file is generated (`uv run cg-scan-sources render`); never edit it.
 # Checked by packages/scan-sources/tests: records validate here, the .md files are current,
 # and the recorded values agree with the code and the project profiles.
@@ -57,6 +61,36 @@ classes:
     tree_root: true
     attributes:
       groups: {range: OptionGroup, multivalued: true, inlined_as_list: true, required: true}
+      stream_keys: {range: StreamKeys, inlined: true}
+
+  StreamKeys:
+    description: The profile keys a stream sets for this tool; their values are stream level.
+    attributes:
+      description: {}
+      sections:
+        multivalued: true
+        description: Profile sections whose every key must be listed (checked).
+      keys: {range: StreamKey, multivalued: true, inlined_as_list: true, required: true}
+
+  StreamKey:
+    attributes:
+      key: {required: true, description: "Dotted profile key, e.g. cpp.compiler."}
+      meaning: {required: true}
+      default: {description: "What happens when a profile does not set it."}
+
+  Stream:
+    tree_root: true
+    description: A programme's set of projects, loaded into its own graph.
+    attributes:
+      kind: {required: true, description: "stream"}
+      stream: {required: true, description: "Short id."}
+      title: {required: true}
+      as_of: {required: true}
+      summary: {}
+      projects:
+        multivalued: true
+        required: true
+        description: Profile names; every profile belongs to exactly one stream (checked).
 
   OptionGroup:
     attributes:
@@ -84,18 +118,6 @@ classes:
         description: >-
           Text that appears in a watched file exactly when the option is set: present for
           chosen, absent otherwise (checked).
-      profile_key:
-        description: Dotted key in the project profiles (codegraph_schema/projects/*.toml).
-      per_project:
-        range: ProjectValue
-        multivalued: true
-        inlined_as_list: true
-        description: Each profile's value of profile_key (checked against the profiles).
-
-  ProjectValue:
-    attributes:
-      project: {required: true}
-      value: {required: true, range: string}
 
   ToolOutput:
     is_a: ToolRecord
@@ -151,4 +173,3 @@ enums:
       flag-value: {description: "Accepted by the bindings as a number they do not name."}
       c-api: {description: "Only through the C API (ctypes); the bindings do not wrap it."}
       argument: {description: "A compiler argument passed to the parse."}
-      profile: {description: "A key in codegraph's project profiles."}

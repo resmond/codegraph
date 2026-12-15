@@ -7,9 +7,11 @@ from codegraph_scan_sources import (
     RECORDS,
     SCHEMA,
     check,
+    check_all,
     check_config,
     code_only,
     load,
+    profile_comments,
     record_files,
 )
 from codegraph_scan_sources.render import render
@@ -20,6 +22,7 @@ FILES = record_files()
 def test_there_are_records():
     assert (RECORDS / "libclang.config.yaml") in FILES
     assert (RECORDS / "libclang.output.yaml") in FILES
+    assert (RECORDS / "streams" / "cadcam.yaml") in FILES
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
@@ -27,7 +30,9 @@ def test_record_is_valid(path):
     from linkml.validator import validate
 
     doc = load(path)
-    target = "ToolConfig" if doc["kind"] == "tool_config" else "ToolOutput"
+    target = {"tool_config": "ToolConfig", "tool_output": "ToolOutput", "stream": "Stream"}[
+        doc["kind"]
+    ]
     report = validate(doc, str(SCHEMA), target)
     assert not report.results, [r.message for r in report.results][:10]
 
@@ -44,6 +49,16 @@ def test_markdown_is_current(path):
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
 def test_record_agrees_with_code_and_profiles(path):
     assert check(load(path)) == []
+
+
+def test_every_profile_is_in_exactly_one_stream():
+    assert [x for x in check_all() if x.startswith("profile ")] == []
+
+
+def test_profile_comments_are_the_reasons_at_line_end():
+    c = profile_comments("freecad")
+    assert c["cpp.exclude"] == "vendored code inside them"
+    assert "name" not in c  # no comment on that line
 
 
 def test_libclang_output_lists_every_kind_the_bindings_offer():
@@ -89,3 +104,17 @@ def test_check_config_flags_tokens_that_disagree(tmp_path, monkeypatch):
     assert check_config(_doc("w.py", "unreviewed", "FLAG_C")) == []  # comment only
     assert check_config(_doc("w.py", "declined", "FLAG_B"))  # declined needs a reason
     assert check_config(_doc("w.py", "declined", "FLAG_B", reason="r")) == []
+
+
+def test_check_config_wants_every_profile_key_listed(tmp_path, monkeypatch):
+    import codegraph_scan_sources as s
+
+    monkeypatch.setattr(s, "REPO", tmp_path)
+    doc = {
+        "tool": "t",
+        "watch": [],
+        "groups": [],
+        "stream_keys": {"sections": ["cpp"], "keys": [{"key": "cpp.build", "meaning": "m"}]},
+    }
+    problems = check_config(doc)
+    assert any("cpp.compiler" in p for p in problems)

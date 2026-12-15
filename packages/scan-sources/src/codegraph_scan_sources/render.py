@@ -65,11 +65,6 @@ def render_config(doc: dict, src: str) -> str:
             if o.get("reach"):
                 name += f" - {o['reach']}"
             ours = o.get("ours") or ""
-            if o.get("per_project"):
-                ours = "; ".join(
-                    f"{p['project']}: " + (f"`{p['value']}`" if p["value"] else "(none)")
-                    for p in o["per_project"]
-                )
             out.append(
                 f"| {_cell(name)} | {o['status']} | {_cell(ours)} | "
                 f"{_cell(o.get('default'))} | {_cell(o['meaning'])} |"
@@ -85,6 +80,79 @@ def render_config(doc: dict, src: str) -> str:
                     parts.append(f"note: {_cell(o['note'])}")
                 out.append(f"- `{o['name']}` - " + "; ".join(parts))
         out.append("")
+    sk = doc.get("stream_keys")
+    if sk:
+        out += ["## Set per stream", ""]
+        if sk.get("description"):
+            out += [sk["description"].strip(), ""]
+        out += ["The values each stream gives them: [streams/](streams/).", ""]
+        out += ["| Profile key | Meaning | When not set |", "|---|---|---|"]
+        for k in sk["keys"]:
+            out.append(f"| `{k['key']}` | {_cell(k['meaning'])} | {_cell(k.get('default'))} |")
+        out.append("")
+    return "\n".join(out).rstrip() + "\n"
+
+
+def _value(v) -> str:
+    if v is None:
+        return ""
+    if isinstance(v, list):
+        return ", ".join(f"`{x}`" for x in v) if v else "(none)"
+    return f"`{v}`"
+
+
+def render_stream(doc: dict, src: str) -> str:
+    from . import profile_comments, profile_value, tool_configs
+
+    projects = doc["projects"]
+    out = [
+        f"# {doc['title']}",
+        "",
+        f"<!-- Generated from streams/{src} by `uv run cg-scan-sources render`. Do not edit. -->",
+        "",
+        f"**Stream:** `{doc['stream']}`  ",
+        f"**Checked against:** {doc['as_of']}  ",
+        "**Projects:** " + ", ".join(f"`{p}`" for p in projects),
+        "",
+    ]
+    if doc.get("summary"):
+        out += [doc["summary"].strip(), ""]
+    out += [
+        "Values come from the projects' profiles "
+        "(`packages/schema/src/codegraph_schema/projects/`); what each key does, and what "
+        "codegraph does the same for every stream, is on the tool pages. "
+        "A project with no value for any key of a tool does not use that tool.",
+        "",
+    ]
+    for t in tool_configs():
+        sk = t.get("stream_keys")
+        if not sk:
+            continue
+        used = [
+            p for p in projects if any(profile_value(p, k["key"]) is not None for k in sk["keys"])
+        ]
+        out += [
+            f"## {t['tool']}",
+            "",
+            f"Tool page: [{t['tool']}.config.md](../{t['tool']}.config.md)",
+            "",
+        ]
+        if not used:
+            out += ["No project of this stream uses it.", ""]
+            continue
+        out += ["| Key | " + " | ".join(used) + " |", "|---|" + "---|" * len(used)]
+        notes = []
+        for k in sk["keys"]:
+            cells = []
+            for p in used:
+                cells.append(_cell(_value(profile_value(p, k["key"]))))
+                c = profile_comments(p).get(k["key"])
+                if c:
+                    notes.append(f"- {p} `{k['key']}`: {_cell(c)}")
+            out.append(f"| `{k['key']}` | " + " | ".join(cells) + " |")
+        out.append("")
+        if notes:
+            out += ["Notes from the profiles:", "", *notes, ""]
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -141,4 +209,6 @@ def _name(e: dict, has_val: bool) -> str:
 
 
 def render(doc: dict, src: str) -> str:
-    return (render_config if doc["kind"] == "tool_config" else render_output)(doc, src)
+    return {"tool_config": render_config, "tool_output": render_output, "stream": render_stream}[
+        doc["kind"]
+    ](doc, src)

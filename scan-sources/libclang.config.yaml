@@ -4,8 +4,9 @@
 # Status: chosen (set on purpose), declined (considered and left unset, with a reason),
 # unreviewed (left unset, nobody has recorded looking at it). A reason is given only where one
 # was written down somewhere; `note` is our reading of what an option would change, not a
-# decision. `token` and `per_project` are checked against the code and the profiles
-# (packages/scan-sources/tests).
+# decision. `token` is checked against the code (packages/scan-sources/tests). This page is
+# tool level: what codegraph's code does for every stream. What each stream sets in its
+# profiles is listed under `stream_keys`, and the values are on the stream pages (streams/).
 kind: tool_config
 tool: libclang
 title: libclang configuration - what is offered and what we set
@@ -29,8 +30,8 @@ summary: >-
   arguments (the build's own, plus a few codegraph adds so that libclang finds the same headers
   as the real compiler). Before a run, codegraph refuses to start unless the library and the
   project's compiler have the same x.y.z (toolchain.py, check_versions). What is parsed at all
-  is set per project in the profiles (last two groups). How the output is read:
-  libclang.output.md.
+  is set per stream, in its projects' profiles: the stream keys at the end of this page, whose
+  values are on each stream's page (streams/). How the output is read: libclang.output.md.
 watch:
 - packages/extract-cpp/src/codegraph_extract_cpp/extract.py
 - packages/extract-cpp/src/codegraph_extract_cpp/run.py
@@ -431,90 +432,6 @@ groups:
     status: unreviewed
     token: delayed-template-parsing
 
-- id: profiles
-  title: What is parsed, per project (profile [cpp] and [flow])
-  description: >-
-    codegraph's own options, not libclang's, but they decide which translation units and which
-    cursors reach the extractor. Values are checked against
-    packages/schema/src/codegraph_schema/projects/*.toml; projects without C++ have none.
-  options:
-  - id: compiler
-    name: cpp.compiler
-    reach: profile
-    meaning: The clang++ the project was built with; it gives the include search list and resource dir, and must match libclang's version.
-    status: chosen
-    profile_key: cpp.compiler
-    per_project:
-    - {project: freecad, value: .pixi/envs/default/bin/clang++}
-    - {project: linuxcnc, value: /usr/bin/clang++-21}
-    - {project: openscad, value: /usr/bin/clang++-21}
-  - id: build
-    name: cpp.build
-    reach: profile
-    meaning: The build directory holding compile_commands.json, relative to the checkout.
-    status: chosen
-    profile_key: cpp.build
-    per_project:
-    - {project: freecad, value: build/release}
-    - {project: linuxcnc, value: build/analytics}
-    - {project: openscad, value: build/release}
-  - id: project-dirs
-    name: cpp.project_dirs
-    reach: profile
-    meaning: Directories whose cursors are walked (plus the build directory, for generated files).
-    status: chosen
-    profile_key: cpp.project_dirs
-    per_project:
-    - {project: freecad, value: 'src, tests'}
-    - {project: linuxcnc, value: 'src, include'}
-    - {project: openscad, value: src}
-  - id: exclude
-    name: cpp.exclude
-    reach: profile
-    meaning: Paths inside project_dirs that are not project code (vendored); their cursors are not walked.
-    status: chosen
-    profile_key: cpp.exclude
-    per_project:
-    - {project: freecad, value: /3rdParty/}
-    - {project: linuxcnc, value: ''}
-    - {project: openscad, value: /submodules/}
-  - id: skip-tu
-    name: cpp.skip_tu
-    reach: profile
-    meaning: Translation units under these paths are not parsed at all.
-    status: chosen
-    profile_key: cpp.skip_tu
-    per_project:
-    - {project: freecad, value: /3rdParty/}
-    - {project: linuxcnc, value: ''}
-    - {project: openscad, value: /submodules/}
-  - id: skip-tu-names
-    name: cpp.skip_tu_names
-    reach: profile
-    meaning: Translation units whose file name starts with or is one of these are not parsed (Qt's generated moc and qrc units).
-    status: chosen
-    profile_key: cpp.skip_tu_names
-    per_project:
-    - {project: freecad, value: 'qrc_, moc_, mocs_compilation.cpp'}
-    - {project: linuxcnc, value: 'qrc_, moc_'}
-    - {project: openscad, value: 'qrc_, moc_, mocs_compilation.cpp'}
-  - id: generated
-    name: cpp.generated
-    reach: profile
-    meaning: Paths of generated sources; parsed as project code and marked File.generated.
-    status: chosen
-    profile_key: cpp.generated
-    per_project:
-    - {project: linuxcnc, value: src/objects/}
-  - id: flow-cpp-paths
-    name: flow.cpp_paths
-    reach: profile
-    meaning: Functions in files under these paths also get their control flow recorded (schema 0.7).
-    status: chosen
-    profile_key: flow.cpp_paths
-    per_project:
-    - {project: freecad, value: src/}
-
 - id: run
   title: How the parse is run (cg-extract-cpp)
   description: codegraph's own command-line options; the night run uses their defaults.
@@ -533,3 +450,40 @@ groups:
     ours: '40'
     status: chosen
     token: default=40
+
+stream_keys:
+  description: >-
+    Profile keys each stream sets for each of its projects (codegraph_schema/projects/*.toml).
+    They are codegraph's options, not libclang's, but they decide which translation units and
+    which cursors reach the extractor. Every key a profile sets under the listed sections must
+    be listed here (checked).
+  sections: [cpp]
+  keys:
+  - key: cpp.compiler
+    meaning: >-
+      The clang++ the project was built with; it gives the include search list and resource
+      dir, and must match libclang's version.
+    default: Required for C and C++.
+  - key: cpp.build
+    meaning: The build directory holding compile_commands.json, relative to the checkout.
+    default: Required for C and C++.
+  - key: cpp.project_dirs
+    meaning: Directories whose cursors are walked (plus the build directory, for generated files).
+    default: Required for C and C++.
+  - key: cpp.exclude
+    meaning: Paths inside project_dirs that are not project code (vendored); their cursors are not walked.
+    default: None excluded.
+  - key: cpp.skip_tu
+    meaning: Translation units under these paths are not parsed at all.
+    default: None skipped.
+  - key: cpp.skip_tu_names
+    meaning: >-
+      Translation units whose file name starts with or is one of these are not parsed (Qt's
+      generated moc and qrc units).
+    default: None skipped.
+  - key: cpp.generated
+    meaning: Paths of generated sources; parsed as project code and marked File.generated.
+    default: None marked.
+  - key: flow.cpp_paths
+    meaning: Functions in files under these paths also get their control flow recorded (schema 0.7).
+    default: No C++ control flow.

@@ -7,7 +7,7 @@
 **Run by:** `cg-extract-cpp`  
 **Upstream:** [clang-c/Index.h at llvmorg-21.1.8 (index, parse flags)](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.8/clang/include/clang-c/Index.h); [Python bindings clang/cindex.py at llvmorg-21.1.7](https://github.com/llvm/llvm-project/blob/llvmorg-21.1.7/clang/bindings/python/clang/cindex.py); [Clang command line argument reference](https://clang.llvm.org/docs/ClangCommandLineReference.html); [JSON Compilation Database format](https://clang.llvm.org/docs/JSONCompilationDatabase.html)
 
-cg-extract-cpp parses each translation unit of a project's compile_commands.json with libclang, through the Python bindings. Four things decide what libclang sees: which library is loaded, how the index is created, the flags passed to the parse call, and the compiler arguments (the build's own, plus a few codegraph adds so that libclang finds the same headers as the real compiler). Before a run, codegraph refuses to start unless the library and the project's compiler have the same x.y.z (toolchain.py, check_versions). What is parsed at all is set per project in the profiles (last two groups). How the output is read: libclang.output.md.
+cg-extract-cpp parses each translation unit of a project's compile_commands.json with libclang, through the Python bindings. Four things decide what libclang sees: which library is loaded, how the index is created, the flags passed to the parse call, and the compiler arguments (the build's own, plus a few codegraph adds so that libclang finds the same headers as the real compiler). Before a run, codegraph refuses to start unless the library and the project's compiler have the same x.y.z (toolchain.py, check_versions). What is parsed at all is set per stream, in its projects' profiles: the stream keys at the end of this page, whose values are on each stream's page (streams/). How the output is read: libclang.output.md.
 
 Set up or read in: `packages/extract-cpp/src/codegraph_extract_cpp/extract.py`, `packages/extract-cpp/src/codegraph_extract_cpp/run.py`, `packages/extract-cpp/src/codegraph_extract_cpp/toolchain.py`
 
@@ -15,7 +15,7 @@ Status: **chosen** = set on purpose; **declined** = considered and left unset, w
 
 | Status | Options |
 |---|---|
-| chosen | 23 |
+| chosen | 15 |
 | declined | 0 |
 | unreviewed | 27 |
 
@@ -120,21 +120,6 @@ Put before (or made from) each compile_commands.json entry's own arguments, so t
 - `-fparse-all-comments` - note: Comments are not read at all yet (blind spot 7).
 - `-w / -Wno-everything` - note: Warnings are discarded after the parse; suppressing them might save time.
 
-## What is parsed, per project (profile [cpp] and [flow])
-
-codegraph's own options, not libclang's, but they decide which translation units and which cursors reach the extractor. Values are checked against packages/schema/src/codegraph_schema/projects/*.toml; projects without C++ have none.
-
-| Option | Status | Ours | Default | Meaning |
-|---|---|---|---|---|
-| `cpp.compiler` - profile | chosen | freecad: `.pixi/envs/default/bin/clang++`; linuxcnc: `/usr/bin/clang++-21`; openscad: `/usr/bin/clang++-21` |  | The clang++ the project was built with; it gives the include search list and resource dir, and must match libclang's version. |
-| `cpp.build` - profile | chosen | freecad: `build/release`; linuxcnc: `build/analytics`; openscad: `build/release` |  | The build directory holding compile_commands.json, relative to the checkout. |
-| `cpp.project_dirs` - profile | chosen | freecad: `src, tests`; linuxcnc: `src, include`; openscad: `src` |  | Directories whose cursors are walked (plus the build directory, for generated files). |
-| `cpp.exclude` - profile | chosen | freecad: `/3rdParty/`; linuxcnc: (none); openscad: `/submodules/` |  | Paths inside project_dirs that are not project code (vendored); their cursors are not walked. |
-| `cpp.skip_tu` - profile | chosen | freecad: `/3rdParty/`; linuxcnc: (none); openscad: `/submodules/` |  | Translation units under these paths are not parsed at all. |
-| `cpp.skip_tu_names` - profile | chosen | freecad: `qrc_, moc_, mocs_compilation.cpp`; linuxcnc: `qrc_, moc_`; openscad: `qrc_, moc_, mocs_compilation.cpp` |  | Translation units whose file name starts with or is one of these are not parsed (Qt's generated moc and qrc units). |
-| `cpp.generated` - profile | chosen | linuxcnc: `src/objects/` |  | Paths of generated sources; parsed as project code and marked File.generated. |
-| `flow.cpp_paths` - profile | chosen | freecad: `src/` |  | Functions in files under these paths also get their control flow recorded (schema 0.7). |
-
 ## How the parse is run (cg-extract-cpp)
 
 codegraph's own command-line options; the night run uses their defaults.
@@ -143,3 +128,20 @@ codegraph's own command-line options; the night run uses their defaults.
 |---|---|---|---|---|
 | `--workers` - argument | chosen | 6 |  | Parallel worker processes, each with its own libclang index. |
 | `--maxtasks` - argument | chosen | 40 |  | Translation units a worker parses before it is replaced by a fresh process. |
+
+## Set per stream
+
+Profile keys each stream sets for each of its projects (codegraph_schema/projects/*.toml). They are codegraph's options, not libclang's, but they decide which translation units and which cursors reach the extractor. Every key a profile sets under the listed sections must be listed here (checked).
+
+The values each stream gives them: [streams/](streams/).
+
+| Profile key | Meaning | When not set |
+|---|---|---|
+| `cpp.compiler` | The clang++ the project was built with; it gives the include search list and resource dir, and must match libclang's version. | Required for C and C++. |
+| `cpp.build` | The build directory holding compile_commands.json, relative to the checkout. | Required for C and C++. |
+| `cpp.project_dirs` | Directories whose cursors are walked (plus the build directory, for generated files). | Required for C and C++. |
+| `cpp.exclude` | Paths inside project_dirs that are not project code (vendored); their cursors are not walked. | None excluded. |
+| `cpp.skip_tu` | Translation units under these paths are not parsed at all. | None skipped. |
+| `cpp.skip_tu_names` | Translation units whose file name starts with or is one of these are not parsed (Qt's generated moc and qrc units). | None skipped. |
+| `cpp.generated` | Paths of generated sources; parsed as project code and marked File.generated. | None marked. |
+| `flow.cpp_paths` | Functions in files under these paths also get their control flow recorded (schema 0.7). | No C++ control flow. |

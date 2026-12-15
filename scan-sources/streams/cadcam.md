@@ -1,0 +1,39 @@
+# CAD/CAM programme - what its projects set for each tool
+
+<!-- Generated from streams/cadcam.yaml by `uv run cg-scan-sources render`. Do not edit. -->
+
+**Stream:** `cadcam`  
+**Checked against:** codegraph@1d200aa, 2026-12-15  
+**Projects:** `freecad`, `openscad`, `linuxcnc`, `nodegraphqt`, `graphkit-core`
+
+The programme around cadcam-kg: FreeCAD, OpenSCAD, LinuxCNC and NodeGraphQt as upstream projects, and graphkit-core as the programme's own code, all loaded into one graph and told apart by their project.
+
+Values come from the projects' profiles (`packages/schema/src/codegraph_schema/projects/`); what each key does, and what codegraph does the same for every stream, is on the tool pages. A project with no value for any key of a tool does not use that tool.
+
+## libclang
+
+Tool page: [libclang.config.md](../libclang.config.md)
+
+| Key | freecad | openscad | linuxcnc |
+|---|---|---|---|
+| `cpp.compiler` | `.pixi/envs/default/bin/clang++` | `/usr/bin/clang++-21` | `/usr/bin/clang++-21` |
+| `cpp.build` | `build/release` | `build/release` | `build/analytics` |
+| `cpp.project_dirs` | `src`, `tests` | `src` | `src`, `include` |
+| `cpp.exclude` | `/3rdParty/` | `/submodules/` | (none) |
+| `cpp.skip_tu` | `/3rdParty/` | `/submodules/` | (none) |
+| `cpp.skip_tu_names` | `qrc_`, `moc_`, `mocs_compilation.cpp` | `qrc_`, `moc_`, `mocs_compilation.cpp` | `qrc_`, `moc_` |
+| `cpp.generated` |  |  | `src/objects/` |
+| `flow.cpp_paths` | `src/` |  |  |
+
+Notes from the profiles:
+
+- freecad `cpp.compiler`: relative to root; must match libclang 21
+- freecad `cpp.build`: compile_commands.json here
+- linuxcnc `cpp.build`: only compile_commands.json (bear output); objects stay in src/
+- freecad `cpp.project_dirs`: plus the build dir (generated files)
+- linuxcnc `cpp.project_dirs`: src/objects holds the C that halcompile makes from .comp files
+- freecad `cpp.exclude`: vendored code inside them
+- freecad `cpp.skip_tu`: whole translation units not parsed
+- openscad `cpp.skip_tu`: manifold, Clipper2, ...: calls into them become externals
+- linuxcnc `cpp.generated`: File.generated: halcompile output (C from src/hal/components/*.comp)
+- freecad `flow.cpp_paths`: C++ control flow of every function under src/ (2026-12-11)

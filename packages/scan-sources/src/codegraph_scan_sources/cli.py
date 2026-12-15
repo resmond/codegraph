@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from . import RECORDS, check, load, record_files
+from . import RECORDS, check_all, load, record_files
 from .render import render
 
 
@@ -37,7 +37,7 @@ def cmd_render(check_only: bool) -> int:
 
 
 def cmd_check() -> int:
-    problems = [x for p in record_files() for x in check(load(p))]
+    problems = check_all()
     for x in problems:
         print(x)
     print(f"{len(record_files())} records, {len(problems)} problems")

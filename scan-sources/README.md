@@ -1,11 +1,23 @@
 # scan-sources: the outside tools the extractors parse with
 
-For each outside tool that the night run's parse depends on, two records:
+Records at two levels.
+
+**Tool level:** what codegraph does the same for every stream. Two records per outside tool that
+the night run's parse depends on:
 
 | File | Says |
 |---|---|
-| `<tool>.config.yaml` | Everything the tool offers to set at the version we use, our value, where it is set, and a status: **chosen** (set on purpose, with the reason where one was written down), **declined** (considered and left unset, with a reason) or **unreviewed** (left unset; nobody has recorded looking at it). What we do *not* set is recorded as carefully as what we do. |
+| `<tool>.config.yaml` | Everything the tool offers to set at the version we use, codegraph's value, where it is set, and a status: **chosen** (set on purpose, with the reason where one was written down), **declined** (considered and left unset, with a reason) or **unreviewed** (left unset; nobody has recorded looking at it). What we do *not* set is recorded as carefully as what we do. Also `stream_keys`: the profile keys a stream sets for this tool, with their meaning and default. |
 | `<tool>.output.yaml` | Everything the tool gives back, with the upstream's documented meaning; which parts the extractors consume, what for, and which fact schema elements (`code:...`) they feed. |
+
+**Stream level:** what one stream chooses. A stream is one programme's set of projects, loaded
+into that programme's own graph. One record per stream, `streams/<stream>.yaml`, names its
+projects. Its page shows the values the projects' profiles give every tool's stream keys, with the
+reasons written at the end of the profile lines. The values are not copied into the record: they
+are read from the profiles when the page is rendered, so a profile change makes the page stale
+and the test fails until it is rendered again. Every profile belongs to exactly one stream. The
+profiles still live in codegraph's package (`packages/schema/src/codegraph_schema/projects/`);
+when they move out to their programme, the stream record moves with them.
 
 The `.md` beside each YAML file is **generated** (`uv run cg-scan-sources render`); never edit it.
 The YAML is the only source. *Possible later change:* hand-written `.md` narratives (reasoning,
@@ -18,6 +30,8 @@ The overview of all extraction tools and their blind spots stays in
 under it.
 
 ## Tools
+
+Streams: [cadcam](streams/cadcam.md).
 
 | Tool | Configuration | Output | Status |
 |---|---|---|---|
@@ -32,7 +46,8 @@ under it.
 - Each `.md` is current.
 - **Config:** an option's `token` appears in the watched code (comments and docstrings left out)
   exactly when its status is chosen, so a flag set or removed in the code without updating the
-  record fails. `per_project` values equal the project profiles' values.
+  record fails. Every key a profile sets under a tool's `stream_keys.sections` is listed there.
+- **Streams:** every project named has a profile, and every profile is in exactly one stream.
 - **Output:** `consumed` agrees with the watched code (by name; `name_clash` records a name that
   is used on another class); `maps_to` names exist in the fact schema; the generated groups list
   every kind the installed bindings offer, so a bindings upgrade without a refresh fails.
