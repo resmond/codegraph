@@ -4,6 +4,8 @@ cg-scan-sources render [--check]       write each record's .md (--check: fail if
 cg-scan-sources check                  records against the code and the project profiles
 cg-scan-sources refresh-libclang HDR   rebuild the generated groups of libclang.output.yaml
                                        from the installed bindings and Index.h (path HDR)
+cg-scan-sources refresh-ast RST        rebuild the generated groups of python-ast.output.yaml
+                                       from the interpreter's ast module and ast.rst (path RST)
 """
 
 from __future__ import annotations
@@ -63,6 +65,26 @@ def cmd_refresh_libclang(header: Path) -> int:
     return cmd_render(False)
 
 
+AST_HEADER = """\
+# Python ast output: what ast.parse gives back, its documented meaning, and what codegraph uses.
+# Schema: packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md is generated.
+# Groups marked `generated: true` are rewritten by `uv run cg-scan-sources refresh-ast ast.rst`:
+# edit only `use`, `maps_to`, `note` and `name_clash` there. Docs are the first sentence of the
+# Python documentation, Doc/library/ast.rst (PSF licence); signatures are the classes' own
+# grammar lines.
+"""
+
+
+def cmd_refresh_ast(rst: Path) -> int:
+    from .pyast import refresh
+
+    p = RECORDS / "python-ast.output.yaml"
+    doc = refresh(load(p), rst.read_text())
+    p.write_text(AST_HEADER + yaml.safe_dump(doc, sort_keys=False, width=100, allow_unicode=True))
+    print(f"refreshed {p}")
+    return cmd_render(False)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -71,11 +93,15 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("check")
     f = sub.add_parser("refresh-libclang")
     f.add_argument("header", type=Path)
+    t = sub.add_parser("refresh-ast")
+    t.add_argument("rst", type=Path)
     a = ap.parse_args(argv)
     if a.cmd == "render":
         return cmd_render(a.check)
     if a.cmd == "check":
         return cmd_check()
+    if a.cmd == "refresh-ast":
+        return cmd_refresh_ast(a.rst)
     return cmd_refresh_libclang(a.header)
 
 

@@ -48,7 +48,9 @@ carries the design forward to the other tools the night run's parse depends on.
 
 ## Next tools, in this order
 
-1. **Python `ast`** (`cg-extract-py`).
+1. **Python `ast`** (`cg-extract-py`). *Done 2026-12-15:* `python-ast.config.yaml` / `.output.yaml`,
+   `cg-scan-sources refresh-ast`; it also covers `cg-lift-boundaries` (csg.py parses FreeCAD's
+   files again). Read it as the second worked example.
    - *Config, small:* the `ast.parse` signature (`mode`, `type_comments`, `feature_version`,
      `optimize`), which Python version parses (the uv Python, 3.13), and how files are chosen
      (git pathspecs).
@@ -68,17 +70,11 @@ carries the design forward to the other tools the night run's parse depends on.
    - *Tool level:* the JSON Compilation Database format (fields offered, which ones
      `load_compile_db` reads), plus a short record per build front end used.
 
-## Open question for the owner
+## Scope
 
-The owner's wording on 2026-12-15 was "our existing cadcam-kg parse / analyse / import streams
-and data-set meanings". That may reach past the outside tools, to codegraph's own stages:
-- the JSON Lines record types each extractor writes;
-- what `cg-load` imports;
-- the analysis steps (`cg-lift-types`, `cg-scan-types`, `cg-lift-boundaries`, `cg-structure`,
-  `cg-history`) and the meaning of what they write.
-
-Parts of this are in `docs/extraction-tools.md` and in the fact schema. Ask whether those stages
-get file pairs too, and at which level, before starting on them.
+Only the outside tools above. The owner's wording on 2026-12-15 ("parse / analyse / import
+streams and data-set meanings") named this topic loosely; it adds no task, such as file pairs
+for codegraph's own stages.
 
 ## Done when
 

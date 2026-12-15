@@ -1,0 +1,1090 @@
+# Python ast output: what ast.parse gives back, its documented meaning, and what codegraph uses.
+# Schema: packages/scan-sources/linkml/scan_sources.yaml (ToolOutput). The .md is generated.
+# Groups marked `generated: true` are rewritten by `uv run cg-scan-sources refresh-ast ast.rst`:
+# edit only `use`, `maps_to`, `note` and `name_clash` there. Docs are the first sentence of the
+# Python documentation, Doc/library/ast.rst (PSF licence); signatures are the classes' own
+# grammar lines.
+kind: tool_output
+tool: python-ast
+title: Python ast output - what it gives back and what codegraph uses
+version: Python 3.13.18 (CPython, uv-managed); module ast
+as_of: codegraph@2f4c22c, 2026-12-15
+upstream:
+- name: ast - Abstract syntax trees (Python 3.13 documentation)
+  url: https://docs.python.org/3.13/library/ast.html
+- name: Doc/library/ast.rst at v3.13.18
+  url: https://github.com/python/cpython/blob/v3.13.18/Doc/library/ast.rst
+- name: Parser/Python.asdl at v3.13.18 (the abstract grammar)
+  url: https://github.com/python/cpython/blob/v3.13.18/Parser/Python.asdl
+used_by:
+- cg-extract-py
+- cg-lift-boundaries
+summary: 'ast.parse gives back a tree of node objects, one class per construct of Python''s abstract grammar
+  (Parser/Python.asdl). Each class derives from an abstract one that says what it is (stmt, expr, pattern,
+  ...), has the fields its grammar line declares, and statements and expressions carry their source span.
+  This page lists every class, attribute and helper the module offers at this version, with the Python
+  documentation''s one-line meaning and the class''s own grammar line, and splits them into what the watched
+  code consumes (and which fact schema elements that feeds) and what it leaves unread. "Consumed" means
+  the code names the class (ast.X), the attribute (.x) or the helper: walks still pass through every node,
+  so a class not consumed is seen but not told apart. Which fields of a node are read is not tracked here.
+  The records cg-extract-py writes (pymod, pyclass, pyfunc, pycall, pyattr, pyfield, pyret, pyblock, pyflow,
+  pyerror, imports edges) are described in its module docstrings.'
+watch:
+- packages/extract-py/src/codegraph_extract_py/__init__.py
+- packages/extract-py/src/codegraph_extract_py/flow.py
+- packages/extract-py/src/codegraph_extract_py/receivers.py
+- packages/boundaries/src/codegraph_boundaries/csg.py
+groups:
+- id: node-classes
+  title: Node classes
+  description: Every class of the tree. Category is the abstract class it derives from; abstract ones
+    are never produced; deprecated ones remain importable but the parser no longer produces them. The
+    line under each meaning is its grammar line (?, optional; *, a list).
+  offered_by: module ast (classes from the C module _ast, generated from Parser/Python.asdl)
+  generated: true
+  token: ast.{name}
+  elements:
+  - name: AST
+    category: abstract
+    doc: This is the base of all AST node classes.
+    consumed: true
+    consumed_in:
+    - csg.py
+    use: Type annotation only (csg.py)
+  - name: Add
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: And
+    category: boolop
+    doc: Boolean operator tokens.
+    consumed: false
+  - name: AnnAssign
+    category: stmt
+    signature: AnnAssign(expr target, expr annotation, expr? value, int simple)
+    doc: An assignment with a type annotation.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Class-body define writes and origins of annotated names
+    maps_to:
+    - code:py_writes
+  - name: Assert
+    category: stmt
+    signature: Assert(expr test, expr? msg)
+    doc: An assertion.
+    consumed: false
+  - name: Assign
+    category: stmt
+    signature: Assign(expr* targets, expr value, string? type_comment)
+    doc: An assignment.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - receivers.py
+    use: 'Assignment targets: class-body define writes, origins of local names; csg.py finds reserved
+      = (...)'
+    maps_to:
+    - code:py_writes
+  - name: AsyncFor
+    category: stmt
+    signature: AsyncFor(expr target, expr iter, stmt* body, stmt* orelse, string? type_comment)
+    doc: async for loops and async with context managers.
+    consumed: true
+    consumed_in:
+    - flow.py
+    - receivers.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow);
+      loop variable origins'
+    maps_to: &id001
+    - code:BasicBlock
+    - code:next_block
+    - code:flow_contains
+  - name: AsyncFunctionDef
+    category: stmt
+    signature: AsyncFunctionDef(identifier name, arguments args, stmt* body, expr* decorator_list, expr?
+      returns, string? type_comment, type_param* type_params)
+    doc: An async def function definition.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    - receivers.py
+    use: Same as FunctionDef
+    maps_to:
+    - code:PyFunc
+    - code:py_contains
+    - code:py_calls
+    - code:flow_contains
+  - name: AsyncWith
+    category: stmt
+    signature: AsyncWith(withitem* items, stmt* body, string? type_comment)
+    doc: async for loops and async with context managers.
+    consumed: true
+    consumed_in:
+    - flow.py
+    - receivers.py
+    use: Same as With
+    maps_to: *id001
+  - name: Attribute
+    category: expr
+    signature: Attribute(expr value, identifier attr, expr_context ctx)
+    doc: Attribute access, e.g.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - receivers.py
+    use: A pyattr record per scope, base, attribute and direction (read or write, with ops); self/cls
+      attributes resolve to class fields, others are kept by name for the boundary lift; also dotted names
+      for call resolution
+    maps_to:
+    - code:py_reads
+    - code:py_writes
+    - code:PyField
+  - name: AugAssign
+    category: stmt
+    signature: AugAssign(expr target, operator op, expr value)
+    doc: Augmented assignment, such as a += 1.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: augment writes (x += 1), class-body define writes, cyclomatic complexity
+    maps_to:
+    - code:py_writes
+  - name: AugLoad
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: AugStore
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: Await
+    category: expr
+    signature: Await(expr value)
+    doc: An await expression.
+    consumed: false
+  - name: BinOp
+    category: expr
+    signature: BinOp(expr left, operator op, expr right)
+    doc: A binary operation (like addition or division).
+    consumed: false
+  - name: BitAnd
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: BitOr
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: BitXor
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: BoolOp
+    category: expr
+    signature: BoolOp(boolop op, expr* values)
+    doc: A boolean operation, 'or' or 'and'.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Counted in a function's cyclomatic complexity (pyfunc.cc)
+  - name: Break
+    category: stmt
+    doc: The break and continue statements.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow)
+      (break edge)'
+    maps_to: *id001
+  - name: Call
+    category: expr
+    signature: Call(expr func, expr* args, keyword* keywords)
+    doc: A function call.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - receivers.py
+    use: A pycall record per call (caller, line, column, callee text, resolution tier local/import/self/name,
+      receiver and argument origins); csg.py follows the exporter's writes
+    maps_to:
+    - code:py_calls
+  - name: ClassDef
+    category: stmt
+    signature: ClassDef(identifier name, expr* bases, keyword* keywords, stmt* body, expr* decorator_list,
+      type_param* type_params)
+    doc: A class definition.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    - receivers.py
+    use: A pyclass record (id, parent, lines, bases as text and resolved base_ids); its body's own assignments
+      become define writes, and its methods' self attributes become pyfield records
+    maps_to:
+    - code:PyClass
+    - code:py_contains
+    - code:PyField
+    - code:py_field
+  - name: Compare
+    category: expr
+    signature: Compare(expr left, cmpop* ops, expr* comparators)
+    doc: A comparison of two or more values.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _value_, never an object of another language'
+  - name: Constant
+    category: expr
+    signature: Constant(constant value, string? kind)
+    doc: A constant value.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    - receivers.py
+    use: The docstring test (first statement), while True loops in control flow, literal origins and PLY's
+      reserved tokens (csg.py)
+  - name: Continue
+    category: stmt
+    doc: The break and continue statements.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow)
+      (continue edge)'
+    maps_to: *id001
+  - name: Del
+    category: expr_context
+    doc: Variable references can be used to load the value of a variable, to assign a new value to it,
+      or to delete it.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: del writes of attributes
+    maps_to:
+    - code:py_writes
+  - name: Delete
+    category: stmt
+    signature: Delete(expr* targets)
+    doc: Represents a del statement.
+    consumed: false
+  - name: Dict
+    category: expr
+    signature: Dict(expr* keys, expr* values)
+    doc: A dictionary.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed'
+  - name: DictComp
+    category: expr
+    signature: DictComp(expr key, expr value, comprehension* generators)
+    doc: List and set comprehensions, generator expressions, and dictionary comprehensions.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed'
+  - name: Div
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Eq
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: ExceptHandler
+    category: excepthandler
+    signature: ExceptHandler(expr? type, identifier? name, stmt* body)
+    doc: A single except clause.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Counted in cc; the except name's origin is unknown
+  - name: Expr
+    category: stmt
+    signature: Expr(expr value)
+    doc: When an expression, such as a function call, appears as a statement by itself with its return
+      value not used or stored, it is wrapped in this container.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: Finds the docstring (a constant as the first statement), which is not a block statement
+  - name: Expression
+    category: mod
+    signature: Expression(expr body)
+    doc: A single Python expression input.
+    consumed: false
+  - name: ExtSlice
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: FloorDiv
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: For
+    category: stmt
+    signature: For(expr target, expr iter, stmt* body, stmt* orelse, string? type_comment)
+    doc: A for loop.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - flow.py
+    - receivers.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow);
+      counted in a function''s cyclomatic complexity (pyfunc.cc); the loop variable''s origin is an element
+      of the iterable'
+    maps_to: *id001
+  - name: FormattedValue
+    category: expr
+    signature: FormattedValue(expr value, int conversion, expr? format_spec)
+    doc: Node representing a single formatting field in an f-string.
+    consumed: false
+  - name: FunctionDef
+    category: stmt
+    signature: FunctionDef(identifier name, arguments args, stmt* body, expr* decorator_list, expr? returns,
+      string? type_comment, type_param* type_params)
+    doc: A function definition.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    - receivers.py
+    use: A pyfunc record (id, parent, method or not, lines, argument count, decorators, cc) and the scope
+      of its calls, attribute reads and writes and control flow; csg.py finds PLY productions and exporter
+      functions by it
+    maps_to:
+    - code:PyFunc
+    - code:py_contains
+    - code:py_calls
+    - code:py_reads
+    - code:py_writes
+    - code:flow_contains
+  - name: FunctionType
+    category: mod
+    signature: FunctionType(expr* argtypes, expr returns)
+    doc: A representation of an old-style type comments for functions, as Python versions prior to 3.5
+      didn't support PEP 484 annotations.
+    consumed: false
+  - name: GeneratorExp
+    category: expr
+    signature: GeneratorExp(expr elt, comprehension* generators)
+    doc: List and set comprehensions, generator expressions, and dictionary comprehensions.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed'
+  - name: Global
+    category: stmt
+    signature: Global(identifier* names)
+    doc: global and nonlocal statements.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: A global or nonlocal name's origin is not followed
+  - name: Gt
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: GtE
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: If
+    category: stmt
+    signature: If(expr test, stmt* body, stmt* orelse)
+    doc: An if statement.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow);
+      counted in a function''s cyclomatic complexity (pyfunc.cc)'
+    maps_to: *id001
+  - name: IfExp
+    category: expr
+    signature: IfExp(expr test, expr body, expr orelse)
+    doc: An expression such as a if b else c.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Counted in a function's cyclomatic complexity (pyfunc.cc); origins of both branches
+  - name: Import
+    category: stmt
+    signature: Import(alias* names)
+    doc: An import statement.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: An imports edge from the module, and a name in the import table that resolves calls
+    maps_to:
+    - code:imports
+  - name: ImportFrom
+    category: stmt
+    signature: ImportFrom(identifier? module, alias* names, int? level)
+    doc: Represents from x import y.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: An imports edge with the names imported; relative imports resolved against the module id
+    maps_to:
+    - code:imports
+  - name: In
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: Index
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: Interactive
+    category: mod
+    signature: Interactive(stmt* body)
+    doc: A single interactive input, like in tut-interac.
+    consumed: false
+  - name: Invert
+    category: unaryop
+    doc: Unary operator tokens.
+    consumed: false
+  - name: Is
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: IsNot
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: JoinedStr
+    category: expr
+    signature: JoinedStr(expr* values)
+    doc: An f-string, comprising a series of FormattedValue and Constant nodes.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _value_, never an object of another language'
+  - name: LShift
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Lambda
+    category: expr
+    signature: Lambda(arguments args, expr body)
+    doc: lambda is a minimal function definition that can be used inside an expression.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: 'A scope boundary: its body is not walked as the enclosing function''s'
+  - name: List
+    category: expr
+    signature: List(expr* elts, expr_context ctx)
+    doc: A list or tuple.
+    consumed: true
+    consumed_in:
+    - csg.py
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed; csg.py reads
+      reserved = (...)'
+  - name: ListComp
+    category: expr
+    signature: ListComp(expr elt, comprehension* generators)
+    doc: List and set comprehensions, generator expressions, and dictionary comprehensions.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed'
+  - name: Load
+    category: expr_context
+    doc: Variable references can be used to load the value of a variable, to assign a new value to it,
+      or to delete it.
+    consumed: false
+  - name: Lt
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: LtE
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: MatMult
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Match
+    category: stmt
+    signature: Match(expr subject, match_case* cases)
+    doc: A match statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow)
+      (case and nomatch edges)'
+    maps_to: *id001
+  - name: MatchAs
+    category: pattern
+    signature: MatchAs(pattern? pattern, identifier? name)
+    doc: A match "as-pattern", capture pattern or wildcard pattern.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'A bare case _: makes a match exhaustive (no nomatch edge)'
+    maps_to: *id001
+  - name: MatchClass
+    category: pattern
+    signature: MatchClass(expr cls, pattern* patterns, identifier* kwd_attrs, pattern* kwd_patterns)
+    doc: A match class pattern.
+    consumed: false
+  - name: MatchMapping
+    category: pattern
+    signature: MatchMapping(expr* keys, pattern* patterns, identifier? rest)
+    doc: A match mapping pattern.
+    consumed: false
+  - name: MatchOr
+    category: pattern
+    signature: MatchOr(pattern* patterns)
+    doc: A match "or-pattern".
+    consumed: false
+  - name: MatchSequence
+    category: pattern
+    signature: MatchSequence(pattern* patterns)
+    doc: A match sequence pattern.
+    consumed: false
+  - name: MatchSingleton
+    category: pattern
+    signature: MatchSingleton(constant value)
+    doc: A match literal pattern that compares by identity.
+    consumed: false
+  - name: MatchStar
+    category: pattern
+    signature: MatchStar(identifier? name)
+    doc: Matches the rest of the sequence in a variable length match sequence pattern.
+    consumed: false
+  - name: MatchValue
+    category: pattern
+    signature: MatchValue(expr value)
+    doc: A match literal or value pattern that compares by equality.
+    consumed: false
+  - name: Mod
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Module
+    category: mod
+    signature: Module(stmt* body, type_ignore* type_ignores)
+    doc: A Python module, as with file input.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    use: 'The tree of a file: a pymod record (id from the path, line count, first 200 characters of the
+      docstring); csg.py parses FreeCAD''s grammar and exporter files'
+    maps_to:
+    - code:PyModule
+  - name: Mult
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Name
+    category: expr
+    signature: Name(identifier id, expr_context ctx)
+    doc: A variable name.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    - receivers.py
+    use: 'Plain names: call targets, import heads, self/cls, assignment targets; csg.py looks for reserved'
+  - name: NamedExpr
+    category: expr
+    signature: NamedExpr(expr target, expr value)
+    doc: A named expression.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: a walrus assignment gives its name an origin'
+  - name: Nonlocal
+    category: stmt
+    signature: Nonlocal(identifier* names)
+    doc: global and nonlocal statements.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: Same as Global
+  - name: Not
+    category: unaryop
+    doc: Unary operator tokens.
+    consumed: false
+  - name: NotEq
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: NotIn
+    category: cmpop
+    doc: Comparison operator tokens.
+    consumed: false
+  - name: Or
+    category: boolop
+    doc: Boolean operator tokens.
+    consumed: false
+  - name: Param
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: ParamSpec
+    category: type_param
+    signature: ParamSpec(identifier name, expr? default_value)
+    doc: A typing.ParamSpec.
+    consumed: false
+  - name: Pass
+    category: stmt
+    doc: A pass statement.
+    consumed: false
+  - name: Pow
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: RShift
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Raise
+    category: stmt
+    signature: Raise(expr? exc, expr? cause)
+    doc: A raise statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow)
+      (raise edge)'
+    maps_to: *id001
+  - name: Return
+    category: stmt
+    signature: Return(expr? value)
+    doc: A return statement.
+    consumed: true
+    consumed_in:
+    - flow.py
+    - receivers.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow)
+      (return and guard edges); a function''s returned origins (pyret)'
+    maps_to: *id001
+  - name: Set
+    category: expr
+    signature: Set(expr* elts)
+    doc: A set.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed'
+  - name: SetComp
+    category: expr
+    signature: SetComp(expr elt, comprehension* generators)
+    doc: List and set comprehensions, generator expressions, and dictionary comprehensions.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed'
+  - name: Slice
+    category: expr
+    signature: Slice(expr? lower, expr? upper, expr? step)
+    doc: Regular slicing (on the form lower:upper or lower:upper:step).
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: x[a:b] keeps the origin of x as a whole (an element otherwise)
+  - name: Starred
+    category: expr
+    signature: Starred(expr value, expr_context ctx)
+    doc: A *var variable reference.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: 'Unpacking: an argument or target whose origin cannot be followed'
+  - name: Store
+    category: expr_context
+    doc: Variable references can be used to load the value of a variable, to assign a new value to it,
+      or to delete it.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: Tells an attribute write from a read (assign, augment, item)
+    maps_to:
+    - code:py_writes
+  - name: Sub
+    category: operator
+    doc: Binary operator tokens.
+    consumed: false
+  - name: Subscript
+    category: expr
+    signature: Subscript(expr value, expr slice, expr_context ctx)
+    doc: A subscript, such as l[1].
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - receivers.py
+    use: item writes (self.x[k] = v), element origins (x[0]); csg.py reads p[3]['h'] keyword reads of
+      productions
+    maps_to:
+    - code:py_writes
+  - name: Suite
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: Try
+    category: stmt
+    signature: Try(stmt* body, excepthandler* handlers, stmt* orelse, stmt* finalbody)
+    doc: try blocks.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow);
+      counted in a function''s cyclomatic complexity (pyfunc.cc)'
+    maps_to: *id001
+  - name: TryStar
+    category: stmt
+    signature: TryStar(stmt* body, excepthandler* handlers, stmt* orelse, stmt* finalbody)
+    doc: try blocks which are followed by except* clauses.
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow)'
+    maps_to: *id001
+  - name: Tuple
+    category: expr
+    signature: Tuple(expr* elts, expr_context ctx)
+    doc: A list or tuple.
+    consumed: true
+    consumed_in:
+    - csg.py
+    - receivers.py
+    use: 'Origin of a value (receivers.py): what an expression is, for the recv, fn and argument origins
+      of pycall, pyfield and pyret: _items_, a container whose elements are not followed; csg.py reads
+      reserved = (...)'
+  - name: TypeAlias
+    category: stmt
+    signature: TypeAlias(expr name, type_param* type_params, expr value)
+    doc: A type alias created through the type statement.
+    consumed: false
+  - name: TypeIgnore
+    category: type_ignore
+    signature: TypeIgnore(int lineno, string tag)
+    doc: 'A # type:'
+    consumed: false
+  - name: TypeVar
+    category: type_param
+    signature: TypeVar(identifier name, expr? bound, expr? default_value)
+    doc: A typing.TypeVar.
+    consumed: false
+  - name: TypeVarTuple
+    category: type_param
+    signature: TypeVarTuple(identifier name, expr? default_value)
+    doc: A typing.TypeVarTuple.
+    consumed: false
+  - name: UAdd
+    category: unaryop
+    doc: Unary operator tokens.
+    consumed: false
+  - name: USub
+    category: unaryop
+    doc: Unary operator tokens.
+    consumed: false
+  - name: UnaryOp
+    category: expr
+    signature: UnaryOp(unaryop op, expr operand)
+    doc: A unary operation.
+    consumed: false
+  - name: While
+    category: stmt
+    signature: While(expr test, stmt* body, stmt* orelse)
+    doc: A while loop.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - flow.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow);
+      counted in a function''s cyclomatic complexity (pyfunc.cc)'
+    maps_to: *id001
+  - name: With
+    category: stmt
+    signature: With(withitem* items, stmt* body, string? type_comment)
+    doc: A with block.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - flow.py
+    - receivers.py
+    use: 'Control flow (flow.py): where a basic block ends and which edges leave it (pyblock, pyflow);
+      counted in a function''s cyclomatic complexity (pyfunc.cc); a with target makes its name''s origin
+      unknown'
+    maps_to: *id001
+  - name: Yield
+    category: expr
+    signature: Yield(expr? value)
+    doc: A yield or yield from expression.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: A generator's returned values are not followed (pyret)
+  - name: YieldFrom
+    category: expr
+    signature: YieldFrom(expr value)
+    doc: A yield or yield from expression.
+    consumed: true
+    consumed_in:
+    - receivers.py
+    use: Same as Yield
+  - name: alias
+    category: node
+    signature: alias(identifier name, identifier? asname)
+    doc: Both parameters are raw strings of the names.
+    consumed: false
+  - name: arg
+    category: node
+    signature: arg(identifier arg, expr? annotation, string? type_comment)
+    doc: A single argument in a list.
+    consumed: false
+  - name: arguments
+    category: node
+    signature: arguments(arg* posonlyargs, arg* args, arg? vararg, arg* kwonlyargs, expr* kw_defaults,
+      arg? kwarg, expr* defaults)
+    doc: The arguments for a function.
+    consumed: false
+  - name: boolop
+    category: abstract
+    doc: 'Abstract: the base of every boolop node; never produced itself.'
+    consumed: false
+  - name: cmpop
+    category: abstract
+    doc: 'Abstract: the base of every cmpop node; never produced itself.'
+    consumed: false
+  - name: comprehension
+    category: node
+    signature: comprehension(expr target, expr iter, expr* ifs, int is_async)
+    doc: One for clause in a comprehension.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Counted in a function's cyclomatic complexity (pyfunc.cc); its target's origin is an element
+      of the iterable
+  - name: excepthandler
+    category: abstract
+    doc: 'Abstract: the base of every excepthandler node; never produced itself.'
+    consumed: false
+  - name: expr
+    category: abstract
+    doc: 'Abstract: the base of every expr node; never produced itself.'
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Type annotations, and isinstance tests for expression nodes
+  - name: expr_context
+    category: abstract
+    doc: 'Abstract: the base of every expr_context node; never produced itself.'
+    consumed: false
+  - name: keyword
+    category: node
+    signature: keyword(identifier? arg, expr value)
+    doc: A keyword argument to a function call or class definition.
+    consumed: false
+  - name: match_case
+    category: node
+    signature: match_case(pattern pattern, expr? guard, stmt* body)
+    doc: A single case pattern in a match statement.
+    consumed: false
+  - name: mod
+    category: abstract
+    doc: 'Abstract: the base of every mod node; never produced itself.'
+    consumed: false
+  - name: operator
+    category: abstract
+    doc: 'Abstract: the base of every operator node; never produced itself.'
+    consumed: false
+  - name: pattern
+    category: abstract
+    doc: 'Abstract: the base of every pattern node; never produced itself.'
+    consumed: false
+  - name: slice
+    category: deprecated
+    doc: Deprecated; the parser no longer produces it (kept so that old code imports).
+    consumed: false
+  - name: stmt
+    category: abstract
+    doc: 'Abstract: the base of every stmt node; never produced itself.'
+    consumed: true
+    consumed_in:
+    - flow.py
+    use: Type annotation of the flow builder's statement functions
+  - name: type_ignore
+    category: abstract
+    doc: 'Abstract: the base of every type_ignore node; never produced itself.'
+    consumed: false
+  - name: type_param
+    category: abstract
+    doc: 'Abstract: the base of every type_param node; never produced itself.'
+    consumed: false
+  - name: unaryop
+    category: abstract
+    doc: 'Abstract: the base of every unaryop node; never produced itself.'
+    consumed: false
+  - name: withitem
+    category: node
+    signature: withitem(expr context_expr, expr? optional_vars)
+    doc: A single context manager in a with block.
+    consumed: false
+- id: node-attributes
+  title: Location and other attributes of every node
+  description: Attributes every node class has besides its fields. Locations are on statements, expressions
+    and a few others (arguments, keywords, patterns, except handlers).
+  offered_by: class ast.AST
+  generated: true
+  token: .{name}
+  elements:
+  - name: lineno
+    doc: Instances of expr and stmt subclasses have lineno, col_offset, end_lineno, and end_col_offset
+      attributes.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    use: Line of every record (pymod length, pyclass, pyfunc, pycall, pyattr lines) and of each block
+  - name: col_offset
+    doc: Instances of expr and stmt subclasses have lineno, col_offset, end_lineno, and end_col_offset
+      attributes.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    use: Column of a pycall (UTF-8 byte offset, as the parser counts)
+  - name: end_lineno
+    doc: Instances of expr and stmt subclasses have lineno, col_offset, end_lineno, and end_col_offset
+      attributes.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    use: End line of classes, functions and blocks
+  - name: end_col_offset
+    doc: Instances of expr and stmt subclasses have lineno, col_offset, end_lineno, and end_col_offset
+      attributes.
+    consumed: false
+    note: 'Not recorded: a call''s span would need it.'
+  - name: type_comment
+    doc: type_comment is an optional string with the type annotation as a comment.
+    consumed: false
+    note: 'Always None: type_comments is not set (python-ast.config.md).'
+  - name: _fields
+    doc: Each concrete class has an attribute _fields which gives the names of all child nodes.
+    consumed: false
+  - name: _field_types
+    doc: The _field_types attribute on each concrete class is a dictionary mapping field names (as also
+      listed in _fields) to their types.
+    consumed: false
+- id: helpers
+  title: Helper functions and classes
+  description: Functions and classes of the module for parsing, walking and printing trees.
+  offered_by: module ast (Lib/ast.py)
+  generated: true
+  token: ast.{name}
+  elements:
+  - name: NodeTransformer
+    doc: A NodeVisitor subclass that walks the abstract syntax tree and allows modification of nodes.
+    consumed: false
+  - name: NodeVisitor
+    doc: A node visitor base class that walks the abstract syntax tree and calls a visitor function for
+      every node found.
+    consumed: false
+    note: Walks are written by hand with explicit stacks (no recursion limit).
+  - name: copy_location
+    doc: Copy source location (AST.lineno, AST.col_offset, AST.end_lineno, and AST.end_col_offset) from
+      old_node to new_node if possible, and return new_node.
+    consumed: false
+  - name: dump
+    doc: Return a formatted dump of the tree in node.
+    consumed: false
+  - name: fix_missing_locations
+    doc: When you compile a node tree with compile, the compiler expects AST.lineno and AST.col_offset
+      attributes for every node that supports them.
+    consumed: false
+  - name: get_docstring
+    doc: Return the docstring of the given node (which must be a FunctionDef, AsyncFunctionDef, ClassDef,
+      or Module node), or None if it has no docstring.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    use: pymod.doc; csg.py reads PLY productions' grammar from their docstrings
+  - name: get_source_segment
+    doc: Get source code segment of the source that generated node.
+    consumed: false
+    note: unparse is used instead, so recorded text is normalised, not the source as written.
+  - name: increment_lineno
+    doc: Increment the line number and end line number of each node in the tree starting at node by n.
+    consumed: false
+  - name: iter_child_nodes
+    doc: Yield all direct child nodes of node, that is, all fields that are nodes and all items of fields
+      that are lists of nodes.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - receivers.py
+    use: Scoped walks that stop at nested functions and classes
+  - name: iter_fields
+    doc: Yield a tuple of (fieldname, value) for each field in node._fields that is present on node.
+    consumed: false
+  - name: literal_eval
+    doc: Evaluate an expression node or a string containing only a Python literal or container display.
+    consumed: false
+  - name: parse
+    doc: Parse the source into an AST node.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    use: One call per file
+  - name: unparse
+    doc: Unparse an AST object and generate a string with code that would produce an equivalent AST object
+      if parsed back with parse.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    use: Source text of callees, bases, decorators and attribute bases (cut at 120 characters)
+  - name: walk
+    doc: Recursively yield all descendant nodes in the tree starting at node (including node itself),
+      in no specified order.
+    consumed: true
+    consumed_in:
+    - __init__.py
+    - csg.py
+    - flow.py
+    use: 'Whole-tree walks: the import table, cyclomatic complexity, class-body defines'

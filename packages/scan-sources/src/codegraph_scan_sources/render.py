@@ -96,6 +96,8 @@ def render_config(doc: dict, src: str) -> str:
 def _value(v) -> str:
     if v is None:
         return ""
+    if v == "":
+        return "(empty)"
     if isinstance(v, list):
         return ", ".join(f"`{x}`" for x in v) if v else "(none)"
     return f"`{v}`"
@@ -178,7 +180,7 @@ def render_output(doc: dict, src: str) -> str:
             out += ["| Element | Meaning | Used for | Feeds | In |", "|---|---|---|---|---|"]
             for e in used:
                 out.append(
-                    f"| {_name(e, has_val)} | {_cell(e.get('doc'))} | {_cell(e.get('use'))}"
+                    f"| {_name(e, has_val)} | {_meaning(e)} | {_cell(e.get('use'))}"
                     f"{' (' + _cell(e['note']) + ')' if e.get('note') else ''} | "
                     f"{_cell(e.get('maps_to'))} | {_cell(e.get('consumed_in'))} |"
                 )
@@ -195,10 +197,16 @@ def render_output(doc: dict, src: str) -> str:
                 out.append(
                     f"| {_name(e, has_val)} |"
                     + (f" {_cell(e.get('category'))} |" if cat else "")
-                    + f" {_cell(e.get('doc'))}{note} |"
+                    + f" {_meaning(e)}{note} |"
                 )
             out.append("")
     return "\n".join(out).rstrip() + "\n"
+
+
+def _meaning(e: dict) -> str:
+    """The documented meaning, with the declared structure after it where there is one."""
+    doc = _cell(e.get("doc"))
+    return f"{doc}<br>`{_cell(e['signature'])}`" if e.get("signature") else doc
 
 
 def _name(e: dict, has_val: bool) -> str:

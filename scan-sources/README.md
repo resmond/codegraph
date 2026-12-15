@@ -37,7 +37,7 @@ Streams: [cadcam](streams/cadcam.md).
 |---|---|---|---|
 | libclang (C, C++) | [libclang.config.md](libclang.config.md) | [libclang.output.md](libclang.output.md) | pilot, 2026-12-15 |
 | compile database (the projects' builds) | - | - | planned |
-| Python `ast` | - | - | planned |
+| Python `ast` | [python-ast.config.md](python-ast.config.md) | [python-ast.output.md](python-ast.output.md) | 2026-12-15 |
 | git | - | - | planned |
 
 ## Checks (`packages/scan-sources/tests`, `uv run cg-scan-sources check`)
@@ -64,3 +64,15 @@ Streams: [cadcam](streams/cadcam.md).
 
 The upstream documentation sentences are LLVM's (Apache-2.0 WITH LLVM-exception), quoted with
 their source.
+
+## Refreshing after a version change (Python `ast`)
+
+1. Fetch `Doc/library/ast.rst` for the interpreter's tag (`v3.13.18` now), e.g.
+   `https://raw.githubusercontent.com/python/cpython/v3.13.18/Doc/library/ast.rst`.
+2. `uv run cg-scan-sources refresh-ast path/to/ast.rst`: rewrites the generated groups of
+   `python-ast.output.yaml` from the running interpreter's `ast` module (classes, categories,
+   grammar lines, helpers, consumed) and the page (meanings), keeps the hand fields, and renders.
+3. Update `version` and `as_of` in both records; review `python-ast.config.yaml` against the new
+   signature of `ast.parse` and the compile flags by hand.
+
+The meanings are the Python documentation's (PSF licence), quoted with their source.

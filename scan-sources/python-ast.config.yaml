@@ -1,0 +1,210 @@
+# Python ast configuration: what Python's ast module offers to set, what codegraph sets, and
+# what it leaves unset. Hand-written. Schema: packages/scan-sources/linkml/scan_sources.yaml
+# (ToolConfig). The .md beside it is generated: `uv run cg-scan-sources render`.
+# Status: chosen (set on purpose), declined (considered and left unset, with a reason),
+# unreviewed (left unset, nobody has recorded looking at it). A reason is given only where one
+# was written down somewhere; `note` is our reading of what an option would change, not a
+# decision. `token` is checked against the code (packages/scan-sources/tests). This page is
+# tool level; what each stream sets is under `stream_keys`, the values on the stream pages.
+kind: tool_config
+tool: python-ast
+title: Python ast configuration - what is offered and what we set
+version: Python 3.13.18 (CPython, uv-managed); module ast
+as_of: codegraph@2f4c22c, 2026-12-15
+upstream:
+- name: ast - Abstract syntax trees (Python 3.13 documentation)
+  url: https://docs.python.org/3.13/library/ast.html
+- name: Doc/library/ast.rst at v3.13.18
+  url: https://github.com/python/cpython/blob/v3.13.18/Doc/library/ast.rst
+- name: warnings - Warning control
+  url: https://docs.python.org/3.13/library/warnings.html
+used_by:
+- cg-extract-py
+- cg-lift-boundaries
+summary: >-
+  cg-extract-py reads each Python file a project's profile names (git ls-files with the
+  profile's pathspecs, minus its excludes) and parses it with ast.parse, one file at a time in
+  one process. A file that does not parse is written as a pyerror record and skipped; the run
+  goes on. cg-lift-boundaries parses a few of FreeCAD's files again (its PLY grammar and CSG
+  exporter, csg.py) to find what they read and write. Three things decide what ast sees: the
+  interpreter that runs (its grammar is the one used), the parameters of the parse call, and
+  the process settings around it (warnings, recursion limit). In the last night runs nothing
+  failed to parse (FreeCAD 1939 files, LinuxCNC 407). cg-scan-types and the store's type
+  helpers also call ast, but not in the night run, and are not covered here. How the output is
+  read: python-ast.output.md.
+watch:
+- pyproject.toml
+- packages/extract-py/src/codegraph_extract_py/__init__.py
+- packages/extract-py/src/codegraph_extract_py/flow.py
+- packages/extract-py/src/codegraph_extract_py/receivers.py
+- packages/boundaries/src/codegraph_boundaries/csg.py
+groups:
+
+- id: interpreter
+  title: Which Python parses
+  options:
+  - id: python-version
+    name: requires-python
+    reach: setting
+    meaning: >-
+      The interpreter uv runs the tools with. ast.parse accepts that interpreter's grammar, so
+      the version decides which syntax parses at all.
+    default: Whatever Python uv finds or installs that satisfies the workspace's requirement.
+    ours: '>=3.13 (3.13.18 in use)'
+    status: chosen
+    note: >-
+      Newer syntax than the interpreter (a 3.14 feature in a project) fails as a pyerror; so
+      does code only Python 2 accepted (print statements). Neither occurred in the last runs.
+      No .python-version file pins the minor release, so an upgrade of uv's Python changes the
+      grammar and the node classes (python-ast.output.md) without a commit here.
+    token: requires-python = ">=3.13"
+
+- id: parse-call
+  title: The parse call
+  description: >-
+    ast.parse(source, filename='<unknown>', mode='exec', *, type_comments=False,
+    feature_version=None, optimize=-1), which is compile() with ast.PyCF_ONLY_AST. One call per
+    file (cg-extract-py main; csg.py for cg-lift-boundaries).
+  options:
+  - id: source-bytes
+    name: source
+    reach: parameter
+    meaning: >-
+      The text to parse, as str or bytes. Bytes are decoded by the parser itself, following the
+      file's coding declaration (PEP 263) or byte order mark, defaulting to UTF-8.
+    default: Required.
+    ours: The file's bytes (cg-extract-py); a str read by codegraph (csg.py).
+    status: chosen
+    note: >-
+      With bytes, a Latin-1 file that says so in its coding line still parses; column offsets
+      are UTF-8 byte offsets either way.
+    token: read_bytes()
+  - id: filename
+    name: filename
+    reach: parameter
+    meaning: The file name shown in a SyntaxError and in warnings.
+    default: "'<unknown>'"
+    ours: The path relative to the checkout (cg-extract-py); not set in csg.py.
+    status: chosen
+    note: Makes the pyerror records and the SyntaxWarning lines in the night log name the file.
+    token: filename=rel
+  - id: mode
+    name: mode
+    reach: parameter
+    meaning: >-
+      What kind of code to parse: 'exec' (a module), 'eval' (one expression), 'single' (one
+      interactive statement) or 'func_type' (a PEP 484 signature type comment).
+    default: "'exec'"
+    status: unreviewed
+    note: "'exec' is what a file is; the others are for fragments."
+    token: mode=
+  - id: type-comments
+    name: type_comments
+    reach: parameter
+    meaning: >-
+      Also parse PEP 484 and PEP 526 type comments (# type: int) into the type_comment field of
+      the nodes that can carry one, and # type: ignore comments into Module.type_ignores.
+    default: False; the comments are ignored and type_comment is always None.
+    status: unreviewed
+    note: >-
+      Older code annotated by comment (common before Python 3.5) would give the receivers more
+      types. A misplaced type comment then becomes a SyntaxError, so files that parse today
+      could fail.
+    token: type_comments=
+  - id: feature-version
+    name: feature_version
+    reach: parameter
+    meaning: >-
+      Parse with an older Python version's grammar, as (major, minor), best effort; the lowest
+      supported is (3, 7).
+    default: None; the running interpreter's grammar.
+    status: unreviewed
+    note: >-
+      Would reject syntax newer than a project's own minimum Python, which the projects' CI
+      already does; it cannot parse Python 2.
+    token: feature_version
+  - id: optimize
+    name: optimize
+    reach: parameter
+    meaning: >-
+      Optimise the tree before returning it, as compile() would at that level (constant
+      folding; level 2 also drops docstrings); new in 3.13.
+    default: -1; the tree is returned as parsed.
+    status: unreviewed
+    note: >-
+      Would change what is recorded (folded constants, missing docstrings for pymod.doc and
+      get_docstring), so it would be wrong for facts about the source.
+    token: optimize=
+  - id: top-level-await
+    name: PyCF_ALLOW_TOP_LEVEL_AWAIT
+    reach: flag-value
+    meaning: >-
+      Accept await, async for and async with at the top level of a module; only through
+      compile() with ast.PyCF_ONLY_AST, which ast.parse does not offer.
+    default: Off; top-level await is a SyntaxError.
+    status: unreviewed
+    note: Only notebooks and REPL snippets use it; project files cannot.
+    token: PyCF_ALLOW_TOP_LEVEL_AWAIT
+
+- id: process
+  title: Settings around the parse
+  description: >-
+    Not parameters of the call, but they decide what happens while it runs. cg-extract-py
+    catches SyntaxError and ValueError (a null byte in the source) per file; anything else
+    stops the run.
+  options:
+  - id: syntax-warnings
+    name: warnings filter (SyntaxWarning)
+    reach: setting
+    meaning: >-
+      What happens to warnings the compiler emits while parsing, such as an invalid escape
+      sequence in a string ('\.'): shown, ignored, or raised as an error.
+    default: Shown once per location, on stderr.
+    status: unreviewed
+    note: >-
+      They land in the night run's extract log; the file still parses. The last FreeCAD run
+      had one (src/Tools/fcbt/DistTools.py:168, invalid escape sequence). Recording them as
+      facts would be a filter with a recording handler.
+    token: warnings.
+  - id: recursion-limit
+    name: sys.setrecursionlimit
+    reach: setting
+    meaning: >-
+      How deep Python code may recurse. The parser has its own fixed nesting limit and gives a
+      SyntaxError ('too many nested parentheses') past it; ast.unparse and recursive visitors
+      are bound by this limit and raise RecursionError.
+    default: '1000'
+    status: unreviewed
+    note: >-
+      cg-extract-py walks trees with its own stacks, but ast.unparse (callee and base text) is
+      recursive: a deeply nested expression would raise RecursionError, which is not caught
+      and would stop the project's extract.
+    token: setrecursionlimit
+
+stream_keys:
+  description: >-
+    Profile keys each stream sets for each of its projects (codegraph_schema/projects/*.toml).
+    They are codegraph's options, not ast's, but they decide which files are parsed and what
+    module each becomes. Every key a profile sets under [python] must be listed here (checked).
+    flow.load is listed too: it decides whether the control flow built from the tree is
+    loaded.
+  sections: [python]
+  keys:
+  - key: python.paths
+    meaning: >-
+      git pathspecs of the files to parse (git ls-files in the checkout); an empty list means
+      the project's Python is not indexed.
+    default: No Python parsed.
+  - key: python.exclude
+    meaning: Path prefixes left out of what the pathspecs list (vendored code).
+    default: None left out.
+  - key: python.strip_prefix
+    meaning: >-
+      Prefix taken off a file's path before it becomes a module id, so that the id is the
+      import name (src/Mod/Part/Init.py -> Mod.Part.Init).
+    default: Nothing taken off.
+  - key: flow.load
+    meaning: >-
+      Whether cg-load takes the control-flow records (flow.jsonl: pyblock, pyflow) with the
+      facts. They are written either way.
+    default: 'false'

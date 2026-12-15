@@ -22,6 +22,8 @@ FILES = record_files()
 def test_there_are_records():
     assert (RECORDS / "libclang.config.yaml") in FILES
     assert (RECORDS / "libclang.output.yaml") in FILES
+    assert (RECORDS / "python-ast.config.yaml") in FILES
+    assert (RECORDS / "python-ast.output.yaml") in FILES
     assert (RECORDS / "streams" / "cadcam.yaml") in FILES
 
 
@@ -67,6 +69,29 @@ def test_libclang_output_lists_every_kind_the_bindings_offer():
     groups = {g["id"]: {e["name"] for e in g["elements"]} for g in doc["groups"]}
     assert groups["cursor-kinds"] == {k.name for k in ci.CursorKind.get_all_kinds()}
     assert groups["type-kinds"] == {k.name for k in ci.TypeKind}
+
+
+def test_python_ast_output_lists_every_class_and_helper_of_this_python():
+    from codegraph_scan_sources.pyast import helpers, node_classes
+
+    doc = load(RECORDS / "python-ast.output.yaml")
+    groups = {g["id"]: {e["name"] for e in g["elements"]} for g in doc["groups"]}
+    assert groups["node-classes"] == {c.__name__ for c in node_classes()}
+    assert groups["helpers"] == set(helpers())
+
+
+def test_rst_entries_give_each_name_of_a_directive_its_first_sentence():
+    from codegraph_scan_sources.pyast import rst_entries
+
+    rst = (
+        ".. class:: Load()\n           Store()\n\n"
+        "   Variable references, see :class:`Name`. More text.\n\n"
+        ".. class:: Call(func, args, keywords)\n\n"
+        "   A function call. ``func`` is the function, :ref:`see <calls>`.\n"
+    )
+    got = rst_entries(rst, "class")
+    assert got["Load"] == got["Store"] == "Variable references, see Name."
+    assert got["Call"] == "A function call."
 
 
 # ---- the checks themselves -------------------------------------------------------------

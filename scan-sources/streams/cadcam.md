@@ -37,3 +37,27 @@ Notes from the profiles:
 - openscad `cpp.skip_tu`: manifold, Clipper2, ...: calls into them become externals
 - linuxcnc `cpp.generated`: File.generated: halcompile output (C from src/hal/components/*.comp)
 - freecad `flow.cpp_paths`: C++ control flow of every function under src/ (2026-12-11)
+
+## python-ast
+
+Tool page: [python-ast.config.md](../python-ast.config.md)
+
+| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core |
+|---|---|---|---|---|---|
+| `python.paths` | `src/*.py` | (none) | `lib/python/*.py`, `src/*.py`, `share/qtvcp/*.py` | `NodeGraphQt/*.py` | `src/graphkit_core/*.py` |
+| `python.exclude` | `src/3rdParty/` |  | (none) |  |  |
+| `python.strip_prefix` | `src/` |  | `lib/python/` | (empty) | `src/` |
+| `flow.load` | `True` |  |  | `True` | `True` |
+
+Notes from the profiles:
+
+- freecad `python.paths`: git pathspecs
+- openscad `python.paths`: no Python in OpenSCAD's own code worth indexing
+- linuxcnc `python.paths`: git pathspecs
+- freecad `python.strip_prefix`: src/Mod/Part/Init.py -> Mod.Part.Init
+- linuxcnc `python.strip_prefix`: lib/python/qtvcp/core.py -> qtvcp.core (its import name)
+- nodegraphqt `python.strip_prefix`: NodeGraphQt/base/node.py -> NodeGraphQt.base.node
+- graphkit-core `python.strip_prefix`: src/graphkit_core/perspective/resolve.py -> graphkit_core.perspective.resolve
+- freecad `flow.load`: Python control flow: 161k blocks
+- nodegraphqt `flow.load`: control flow (schema 0.6): small (5.7k blocks); decided 2026-12-11
+- graphkit-core `flow.load`: load control-flow blocks (flow.jsonl) with the facts
