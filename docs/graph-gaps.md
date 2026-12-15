@@ -155,4 +155,4 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Asked: the limits of the parse behind a FreeCAD `CALLS` link (layer-shapes draft, jump 6)
 - Graph answer: every limit of the run, including `python.exclude`, which has no bearing on C++ calls
 - Missing or misleading fact: a `:BuildOption` hangs off the `:Run` only; nothing says which tool or kind of fact it limits
-- Would be fixed by: a link from each build option to the tool it constrains (`cpp.*` and the build record to libclang and the compile database, `python.*` to python-ast), written by `cg-scan-sources load`
+- **Fixed in the lineage (2026-12-15), in the graph from the next night run:** `(:BuildOption)-[:LIMITS]->(:ParseTool)`, from each tool's `stream_keys` (configure options: the tools that read `cpp.build`)
