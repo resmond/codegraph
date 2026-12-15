@@ -4,7 +4,7 @@ kind: brief
 track: T2
 status: in-progress
 read_first:
-  - ~/src/qt-graphkit-app/research/2026-12-11-knowledge-graph-community.md
+  - "the owner's note on the knowledge-graph community, 2026-12-11 (private; ask the owner)"
   - experiments/llm-pilot-dag/
   - experiments/static-dag/README.md
   - docs/boundaries.md
