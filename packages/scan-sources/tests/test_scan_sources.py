@@ -266,10 +266,10 @@ def test_stages_agree_with_their_code():
     graph name a stage takes appears in its package's source."""
     from codegraph_boundaries.io import WRITES_LABELS as B_LABELS
     from codegraph_boundaries.io import WRITES_RELS as B_RELS
-    from codegraph_scan_sources import REPO, load
-    from codegraph_scan_sources.lineage import STAGES, WRITES_LABELS, WRITES_RELS, model
     from codegraph_findings.neo4j_io import WRITES_LABELS as F_LABELS
     from codegraph_findings.neo4j_io import WRITES_RELS as F_RELS
+    from codegraph_scan_sources import REPO, load
+    from codegraph_scan_sources.lineage import STAGES, WRITES_LABELS, WRITES_RELS, model
     from codegraph_structure.neo4j_io import WRITES_LABELS as S_LABELS
 
     m = model()
