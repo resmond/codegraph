@@ -28,6 +28,9 @@
 #   4d. history-<p> cg-history: what came and went since the last run; `since` on live facts
 #   4e. answers  cg-check-answers: questions with known answers (questions/), asked of the new
 #                load; fails when the graph answers worse than it did
+#   4f. findings-<p>, findings-graph  cg-findings: ruff and clang-tidy over $NIGHTLY_FINDINGS
+#                (default "freecad nodegraphqt graphkit-core"), every night; results in a ledger
+#                per project (~/.local/share/codegraph/findings), then :Finding nodes in the graph
 #   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
 #                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
 #                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
@@ -36,8 +39,8 @@
 # Results: ~/.cache/codegraph/nightly-<date>/summary.txt (also nightly-latest/). FreeCAD's
 # source is never edited; a pull only happens when nothing local could be lost.
 # Partial runs (scripts/pipeline.sh): NIGHTLY_STEPS = the steps to run (default "sync build
-# extract load hooks queue baseline"; the others are logged as skipped; load without extract
-# loads the newest runs/*-<p>-<rev> of the checked-out revision); NIGHTLY_OUT = the results
+# extract load findings hooks queue baseline"; the others are logged as skipped; load without
+# extract loads the newest runs/*-<p>-<rev> of the checked-out revision); NIGHTLY_OUT = the results
 # folder (default ~/.cache/codegraph/nightly-<date>; nightly-latest points to it - only then:
 # a run with its own NIGHTLY_OUT, e.g. a pipeline.sh run, leaves nightly-latest alone);
 # NIGHTLY_WORK = where run folders and the loaded / extracted records are kept (default
@@ -49,7 +52,7 @@
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
-STEPS=" ${NIGHTLY_STEPS:-sync build extract load hooks queue baseline} "
+STEPS=" ${NIGHTLY_STEPS:-sync build extract load findings hooks queue baseline} "
 want() { [[ $STEPS == *" $1 "* ]]; }
 HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
 CACHE="$HOME/.cache/codegraph"
@@ -306,6 +309,34 @@ elif ((lifted)); then
   step answers answers
 else
   skip answers "nothing loaded"
+fi
+
+# 4f. findings: open-source analyzers over each project's checkout (cg-findings; brief
+# 2026-12-17-open-source-analysis-base): ruff over Python, clang-tidy over C++ with the project's
+# own checks (changed files first, then a rotating share, within NIGHTLY_FINDINGS_MINUTES). One
+# step per project records the results in its ledger; findings-graph then writes them to the
+# graph (a load deletes them). Every night, loaded or not. A failure is news about the tools.
+FINDINGS="${NIGHTLY_FINDINGS:-freecad nodegraphqt graphkit-core}"
+if ! want findings; then
+  for P in $FINDINGS; do skip "findings-$P" "not selected"; done; skip findings-graph "not selected"
+else
+  scanned=()
+  for P in $FINDINGS; do
+    scan_findings() {
+      cd "$REPO" && uv run cg-findings scan --project "$1" --no-graph --out "$OUT/findings" \
+        --jobs "${NIGHTLY_WORKERS:-6}" --minutes "${NIGHTLY_FINDINGS_MINUTES:-40}" \
+        --max-files "${NIGHTLY_FINDINGS_FILES:-300}"
+    }
+    if step "findings-$P" scan_findings "$P"; then scanned+=("$P"); fi
+  done
+  if ((${#scanned[@]})); then
+    if lock findings-graph; then
+      write_findings() { cd "$REPO" && uv run cg-findings write --project "$@"; }
+      step findings-graph write_findings "${scanned[@]}"
+    fi
+  else
+    skip findings-graph "no project scanned"
+  fi
 fi
 
 # 5. post-run hooks (user's own, outside this repo): name order, each its own step

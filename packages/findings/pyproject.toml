@@ -1,0 +1,22 @@
+[project]
+name = "codegraph-findings"
+version = "0.0.1"
+description = "The findings step: open-source analyzers (ruff, clang-tidy) run at night, their results as SARIF, a ledger of what is new, unchanged or fixed, and Finding nodes tied to files and functions."
+license = "LGPL-2.1-or-later"
+requires-python = ">=3.13"
+dependencies = ["pyyaml>=6", "codegraph-schema", "codegraph-store", "codegraph-extract-cpp", "neo4j>=6.4,<7"]
+
+[project.scripts]
+cg-findings = "codegraph_findings.cli:main"
+
+[tool.uv.sources]
+codegraph-schema = { workspace = true }
+codegraph-store = { workspace = true }
+codegraph-extract-cpp = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "codegraph_findings"

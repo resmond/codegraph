@@ -20,6 +20,9 @@ OVERLAY_RELS = {"PROPOSAL_TARGETS", "AT"}
 LIFT_LABELS = {"Boundary", "Endpoint"}
 # Written by the structure step (packages/structure, neo4j_io.WRITES_LABELS; checked there too).
 STRUCTURE_LABELS = {"Cluster"}
+# Written by the findings step (packages/findings, neo4j_io.WRITES_*; checked there too).
+FINDINGS_LABELS = {"Finding", "Rule"}
+FINDINGS_RELS = {"FOUND_IN", "OF_RULE"}
 LIFT_RELS = {"HAS_ENDPOINT", "DECLARES", "IMPLEMENTS", "USES", "GENERATES"}
 # Written by the lineage step (packages/scan-sources, lineage.WRITES_*; checked there too).
 LINEAGE_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption", "Stage"}
@@ -59,6 +62,7 @@ def test_labels_match_the_loader():
         | LIFT_LABELS
         | STRUCTURE_LABELS
         | LINEAGE_LABELS
+        | FINDINGS_LABELS
     )
     labels, _ = active(SCHEMA)
     assert labels == written
@@ -66,7 +70,11 @@ def test_labels_match_the_loader():
 
 def test_relationship_types_match_the_loader():
     written = (
-        {rtype for rtype, _a, _b in REL_SPECS.values()} | OVERLAY_RELS | LIFT_RELS | LINEAGE_RELS
+        {rtype for rtype, _a, _b in REL_SPECS.values()}
+        | OVERLAY_RELS
+        | LIFT_RELS
+        | LINEAGE_RELS
+        | FINDINGS_RELS
     )
     _, rels = active(SCHEMA)
     assert rels == written

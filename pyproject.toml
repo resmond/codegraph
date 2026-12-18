@@ -18,6 +18,7 @@ dependencies = [
     "codegraph-history",
     "codegraph-pipeline",
     "codegraph-scan-sources",
+    "codegraph-findings",
 ]
 
 [tool.uv]
@@ -40,6 +41,7 @@ codegraph-structure = { workspace = true }
 codegraph-history = { workspace = true }
 codegraph-pipeline = { workspace = true }
 codegraph-scan-sources = { workspace = true }
+codegraph-findings = { workspace = true }
 
 [dependency-groups]
 dev = [

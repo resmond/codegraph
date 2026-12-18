@@ -268,6 +268,8 @@ def test_stages_agree_with_their_code():
     from codegraph_boundaries.io import WRITES_RELS as B_RELS
     from codegraph_scan_sources import REPO, load
     from codegraph_scan_sources.lineage import STAGES, WRITES_LABELS, WRITES_RELS, model
+    from codegraph_findings.neo4j_io import WRITES_LABELS as F_LABELS
+    from codegraph_findings.neo4j_io import WRITES_RELS as F_RELS
     from codegraph_structure.neo4j_io import WRITES_LABELS as S_LABELS
 
     m = model()
@@ -277,6 +279,7 @@ def test_stages_agree_with_their_code():
         makes.setdefault(r["stage"], set()).add(kinds[r["kind"]]["neo4j"])
     assert makes["cg-lift-boundaries"] == B_LABELS | B_RELS
     assert makes["cg-structure"] == S_LABELS
+    assert makes["cg-findings"] == F_LABELS | F_RELS
     assert makes["cg-scan-sources-load"] == WRITES_LABELS | WRITES_RELS
     tools = {t["id"] for t in m["tools"]}
     names = {k["neo4j"] for k in m["kinds"]}

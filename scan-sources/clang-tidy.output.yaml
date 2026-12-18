@@ -1,0 +1,66 @@
+# clang-tidy output: a diagnostic line as clang-tidy prints it, and what cg-findings reads (and
+# writes as SARIF). Hand-written. Schema: packages/scan-sources/linkml/scan_sources.yaml
+# (ToolOutput). The .md is generated.
+kind: tool_output
+tool: clang-tidy
+title: clang-tidy output - a diagnostic line and what codegraph uses
+version: clang-tidy 21.1.8 (LLVM 21)
+as_of: codegraph branch findings, 2026-12-17
+upstream:
+- name: clang-tidy
+  url: https://clang.llvm.org/extra/clang-tidy/
+- name: Clang diagnostics format
+  url: https://clang.llvm.org/docs/UsersManual.html#formatting-of-diagnostics
+used_by:
+- cg-findings
+summary: >-
+  cg-findings runs clang-tidy on a project's own translation units with its compile database,
+  the include setup of cg-extract-cpp and the project's own .clang-tidy (for FreeCAD, the checks
+  its CI runs): files changed since the last scan first, then a rotating share, within a file
+  count and a time budget. Each warning or error in the unit itself becomes a Finding (written to
+  SARIF too), tied to its file, its C++ function and its Rule; notes are left out for now.
+watch:
+- packages/findings/src/codegraph_findings/runners.py
+groups:
+- id: diagnostic-line
+  title: Parts of a diagnostic line (file:line:col - level - message [checks])
+  offered_by: Clang's diagnostic format, with clang-tidy's check names in brackets
+  token: '(?P<{name}>'
+  elements:
+  - name: file
+    doc: The file the diagnostic is in.
+    consumed: true
+    consumed_in: [runners.py]
+    use: Kept only when it is the unit itself (headers are left to their own units)
+    maps_to: [code:Finding, code:finding_in_file]
+  - name: line
+    doc: The line of the diagnostic.
+    consumed: true
+    consumed_in: [runners.py]
+    use: Finding.line; the smallest function definition holding it is the one the finding is in
+    maps_to: [code:finding_in_function]
+  - name: col
+    doc: The column of the diagnostic.
+    consumed: true
+    consumed_in: [runners.py]
+    use: Finding.col
+  - name: level
+    doc: warning or error (a clang-diagnostic-error means the file did not compile cleanly).
+    consumed: true
+    consumed_in: [runners.py]
+    use: Finding.level
+  - name: message
+    doc: The diagnostic's text.
+    consumed: true
+    consumed_in: [runners.py]
+    use: Finding.message
+  - name: checks
+    doc: The check that reported it, and its aliases (one check can have several names).
+    consumed: true
+    consumed_in: [runners.py]
+    use: The first name is the rule; the others are kept as aliases
+    maps_to: [code:Rule, code:finding_rule]
+  - name: note
+    doc: A note line that follows a diagnostic (where a macro was expanded, a path step).
+    consumed: false
+    note: The path steps of clang-analyzer checks; a candidate for SARIF codeFlows later

@@ -273,6 +273,6 @@ evaluated here.
 | Clang AST matchers or a clang plugin (C++) | Full instantiation-level facts, macro expansions, `#line` origins | §3 items 1, 4, 8 |
 | tree-sitter | A parse without a build, covering every `#if` branch, but without types | §3 item 1; projects without a compile database |
 | Doxygen XML | Documentation, groups, and a second view of the call graph | §3 item 7 |
-| clang-tidy, cppcheck, clang static analyzer (SARIF out) | Findings as annotations next to the facts | enrichment |
+| clang-tidy, cppcheck, clang static analyzer (SARIF out) | Findings next to the facts: clang-tidy (and ruff for Python) are read by `cg-findings` since 2026-12-17 (`:Finding`, `:Rule`) | enrichment |
 | Python: `jedi`, `pyright` or a type-aware call graph | Python calls and the resolution of names | §4 |
 | PyDriller or per-commit records | `Commit` nodes, renames, history per symbol | §5 |

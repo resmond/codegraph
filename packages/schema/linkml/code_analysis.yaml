@@ -27,6 +27,7 @@ prefixes:
   schema: http://schema.org/
   codemeta: https://codemeta.github.io/terms/
   spdx: https://spdx.org/rdf/3.0.1/terms/Core/
+  sarif: https://docs.oasis-open.org/sarif/sarif/v2.1.0/   # the spec; SARIF has no RDF namespace
 default_prefix: code
 default_range: string
 imports:
@@ -428,6 +429,46 @@ classes:
       orphan: {range: boolean}
     annotations: {neo4j_label: TracePoint, neo4j_key: id, profile: dev, provenance: added, status: active}
 
+  # ---- findings (cg-findings, brief-2026-12-17-open-source-analysis-base) -------------
+  Finding:
+    description: >-
+      A result of an open-source analyzer (ruff, clang-tidy) at one place in a file, read from its
+      SARIF log and written by cg-findings after the loads, every night, from the project's
+      findings ledger (a load deletes these). Standing found: an analyzer said so; nobody has
+      looked yet. Shaped after a SARIF result.
+    close_mappings: [sarif:result]
+    attributes:
+      uid: {identifier: true, description: "<project>:finding:<fingerprint>"}
+      project: {}
+      fingerprint: {description: "sha1 of tool, rule, file, the line's text and which of the equal ones it is: kept when code above it moves (SARIF partialFingerprints)."}
+      tool: {description: "ruff or clang-tidy."}
+      rule: {description: "The analyzer's rule id, e.g. F401, bugprone-macro-parentheses."}
+      file: {description: "Path relative to the checkout."}
+      line: {range: integer}
+      end: {range: integer}
+      col: {range: integer}
+      level: {description: "SARIF level: error, warning or note."}
+      message: {}
+      tags: {multivalued: true, description: "From the rule catalogue (packages/findings rules.yaml): bug, security, performance, complexity, modernize, style, build."}
+      state: {description: "new (first seen on the last scan), unchanged, or fixed (gone from a file the last scan read; shown for a week)."}
+      first_seen: {range: date}
+      last_seen: {range: date}
+      fixed_on: {range: date}
+      standing: {description: "found: reported by an analyzer, not reviewed."}
+    annotations: {neo4j_label: Finding, neo4j_key: uid, profile: dev, provenance: specialised, status: active}
+  Rule:
+    description: >-
+      One rule of an analyzer, with its tags from the rule catalogue. No project: one rule serves
+      every project; kept while some Finding points at it. Shaped after a SARIF
+      reportingDescriptor.
+    close_mappings: [sarif:reportingDescriptor]
+    attributes:
+      uid: {identifier: true, description: "rule:<tool>:<id>"}
+      tool: {}
+      id: {}
+      tags: {multivalued: true}
+    annotations: {neo4j_label: Rule, neo4j_key: uid, profile: dev, provenance: specialised, status: active}
+
   # ---- boundaries (docs/boundaries.md section 2): Boundary and Endpoint written by -----
   # cg-lift-boundaries since 2026-12-11; BuildTarget still planned
   Boundary:
@@ -654,6 +695,10 @@ slots:
   generates:        {domain: File, range: File, multivalued: true, description: "Source file to the file generated from it (e.g. .pyi to *Py.cpp, .comp to .c).", exact_mappings: [spdx:generates], annotations: {neo4j_rel: GENERATES, neo4j_rel_props: "tool; derived_by", profile: dev, provenance: reused, status: active}}
   built_from:       {domain: BuildTarget, range: File, multivalued: true, close_mappings: [spdx:hasInput], annotations: {neo4j_rel: BUILT_FROM, profile: dev, provenance: specialised, status: planned}}
   links_target:     {domain: BuildTarget, range: BuildTarget, multivalued: true, close_mappings: [spdx:hasStaticLink, spdx:hasDynamicLink], annotations: {neo4j_rel: LINKS, neo4j_rel_props: "link: static|dynamic", profile: dev, provenance: specialised, status: planned}}
+  finding_in_file:     {domain: Finding, range: File, description: "The file a finding is in.", annotations: {neo4j_rel: FOUND_IN, profile: dev, provenance: added, status: active}}
+  finding_in_function: {domain: Finding, range: Function, description: "The smallest C++ function definition around a finding; only when the checkout is at the loaded revision.", annotations: {neo4j_rel: FOUND_IN, profile: dev, provenance: added, status: active}}
+  finding_in_pyfunc:   {domain: Finding, range: PyFunc, description: "The smallest Python function around a finding; only when the checkout is at the loaded revision.", annotations: {neo4j_rel: FOUND_IN, profile: dev, provenance: added, status: active}}
+  finding_rule:        {domain: Finding, range: Rule, description: "The analyzer rule that reported it (SARIF ruleId).", annotations: {neo4j_rel: OF_RULE, profile: dev, provenance: added, status: active}}
   trace_at:         {domain: TracePoint, range: BasicBlock, annotations: {neo4j_rel: AT, profile: dev, provenance: added, status: active}}
   proposal_targets: {domain: RefactorProposal, range: Symbol, multivalued: true, annotations: {neo4j_rel: PROPOSAL_TARGETS, profile: dev, provenance: added, status: active}}
   offers:           {domain: ParseTool, range: ToolElement, multivalued: true, annotations: {neo4j_rel: OFFERS, profile: dev, provenance: added, status: active}}

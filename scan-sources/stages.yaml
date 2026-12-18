@@ -8,7 +8,7 @@
 # makes: fact-schema ids (code:<name>, fc:<name>). takes: graph names (labels and relationship
 # types, as the stage's Cypher has them); a name stands for every kind stored under it.
 # other_inputs: what the stage reads besides the graph.
-as_of: codegraph main, 2026-12-15
+as_of: codegraph main, 2026-12-17
 stages:
   - id: cg-lift-boundaries
     title: Boundary lift
@@ -81,3 +81,18 @@ stages:
     takes: [Run]
     other_inputs: The scan-sources records, this file, the two schemas and the project profiles.
     tools: []
+
+  - id: cg-findings
+    title: Findings
+    package: findings
+    does: >-
+      Runs open-source analyzers (ruff over Python, clang-tidy over C++ with the project's own
+      checks) and writes what they report as Findings, tied to files, functions and rules, with
+      what is new, unchanged or fixed since the scans before (kept in a ledger of its own).
+    makes: [code:Finding, code:Rule, code:finding_in_file, code:finding_in_function,
+            code:finding_in_pyfunc, code:finding_rule]
+    takes: [Run, File, Function, PyFunc]
+    other_inputs: >-
+      The project's checkout (sources, compile database, its ruff and clang-tidy configuration)
+      and the findings ledger (~/.local/share/codegraph/findings).
+    tools: [ruff, clang-tidy]

@@ -13,10 +13,12 @@ from a C++ Function and `py_calls` from Python, told apart by the labels at its 
 
 | Tool | Version | Options: chosen / declined / unreviewed | Elements consumed |
 |---|---|---|---|
+| clang-tidy | clang-tidy 21.1.8 (LLVM 21) | 0 / 0 / 0 | 6 |
 | compile-database | JSON Compilation Database format (Clang documentation, LLVM 21) | 6 / 0 / 6 | 4 |
 | git | git 2.53.0 | 21 / 7 / 0 | 18 |
 | libclang | libclang 21.1.8 (Ubuntu libclang-21.so.1); Python bindings clang==21.1.7 | 15 / 0 / 27 | 107 |
 | python-ast | Python 3.13.18 (CPython, uv-managed); module ast | 3 / 0 / 7 | 64 |
+| ruff | ruff 0.17.6 (SARIF 2.1.0) | 0 / 0 / 0 | 8 |
 
 Projects and the tools they use (from the profiles' stream keys):
 
@@ -45,8 +47,12 @@ Projects and the tools they use (from the profiles' stream keys):
 | `(PyModule)-[:DECLARED_IN]->(File)` | `code:py_declared_in` | git `ls-files`: Tracked paths, one per line, relative to the checkout.; python-ast `Module`: A Python module, as with file input. |
 | `:Enum` | `code:Enum` | libclang `ENUM_DECL`: An enumeration. |
 | `:External` | `code:External` | libclang `get_usr`; libclang `referenced` |
+| `(Finding)-[:FOUND_IN]->(File)` | `code:finding_in_file` | clang-tidy `file`: The file the diagnostic is in.; ruff `artifactLocation`: The location of the artifact (the file). |
+| `(Finding)-[:FOUND_IN]->(Function)` | `code:finding_in_function` | clang-tidy `line`: The line of the diagnostic. |
+| `(Finding)-[:FOUND_IN]->(PyFunc)` | `code:finding_in_pyfunc` | ruff `startLine`: The line number of the first character in the region. |
 | `:Field` | `code:Field` | libclang `FIELD_DECL`: A field (in C) or non-static data member (in C++) in a struct, union, or C++ class. |
 | `:File` | `code:File` | compile-database `file`: The main translation unit source processed by this compilation step.; git `%aN`: Author name (respecting .mailmap, see git-shortlog or git-blame); git `%at`: Author date, UNIX timestamp; git `added`: Number of lines added; - for a binary file.; git `deleted`: Number of lines deleted; - for a binary file.; git `path`: The file's path from the top of the checkout; quoted in C style when it holds unusual bytes (core.quotePath), shown as old => new when renames are detected.; git `ls-files`: Tracked paths, one per line, relative to the checkout.; libclang `name`: Return the complete file and path name of the file. |
+| `:Finding` | `code:Finding` | clang-tidy `file`: The file the diagnostic is in.; ruff `ruleId`: The stable identifier of the rule that was evaluated to produce the result. |
 | `:Function` | `code:Function` | libclang `FUNCTION_DECL`: A function.; libclang `CXX_METHOD`: A C++ class method.; libclang `CONSTRUCTOR`: A C++ constructor.; libclang `DESTRUCTOR`: A C++ destructor.; libclang `CONVERSION_FUNCTION`: A C++ conversion function.; libclang `FUNCTION_TEMPLATE`: A C++ function template.; libclang `is_const_method`; libclang `is_pure_virtual_method`; libclang `is_static_method`; libclang `is_virtual_method` |
 | `(PyModule)-[:IMPORTS]->(None)` | `code:imports` | python-ast `Import`: An import statement.; python-ast `ImportFrom`: Represents from x import y. |
 | `(File)-[:INCLUDES]->(File)` | `code:includes` | libclang `INCLUSION_DIRECTIVE`; libclang `get_included_file` |
@@ -55,6 +61,7 @@ Projects and the tools they use (from the profiles' stream keys):
 | `:Module` | `code:Module` | compile-database `file`: The main translation unit source processed by this compilation step.; git `ls-files`: Tracked paths, one per line, relative to the checkout.; libclang `name`: Return the complete file and path name of the file. |
 | `(BasicBlock)-[:NEXT]->(BasicBlock)` | `code:next_block` | libclang `CONDITIONAL_OPERATOR`: The ?:; libclang `CXX_THROW_EXPR`: [C++ 15] C++ Throw Expression.; libclang `LABEL_STMT`: A labelled statement in a function.; libclang `COMPOUND_STMT`: A group of statements like { stmt stmt }.; libclang `CASE_STMT`: A case statement.; libclang `DEFAULT_STMT`: A default statement.; libclang `IF_STMT`: An if statement; libclang `SWITCH_STMT`: A switch statement.; libclang `WHILE_STMT`: A while statement.; libclang `DO_STMT`: A do statement.; libclang `FOR_STMT`: A for statement.; libclang `GOTO_STMT`: A goto statement.; libclang `CONTINUE_STMT`: A continue statement.; libclang `BREAK_STMT`: A break statement.; libclang `RETURN_STMT`: A return statement.; libclang `CXX_CATCH_STMT`: C++'s catch statement.; libclang `CXX_TRY_STMT`: C++'s try statement.; libclang `CXX_FOR_RANGE_STMT`: C++'s for (* :; python-ast `AsyncFor`: async for loops and async with context managers.; python-ast `AsyncWith`: async for loops and async with context managers.; python-ast `Break`: The break and continue statements.; python-ast `Continue`: The break and continue statements.; python-ast `For`: A for loop.; python-ast `If`: An if statement.; python-ast `Match`: A match statement.; python-ast `MatchAs`: A match "as-pattern", capture pattern or wildcard pattern.; python-ast `Raise`: A raise statement.; python-ast `Return`: A return statement.; python-ast `Try`: try blocks.; python-ast `TryStar`: try blocks which are followed by except* clauses.; python-ast `While`: A while loop.; python-ast `With`: A with block. |
 | `:Namespace` | `code:Namespace` | libclang `NAMESPACE`: A C++ namespace. |
+| `(Finding)-[:OF_RULE]->(Rule)` | `code:finding_rule` | clang-tidy `checks`: The check that reported it, and its aliases (one check can have several names).; ruff `ruleId`: The stable identifier of the rule that was evaluated to produce the result. |
 | `(Function)-[:OVERRIDES]->(Function)` | `code:overrides` | libclang `clang_getOverriddenCursors`: Determine the set of methods that are overridden by the given method. |
 | `:PyClass` | `code:PyClass` | python-ast `ClassDef`: A class definition. |
 | `:PyExternal` | `code:PyExternal` | python-ast `Import`: An import statement.; python-ast `ImportFrom`: Represents from x import y. |
@@ -66,6 +73,7 @@ Projects and the tools they use (from the profiles' stream keys):
 | `(PyFunc)-[:READS]->(PyField)` | `code:py_reads` | python-ast `Attribute`: Attribute access, e.g.; python-ast `FunctionDef`: A function definition. |
 | `(Function)-[:READS]->(Symbol)` | `code:reads` | libclang `DECL_REF_EXPR`: An expression that refers to some value declaration, such as a function, variable, or enumerator.; libclang `MEMBER_REF_EXPR`: An expression that refers to a member of a struct, union, class, Objective-C class, etc. |
 | `(Symbol)-[:REFERENCES]->(Symbol)` | `code:references` | libclang `DECL_REF_EXPR`: An expression that refers to some value declaration, such as a function, variable, or enumerator.; libclang `referenced` |
+| `:Rule` | `code:Rule` | clang-tidy `checks`: The check that reported it, and its aliases (one check can have several names).; ruff `ruleId`: The stable identifier of the rule that was evaluated to produce the result. |
 | `:Run` | `code:Run` | libclang `clang_getClangVersion`: Return a version string, suitable for showing to a user, but not intended to be parsed (the format is not guaranteed to be stable). |
 | `:Symbol` | `code:Symbol` | libclang `get_usr`; libclang `spelling` |
 | `:Type` | `code:Type` | libclang `TYPEDEF_DECL`: A typedef.; libclang `TYPE_ALIAS_DECL`: A C++ alias declaration |
@@ -89,6 +97,7 @@ kind of fact in the two schemas is fed by a tool above or made by a stage here (
 | `cg-scan-types`: Adds what clang's facts cannot show (registration macros, Python proxies and bases, property groups and docs, CREATES) by reading source text at line ranges the facts give. | `BASED_ON`, `CREATES`, `DECLARES_PROPERTY`, `DocumentObjectType`, `GUI_CLASS`, `HAS_VIEW_PROVIDER`, `Workbench` | CONTAINS, Class, DECLARES_PROPERTY, DERIVES_FROM, DocumentObjectType, File, Function, PropertyType, PyClass, PyFunc, PyModule, Run, Symbol | git, python-ast | The FreeCAD checkout at the loaded run's revision (checked against the run). |
 | `cg-annotations`: Recreates the human records kept as files (annotations, refactor proposals, trace points) on the loaded facts after every load (`cg-load --annotations`). | `AT`, `Annotation`, `PROPOSAL_TARGETS`, `RefactorProposal`, `TracePoint` | BasicBlock, Function, OVERRIDES, Symbol | - | codegraph's annotations/ folder (records written by people and reviewed). |
 | `cg-scan-sources-load`: Writes this lineage: the outside tools, their elements and options, the kinds of fact they feed, the builds' and profiles' limits, and these stages. | `BUILT_WITH`, `BuildOption`, `FEEDS`, `FactKind`, `HAS_OPTION`, `LIMITS`, `MAKES`, `OFFERS`, `PARSED_WITH`, `ParseTool`, `Stage`, `TAKES`, `ToolElement`, `ToolOption`, `USES_TOOL` | Run | - | The scan-sources records, this file, the two schemas and the project profiles. |
+| `cg-findings`: Runs open-source analyzers (ruff over Python, clang-tidy over C++ with the project's own checks) and writes what they report as Findings, tied to files, functions and rules, with what is new, unchanged or fixed since the scans before (kept in a ledger of its own). | `FOUND_IN`, `FOUND_IN`, `FOUND_IN`, `Finding`, `OF_RULE`, `Rule` | File, Function, PyFunc, Run | ruff, clang-tidy | The project's checkout (sources, compile database, its ruff and clang-tidy configuration) and the findings ledger (~/.local/share/codegraph/findings). |
 
 ## What each build leaves out
 

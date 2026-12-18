@@ -1,0 +1,62 @@
+# The rule catalogue, as data (CodeQL's query metadata, SonarQube's rule types): tags for each
+# analyzer's rules, by the longest matching prefix of the rule's id. Hand-written; edit freely.
+# Tags say what a finding is about, so a lens or a probe can ask for "bug" or "complexity"
+# whatever the tool:
+#   bug          likely wrong behaviour
+#   security     a weakness someone could use
+#   performance  slower than it needs to be
+#   complexity   hard to follow (and so to change)
+#   modernize    an older form of something the language now does better
+#   style        layout, naming, idiom; no change in behaviour
+#   build        the file did not compile cleanly for the analyzer (the findings near it are less sure)
+# precision: how often a finding of the rule is right, once reviews give it a number (later phase).
+ruff:
+  # pyflakes: names that do not exist, imports not used, ...
+  F: [bug]
+  F401: [style]           # imported but unused
+  F403: [style]
+  F405: [style]
+  F541: [style]           # f-string without placeholders
+  F841: [style]           # local assigned but never used
+  E4: [style]
+  E7: [style]
+  E711: [style]
+  E712: [style]
+  E721: [style]
+  E722: [bug]             # bare except
+  E731: [style]
+  E741: [style]
+  E9: [bug]               # syntax errors, io errors
+  B: [bug]                # flake8-bugbear
+  S: [security]           # flake8-bandit
+  C90: [complexity]       # mccabe
+  PLR09: [complexity]     # too many branches, statements, arguments
+  UP: [modernize]
+  SIM: [style]
+  I: [style]
+  N: [style]
+  BLE: [bug]
+  PERF: [performance]
+clang-tidy:
+  clang-diagnostic-error: [build]
+  clang-diagnostic: [bug]
+  clang-analyzer: [bug]
+  clang-analyzer-security: [security]
+  bugprone: [bug]
+  cert: [security]
+  concurrency: [bug]
+  performance: [performance]
+  portability: [bug]
+  modernize: [modernize]
+  readability: [style]
+  readability-function-cognitive-complexity: [complexity]
+  readability-function-size: [complexity]
+  google-readability-function-size: [complexity]
+  cppcoreguidelines: [style]
+  cppcoreguidelines-slicing: [bug]
+  cppcoreguidelines-init-variables: [bug]
+  cppcoreguidelines-narrowing-conversions: [bug]
+  cppcoreguidelines-pro-type-member-init: [bug]
+  cppcoreguidelines-virtual-class-destructor: [bug]
+  google-explicit-constructor: [bug]
+  boost: [modernize]

@@ -1,0 +1,79 @@
+# ruff output: the parts of a SARIF result as ruff writes it (--output-format sarif), and what
+# cg-findings reads. Hand-written. Schema: packages/scan-sources/linkml/scan_sources.yaml
+# (ToolOutput). The .md is generated. Meanings follow the SARIF 2.1.0 specification (OASIS).
+kind: tool_output
+tool: ruff
+title: ruff output - a SARIF result and what codegraph uses
+version: ruff 0.17.6 (SARIF 2.1.0)
+as_of: codegraph branch findings, 2026-12-17
+upstream:
+- name: SARIF 2.1.0 (OASIS Standard)
+  url: https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html
+- name: ruff output formats
+  url: https://docs.astral.sh/ruff/settings/#output-format
+used_by:
+- cg-findings
+summary: >-
+  cg-findings runs `ruff check --output-format sarif --exit-zero --no-cache` over a project's
+  Python files: with the project's own ruff configuration when it has one, else with ruff's
+  default rules (E4, E7, E9, F) and any user configuration ignored (--isolated). Each SARIF
+  result becomes a Finding tied to its file, its Python function and its Rule; the ledger decides
+  whether it is new, unchanged or fixed.
+watch:
+- packages/findings/src/codegraph_findings/sarif.py
+groups:
+- id: result
+  title: Fields of a SARIF result
+  offered_by: SARIF 2.1.0, section 3.27 (result object)
+  token: '"{name}"'
+  elements:
+  - name: ruleId
+    doc: The stable identifier of the rule that was evaluated to produce the result.
+    consumed: true
+    consumed_in: [sarif.py]
+    use: The finding's rule; one Rule node per tool and rule id
+    maps_to: [code:Finding, code:Rule, code:finding_rule]
+  - name: level
+    doc: The severity of the result (none, note, warning, error).
+    consumed: true
+    consumed_in: [sarif.py]
+    use: Finding.level (ruff writes error for every rule)
+  - name: message
+    doc: A message that describes the result.
+    consumed: true
+    consumed_in: [sarif.py]
+    use: Finding.message
+  - name: locations
+    doc: The locations where the result was detected; the first is the primary one.
+    consumed: true
+    consumed_in: [sarif.py]
+    use: The first location only
+  - name: artifactLocation
+    doc: The location of the artifact (the file).
+    consumed: true
+    consumed_in: [sarif.py]
+    use: The file, made relative to the checkout
+    maps_to: [code:finding_in_file]
+  - name: startLine
+    doc: The line number of the first character in the region.
+    consumed: true
+    consumed_in: [sarif.py]
+    use: Finding.line; the smallest function holding it is the one the finding is in
+    maps_to: [code:finding_in_pyfunc]
+  - name: startColumn
+    doc: The column number of the first character in the region.
+    consumed: true
+    consumed_in: [sarif.py]
+    use: Finding.col
+  - name: endLine
+    doc: The line number of the last character in the region.
+    consumed: true
+    consumed_in: [sarif.py]
+    use: Finding.end
+  - name: endColumn
+    doc: The column number of the character following the end of the region.
+    consumed: false
+  - name: fixes
+    doc: Proposed fixes for the problem the result describes.
+    consumed: false
+    note: ruff's edits; a candidate for proposals (later phase), never applied by the night run
