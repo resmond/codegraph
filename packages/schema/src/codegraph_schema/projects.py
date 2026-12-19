@@ -48,6 +48,7 @@ class Project:
     build_command: str = ""
     flow_load: bool = False  # [flow] load: cg-load takes flow.jsonl (control flow, schema 0.6)
     flow_cpp: tuple[str, ...] = ()  # [flow] cpp_paths: C++ flow for functions under these (0.7)
+    builtins: tuple[str, ...] = ()  # [findings] builtins: names the host provides (ruff F821)
 
     # ---- paths --------------------------------------------------------------------------
     @property
@@ -142,6 +143,7 @@ def from_dict(d: dict, root: str | Path | None = None) -> Project:
         build_command=d.get("build", {}).get("command", ""),
         flow_load=bool(d.get("flow", {}).get("load", False)),
         flow_cpp=_tuple(d.get("flow", {}).get("cpp_paths")),
+        builtins=_tuple(d.get("findings", {}).get("builtins")),
     )
 
 

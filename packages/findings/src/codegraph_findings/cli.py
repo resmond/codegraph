@@ -7,6 +7,7 @@
   uv run cg-findings show --project P [--file PATH] [--line N] [--state new|unchanged|fixed]
                           [--tool T] [--tag TAG] [--limit N]
   uv run cg-findings scans --project P
+  uv run cg-findings areas --project P [P ...] [--top N] [--out FILE]
 
 ``scan`` runs each tool the project has files for (ruff: Python; clang-tidy: C++ with a compile
 database), writes its SARIF to ``--out`` (default: the night's folder, else the cache), records
@@ -124,6 +125,12 @@ def scan(a: argparse.Namespace) -> int:
                         f"{m.new:,} new, {m.fixed:,} fixed")  # fmt: skip
             print(said[-1], flush=True)
 
+    for tool in tools:
+        first, new, fixed = led.since_first(tool)
+        if first and first < day:
+            said.append(f"{tool} since {first}: {new:,} new in files read before, {fixed:,} fixed")
+            print(said[-1], flush=True)
+
     if not said:
         print(f"{p.name}: no tool has files to read")
         led.close()
@@ -230,6 +237,73 @@ def show(a: argparse.Namespace) -> int:
     return 0
 
 
+AREA_CLUSTERS = """
+MATCH (n:Finding {project: $p})-[:FOUND_IN]->(f:File)
+RETURN coalesce(toString(f.cluster), f.module, '-') AS area, count(n) AS findings,
+       count(DISTINCT f) AS files
+ORDER BY findings DESC LIMIT $top
+"""
+AREA_HOT = """
+MATCH (n:Finding {project: $p})-[:FOUND_IN]->(f:File)
+WITH f, count(n) AS findings
+RETURN f.path AS path, findings, coalesce(f.commits, 0) AS commits,
+       coalesce(f.users_outside, f.users, 0) AS users,
+       findings * (1 + coalesce(f.commits, 0)) * (1 + coalesce(f.users_outside, f.users, 0))
+       AS heat
+ORDER BY heat DESC LIMIT $top
+"""
+AREA_IMPORTANT = """
+MATCH (f:File {project: $p})
+WITH f, (1 + coalesce(f.users_outside, f.users, 0)) * (1 + coalesce(f.commits, 0)) AS score
+ORDER BY score DESC LIMIT $top
+OPTIONAL MATCH (n:Finding)-[:FOUND_IN]->(f)
+WITH f, count(n) AS findings
+RETURN count(f) AS files, sum(CASE WHEN findings > 0 THEN 1 ELSE 0 END) AS with_findings,
+       sum(findings) AS findings
+"""
+
+
+def areas(a: argparse.Namespace) -> int:
+    """Where the findings sit: by cluster (else module), the hottest files (findings x commits
+    x users outside the file), and how many of the most important files carry any. Read-only."""
+    from codegraph_store import settings
+    from neo4j import GraphDatabase
+
+    conn = settings.resolve(a.uri, a.database)
+    lines, said = [], []
+    with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
+        for p in a.project:
+
+            def q(cypher: str, p: str = p) -> list:
+                return driver.execute_query(cypher, p=p, top=a.top, database_=conn.database).records
+
+            imp = q(AREA_IMPORTANT)[0]
+            clusters, hot = q(AREA_CLUSTERS), q(AREA_HOT)
+            n, w, total = imp["files"], imp["with_findings"], imp["findings"]
+            lines.append(f"# {p}: of the {n} most important files, {w} carry findings "
+                         f"({total:,} in all)")  # fmt: skip
+            lines.append("## areas (cluster, else module): findings, files")
+            lines += [f"{r['area']}\t{r['findings']}\t{r['files']}" for r in clusters]
+            lines.append("## hottest files: heat, findings, commits, users outside")
+            lines += [
+                f"{r['path']}\t{r['heat']}\t{r['findings']}\t{r['commits']}\t{r['users']}"
+                for r in hot
+            ]
+            lines.append("")
+            top = hot[0]["path"] if hot else "-"
+            said.append(f"{p}: {imp['with_findings']}/{imp['files']} important files with "
+                        f"findings; hottest {top}")  # fmt: skip
+    text = "\n".join(lines)
+    if a.out:
+        out = Path(a.out).expanduser()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text)
+    else:
+        print(text)
+    print("; ".join(said))
+    return 0
+
+
 def scans(a: argparse.Namespace) -> int:
     led = Ledger(ledger_path(a.project))
     for s in led.scans():
@@ -289,6 +363,12 @@ def main(argv: list[str] | None = None) -> int:
     sc = sub.add_parser("scans", help="the scans recorded in the ledger")
     sc.add_argument("--project", required=True)
     sc.set_defaults(fn=scans)
+    ar = sub.add_parser("areas", help="where the findings sit in the graph (read-only)")
+    ar.add_argument("--project", nargs="+", required=True)
+    ar.add_argument("--top", type=int, default=50)
+    ar.add_argument("--out", help="write the report here (default: print it)")
+    settings.add_arguments(ar)
+    ar.set_defaults(fn=areas)
     a = ap.parse_args(argv)
     return a.fn(a)
 

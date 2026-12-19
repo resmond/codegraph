@@ -150,6 +150,22 @@ class Ledger:
             out.append(Entry(f, r[11], r[12], r[13]))
         return out
 
+    def since_first(self, tool: str) -> tuple[str | None, int, int]:
+        """Since the tool's first scan: its day, findings still open that came up in a file
+        after that file's first findings (new in code already read, not merely first read),
+        and findings fixed."""
+        (first,) = self.db.execute("SELECT min(day) FROM scan WHERE tool = ?", (tool,)).fetchone()
+        (new,) = self.db.execute(
+            "SELECT count(*) FROM finding f WHERE f.tool = ? AND f.fixed_on IS NULL AND "
+            "f.first_seen > (SELECT min(g.first_seen) FROM finding g "
+            "WHERE g.tool = f.tool AND g.file = f.file)",
+            (tool,),
+        ).fetchone()
+        (fixed,) = self.db.execute(
+            "SELECT count(*) FROM finding WHERE tool = ? AND fixed_on IS NOT NULL", (tool,)
+        ).fetchone()
+        return first, new, fixed
+
     def scans(self, limit: int = 20) -> list[dict]:
         cur = self.db.execute(f"SELECT * FROM scan ORDER BY n DESC LIMIT {int(limit)}")
         names = [d[0] for d in cur.description]

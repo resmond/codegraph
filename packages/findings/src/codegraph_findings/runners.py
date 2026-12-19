@@ -86,6 +86,8 @@ def run_ruff(p: Project, sarif: Path) -> RuffRun:
     cmd = [ruff_bin(), "check", "--no-cache", "--exit-zero", "--output-format", "sarif"]
     if not own:
         cmd += ["--isolated", "--select", RUFF_DEFAULT_SELECT]
+    if p.builtins:  # names the host injects (FreeCAD's App, Gui, ...): not undefined names
+        cmd += ["--config", "builtins = [" + ", ".join(f'"{b}"' for b in p.builtins) + "]"]
     sarif.parent.mkdir(parents=True, exist_ok=True)
     if files:
         with sarif.open("w") as fh:
@@ -93,7 +95,8 @@ def run_ruff(p: Project, sarif: Path) -> RuffRun:
     else:
         sarif.write_text(json.dumps({"version": "2.1.0", "runs": []}))
     return RuffRun(sarif, tool_version([ruff_bin(), "--version"]),
-                   "own" if own else "ruff defaults", files)  # fmt: skip
+                   ("own" if own else "ruff defaults")
+                   + (f" + {len(p.builtins)} builtins" if p.builtins else ""), files)  # fmt: skip
 
 
 # ---- clang-tidy ---------------------------------------------------------------------------

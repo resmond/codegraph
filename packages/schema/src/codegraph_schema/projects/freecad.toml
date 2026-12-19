@@ -30,3 +30,8 @@ command = "pixi run build-release"      # run in the checkout; writes compile_co
 [sync]
 policy = "follow"                  # fast-forward the branch when the checkout is clean
 branch = "main"
+
+[findings]
+# Names FreeCAD puts in a macro's or workbench's namespace (InitGui.py, macros, the console):
+# not undefined names for ruff (F821). The night of 2026-12-17 they were most of its F821s.
+builtins = ["FreeCAD", "FreeCADGui", "App", "Gui", "Workbench", "coin", "Log", "Msg", "Err", "Wrn"]

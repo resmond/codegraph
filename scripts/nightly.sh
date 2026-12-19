@@ -29,9 +29,11 @@
 #   4d. history-<p> cg-history: what came and went since the last run; `since` on live facts
 #   4e. answers  cg-check-answers: questions with known answers (questions/), asked of the new
 #                load; fails when the graph answers worse than it did
-#   4f. findings-<p>, findings-graph  cg-findings: ruff and clang-tidy over $NIGHTLY_FINDINGS
-#                (default "freecad nodegraphqt graphkit-core"), every night; results in a ledger
-#                per project (~/.local/share/codegraph/findings), then :Finding nodes in the graph
+#   4f. findings-<p>, findings-graph, findings-areas  cg-findings: ruff and clang-tidy over
+#                $NIGHTLY_FINDINGS (default "freecad nodegraphqt graphkit-core qt-graphkit
+#                qt-graphkit-app linuxcnc openscad"), every night; results in a ledger per project
+#                (~/.local/share/codegraph/findings), then :Finding nodes in the graph, then where
+#                they sit (findings/areas.txt in the night's folder)
 #   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
 #                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
 #                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
@@ -314,10 +316,10 @@ fi
 
 # 4f. findings: open-source analyzers over each project's checkout (cg-findings; brief
 # 2026-12-17-open-source-analysis-base): ruff over Python, clang-tidy over C++ with the project's
-# own checks (changed files first, then a rotating share, within NIGHTLY_FINDINGS_MINUTES). One
+# own checks (changed files first, then hot first, within NIGHTLY_FINDINGS_MINUTES). One
 # step per project records the results in its ledger; findings-graph then writes them to the
 # graph (a load deletes them). Every night, loaded or not. A failure is news about the tools.
-FINDINGS="${NIGHTLY_FINDINGS:-freecad nodegraphqt graphkit-core qt-graphkit qt-graphkit-app}"
+FINDINGS="${NIGHTLY_FINDINGS:-freecad nodegraphqt graphkit-core qt-graphkit qt-graphkit-app linuxcnc openscad}"
 if ! want findings; then
   for P in $FINDINGS; do skip "findings-$P" "not selected"; done; skip findings-graph "not selected"
 else
@@ -326,14 +328,18 @@ else
     scan_findings() {
       cd "$REPO" && uv run cg-findings scan --project "$1" --no-graph --out "$OUT/findings" \
         --jobs "${NIGHTLY_WORKERS:-6}" --minutes "${NIGHTLY_FINDINGS_MINUTES:-40}" \
-        --max-files "${NIGHTLY_FINDINGS_FILES:-300}" --order "${NIGHTLY_FINDINGS_ORDER:-hot}"
+        --max-files "${NIGHTLY_FINDINGS_FILES:-600}" --order "${NIGHTLY_FINDINGS_ORDER:-hot}"
     }
     if step "findings-$P" scan_findings "$P"; then scanned+=("$P"); fi
   done
   if ((${#scanned[@]})); then
     if lock findings-graph; then
       write_findings() { cd "$REPO" && uv run cg-findings write --project "$@"; }
-      step findings-graph write_findings "${scanned[@]}"
+      if step findings-graph write_findings "${scanned[@]}"; then
+        # where the findings sit: areas, hottest files, important files carrying any (read-only)
+        areas() { cd "$REPO" && uv run cg-findings areas --project "$@" --out "$OUT/findings/areas.txt"; }
+        step findings-areas areas "${scanned[@]}"
+      fi
     fi
   else
     skip findings-graph "no project scanned"
