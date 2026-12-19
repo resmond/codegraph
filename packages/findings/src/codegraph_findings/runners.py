@@ -134,6 +134,22 @@ def choose(units: list[str], changed: set[str], cursor: int, max_files: int) -> 
     return first + rest[: max(0, max_files - len(first))]
 
 
+def rank(
+    units: list[str],
+    changed: set[str],
+    scores: dict[str, float],
+    seen: dict[str, str],
+    max_files: int,
+) -> list[str]:
+    """Hot-first choice: changed units first, then units never scanned, most important first
+    (``scores``, e.g. users outside the file times commits), then the rest, longest unscanned
+    first (``seen``: unit -> last scan day), up to max_files."""
+    first = [u for u in units if u in changed][:max_files]
+    rest = [u for u in units if u not in changed]
+    rest.sort(key=lambda u: (u in seen, seen.get(u, ""), -scores.get(u, 0.0), u))
+    return first + rest[: max(0, max_files - len(first))]
+
+
 DIAG = re.compile(
     r"^(?P<file>/[^:]+):(?P<line>\d+):(?P<col>\d+): (?P<level>(?:warning|error)): "
     r"(?P<message>.*) \[(?P<checks>[A-Za-z0-9.,_-]+)\]$"

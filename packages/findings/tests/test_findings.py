@@ -280,3 +280,13 @@ def test_rows_carry_state_tags_and_the_function_by_language():
     assert [r["state"] for r in got] == ["new", "unchanged"]
     assert got[0]["tags"] == ["bug"] and got[0]["standing"] == "found"
     assert got[0]["uid"] == f"p:finding:{cpp.fingerprint}" and got[0]["file_uid"] == "p:s.cpp"
+
+
+def test_hot_first_ranks_unscanned_by_importance_then_oldest_scan():
+    units = ["a", "b", "c", "d", "e"]
+    scores = {"a": 1, "b": 50, "c": 10, "d": 99, "e": 5}
+    seen = {"d": "2026-12-17", "e": "2026-12-10"}
+    # changed first; then never scanned, most important first; then the oldest scan
+    assert runners.rank(units, {"a"}, scores, seen, 4) == ["a", "b", "c", "e"]
+    assert runners.rank(units, set(), scores, seen, 5) == ["b", "c", "a", "e", "d"]
+    assert runners.rank(units, set(), {}, {}, 2) == ["a", "b"]

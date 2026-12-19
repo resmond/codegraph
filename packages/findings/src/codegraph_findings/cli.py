@@ -1,7 +1,8 @@
 """cg-findings: run open-source analyzers over a project, keep what they find, put it in the graph.
 
   uv run cg-findings scan --project P [--tools ruff,clang-tidy] [--out DIR]
-                          [--max-files N] [--minutes M] [--jobs J] [--no-graph]
+                          [--max-files N] [--minutes M] [--jobs J] [--order rotate|hot]
+                          [--no-graph]
   uv run cg-findings write --project P [P ...]
   uv run cg-findings show --project P [--file PATH] [--line N] [--state new|unchanged|fixed]
                           [--tool T] [--tag TAG] [--limit N]
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
 import subprocess
 import sys
@@ -86,10 +88,23 @@ def scan(a: argparse.Namespace) -> int:
             last = led.get("clang-tidy:rev")
             changed = runners.changed_since(p.root, last) if last else set()
             cursor = int(led.get("clang-tidy:cursor", "0") or 0) % len(units)
-            chosen = runners.choose(units, changed, cursor, a.max_files)
+            seen = json.loads(led.get("clang-tidy:seen", "{}") or "{}")
+            if not seen and cursor:  # scanned by rotation before scan days were kept per file
+                (was,) = led.db.execute(
+                    "SELECT max(day) FROM scan WHERE tool = 'clang-tidy'"
+                ).fetchone()
+                seen = dict.fromkeys(units[:cursor], was or day)
+            order = a.order
+            scores = file_scores(p, a.uri, a.database) if order == "hot" else {}
+            if order == "hot" and not scores:
+                order = "rotate (no file scores in the graph)"
+            if scores:
+                chosen = runners.rank(units, changed, scores, seen, a.max_files)
+            else:
+                chosen = runners.choose(units, changed, cursor, a.max_files)
             print(f"clang-tidy: {len(units):,} units; {len(changed & set(units))} changed since "
-                  f"{last or 'no earlier scan'}; {len(chosen)} chosen, {a.jobs} at a time, "
-                  f"{a.minutes:g} min budget", flush=True)  # fmt: skip
+                  f"{last or 'no earlier scan'}; {len(chosen)} chosen ({order} order), "
+                  f"{a.jobs} at a time, {a.minutes:g} min budget", flush=True)  # fmt: skip
             r = runners.run_tidy(p, chosen, jobs=a.jobs, minutes=a.minutes, timeout=a.timeout)
             sarif.write("clang-tidy", r.version, r.findings, p.root,
                         out / f"{p.name}-clang-tidy.sarif")  # fmt: skip
@@ -100,6 +115,8 @@ def scan(a: argparse.Namespace) -> int:
             started = set(r.done) | set(r.failed)
             rotated = sum(1 for u in started if u not in changed)
             led.put("clang-tidy:cursor", str((cursor + rotated) % len(units)))
+            seen.update({u: day for u in started})
+            led.put("clang-tidy:seen", json.dumps(seen, sort_keys=True))
             if not (changed & set(units)) - started:
                 led.put("clang-tidy:rev", head)
             said.append(f"clang-tidy {r.version}: {len(r.done)} files ({len(r.failed)} timed out"
@@ -118,6 +135,28 @@ def scan(a: argparse.Namespace) -> int:
         print(said[-1])
     print(f"{p.name}: " + "; ".join(said) + f" ({time.time() - t0:.0f} s)")
     return 0
+
+
+def file_scores(p: Project, uri: str | None, database: str | None) -> dict[str, float]:
+    """Importance of each file the graph holds for the project: (1 + users outside the file)
+    x (1 + commits). Empty when the graph cannot be read (the caller falls back to rotation)."""
+    try:
+        from codegraph_store import settings
+        from neo4j import GraphDatabase
+
+        conn = settings.resolve(uri, database)
+        with GraphDatabase.driver(conn.uri, auth=conn.credentials()) as driver:
+            recs = driver.execute_query(
+                "MATCH (f:File {project: $p}) RETURN f.path AS path, "
+                "(1 + coalesce(f.users_outside, f.users, 0)) * (1 + coalesce(f.commits, 0)) "
+                "AS score",
+                p=p.name,
+                database_=conn.database,
+            ).records
+        return {r["path"]: float(r["score"]) for r in recs}
+    except Exception as e:  # noqa: BLE001 - any failure means: no scores, rotate instead
+        print(f"clang-tidy: file scores not read ({type(e).__name__}: {e})", flush=True)
+        return {}
 
 
 def to_graph(p: Project, head: str, day: str, uri: str | None, database: str | None) -> str:
@@ -220,6 +259,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--minutes", type=float, default=40, help="clang-tidy: time budget")
     s.add_argument("--jobs", type=int, default=8, help="clang-tidy: files at a time")
     s.add_argument("--timeout", type=int, default=600, help="clang-tidy: seconds per file")
+    s.add_argument(
+        "--order",
+        choices=("rotate", "hot"),
+        default="rotate",
+        help="clang-tidy: after changed files, rotate by name, or hot first "
+        "(never scanned, most used and most changed first; then oldest scan)",
+    )
     s.add_argument("--no-graph", action="store_true", help="record in the ledger only")
     s.add_argument("--day", help="the scan's date (default today)")
     settings.add_arguments(s)

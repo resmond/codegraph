@@ -1,0 +1,23 @@
+# qt-graphkit: our own code (pure Python, PySide6 at run time; see graphkit-core.toml). In the night run so
+# the graph keeps up with what we build day to day; code we know, so answers can be checked by eye.
+name = "qt-graphkit"
+root = "~/src/qt-graphkit"
+module_rule = "depth:3"            # src/qt_graphkit/<package>/x.py -> src/qt_graphkit/<package>
+
+[python]
+paths = ["src/qt_graphkit/*.py"]
+strip_prefix = "src/"              # src/qt_graphkit/<package>/x.py -> qt_graphkit.<package>.x
+
+[git]
+paths = ["src"]
+suffixes = [".py"]
+
+[build]
+command = ""                       # pure Python: nothing to build
+
+[flow]
+load = true                        # load control-flow blocks (flow.jsonl) with the facts
+
+[sync]
+policy = "follow"
+branch = "main"

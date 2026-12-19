@@ -10,7 +10,8 @@
 #   scripts/nightly.sh run --dry-run    walk the steps and decisions; run and change nothing
 #
 # A run, in order (a failed step skips only what depends on it). Steps 1-4 run per project
-# ($NIGHTLY_PROJECTS, default "freecad openscad nodegraphqt linuxcnc"; profiles in
+# ($NIGHTLY_PROJECTS, default "freecad openscad nodegraphqt linuxcnc graphkit-core qt-graphkit
+# qt-graphkit-app"; profiles in
 # packages/schema/src/codegraph_schema/projects/*.toml, read with `uv run cg-project`):
 #   1. sync-<p>     follow: fast-forward the profile's branch - only if clean and on it;
 #                   pin: check out the profile's tag/commit - only if clean
@@ -51,7 +52,7 @@
 # another machine. NIGHTLY_HISTORY=no: this machine does not keep the history ledgers.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
+PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc graphkit-core qt-graphkit qt-graphkit-app}"
 STEPS=" ${NIGHTLY_STEPS:-sync build extract load findings hooks queue baseline} "
 want() { [[ $STEPS == *" $1 "* ]]; }
 HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
@@ -316,7 +317,7 @@ fi
 # own checks (changed files first, then a rotating share, within NIGHTLY_FINDINGS_MINUTES). One
 # step per project records the results in its ledger; findings-graph then writes them to the
 # graph (a load deletes them). Every night, loaded or not. A failure is news about the tools.
-FINDINGS="${NIGHTLY_FINDINGS:-freecad nodegraphqt graphkit-core}"
+FINDINGS="${NIGHTLY_FINDINGS:-freecad nodegraphqt graphkit-core qt-graphkit qt-graphkit-app}"
 if ! want findings; then
   for P in $FINDINGS; do skip "findings-$P" "not selected"; done; skip findings-graph "not selected"
 else
@@ -325,7 +326,7 @@ else
     scan_findings() {
       cd "$REPO" && uv run cg-findings scan --project "$1" --no-graph --out "$OUT/findings" \
         --jobs "${NIGHTLY_WORKERS:-6}" --minutes "${NIGHTLY_FINDINGS_MINUTES:-40}" \
-        --max-files "${NIGHTLY_FINDINGS_FILES:-300}"
+        --max-files "${NIGHTLY_FINDINGS_FILES:-300}" --order "${NIGHTLY_FINDINGS_ORDER:-hot}"
     }
     if step "findings-$P" scan_findings "$P"; then scanned+=("$P"); fi
   done
