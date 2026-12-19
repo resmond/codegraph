@@ -154,9 +154,19 @@ def rank(
 
 
 DIAG = re.compile(
-    r"^(?P<file>/[^:]+):(?P<line>\d+):(?P<col>\d+): (?P<level>(?:warning|error)): "
+    r"^(?P<file>[^:\s][^:]*):(?P<line>\d+):(?P<col>\d+): (?P<level>(?:warning|error)): "
     r"(?P<message>.*) \[(?P<checks>[A-Za-z0-9.,_-]+)\]$"
 )
+
+
+def same_file(said: str, want: str) -> bool:
+    """Is the path clang-tidy printed the unit? Absolute paths compare whole; a relative one
+    (printed against the compile command's directory, e.g. LinuxCNC builds in src/) must end
+    the unit's path."""
+    said = os.path.normpath(said)
+    if os.path.isabs(said):
+        return said == want
+    return want.endswith(os.sep + said)
 
 
 def parse_tidy(output: str, p: Project, unit: str) -> list[Finding]:
@@ -166,7 +176,7 @@ def parse_tidy(output: str, p: Project, unit: str) -> list[Finding]:
     want = os.path.normpath(str(p.root / unit))
     for line in output.splitlines():
         m = DIAG.match(line)
-        if not m or os.path.normpath(m["file"]) != want:
+        if not m or not same_file(m["file"], want):
             continue
         checks = m["checks"].split(",")
         out.append(

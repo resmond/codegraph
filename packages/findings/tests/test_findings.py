@@ -290,3 +290,13 @@ def test_hot_first_ranks_unscanned_by_importance_then_oldest_scan():
     assert runners.rank(units, {"a"}, scores, seen, 4) == ["a", "b", "c", "e"]
     assert runners.rank(units, set(), scores, seen, 5) == ["b", "c", "a", "e", "d"]
     assert runners.rank(units, set(), {}, {}, 2) == ["a", "b"]
+
+
+def test_tidy_output_with_paths_relative_to_the_compile_directory(tmp_path):
+    p = project(tmp_path)  # LinuxCNC compiles in src/, so clang-tidy prints emc/x.cc
+    out = "\n".join([
+        "emc/ini/x.cc:7:2: warning: insecure strcpy [clang-analyzer-security.insecureAPI.strcpy]",
+        "other/x.cc:9:1: warning: not this unit [readability-x]",
+    ])  # fmt: skip
+    got = runners.parse_tidy(out, p, "src/emc/ini/x.cc")
+    assert [(g.line, g.rule) for g in got] == [(7, "clang-analyzer-security.insecureAPI.strcpy")]
