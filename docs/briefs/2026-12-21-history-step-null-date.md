@@ -3,6 +3,7 @@ id: brief-2026-12-21-history-step-null-date
 kind: brief
 track: T2
 status: done
+closed_by: codegraph@ac382c7
 read_first:
   - questions/in-steps/change-execute.toml
   - questions/in-steps/hangs-together.toml
