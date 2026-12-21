@@ -20,7 +20,7 @@ from pathlib import Path
 import neo4j
 from codegraph_history.ledger import ledger_path
 from codegraph_schema import streams
-from codegraph_store import settings
+from codegraph_store import settings, stamp
 
 from . import rules
 from .remote import Remote, main_checkout
@@ -111,18 +111,11 @@ def _try_check(a: argparse.Namespace) -> int:
     with neo4j.GraphDatabase.driver(
         s.uri, auth=s.credentials(), notifications_min_severity="OFF"
     ) as driver:
-        r = driver.execute_query(
-            "RETURN EXISTS { MATCH (t:TryDatabase) } AS marked, COUNT { (r:Run) } AS runs, "
-            "COUNT { (x:Annotation) } AS annotations",
-            database_=s.database,
-        ).records[0]
-        mark = rules.check_database(r["marked"], r["runs"], r["annotations"])
+        stream = streams.name()
+        mark = rules.check_database(stamp.read(driver, s.database), stream)
         if mark and not a.dry_run:
-            driver.execute_query(
-                "MERGE (t:TryDatabase {note: 'pipeline.sh try loads here; nothing here is kept'})",
-                database_=s.database,
-            )
-    print(f"try database {s.uri}: {'empty, now marked' if mark else 'marked as one'}")
+            stamp.stamp(driver, s.database, stream, rules.TRY, adopt=True)
+    print(f"try database {s.uri}: {'now stamped' if mark else 'stamped as one'} ({stream}, try)")
     return 0
 
 

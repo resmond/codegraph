@@ -1,4 +1,4 @@
-"""The writer lock against a real database: one that is marked for tries (pipeline.sh try).
+"""The writer lock against a real database: one stamped or marked for tries (pipeline.sh try).
 
 Skipped unless $TRY_NEO4J_URI and $TRY_NEO4J_AUTH_COMMAND name one; never the main database.
 """
@@ -21,6 +21,7 @@ pytestmark = pytest.mark.skipif(not (URI and AUTH), reason="no try database give
 
 @pytest.fixture
 def db(monkeypatch):
+    monkeypatch.setattr(lk.stamp, "check", lambda *a: None)  # the lock alone: test_stamp.py
     for name in ("NEO4J_PASSWORD", "NEO4J_USER", "NEO4J_DATABASE", lk.TOKEN):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("NEO4J_URI", URI)
@@ -29,7 +30,7 @@ def db(monkeypatch):
     with GraphDatabase.driver(
         s.uri, auth=s.credentials(), notifications_min_severity="OFF"
     ) as driver:
-        q = "RETURN EXISTS { MATCH (t:TryDatabase) } AS ok"
+        q = "RETURN EXISTS { MATCH (t:TryDatabase) } OR EXISTS { MATCH (t:StreamStamp {instance: 'try'}) } AS ok"
         if not driver.execute_query(q, database_=s.database).records[0]["ok"]:
             pytest.fail("not marked as a try database")
         if lk.Lock(driver, s.database, "").holder():

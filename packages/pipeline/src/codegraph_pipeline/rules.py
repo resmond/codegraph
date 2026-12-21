@@ -66,17 +66,28 @@ def check_addresses(try_uri: str, main_uri: str | None) -> None:
         raise Refused(f"TRY_NEO4J_URI is the main database ({main_uri})")
 
 
-def check_database(marked: bool, loaded_runs: int, annotations: int) -> bool:
-    """Second check, on what is in it. Returns whether to mark it as a try database.
+TRY = "try"
+
+
+def check_database(found: dict, stream: str) -> bool:
+    """Second check, on what is in it (``stamp.read``). Returns whether to stamp it as the
+    stream's try database (instance ``try``).
 
     Two addresses can lead to one database (a tunnel), so only the content decides: a database
-    without the mark is accepted only while nothing is loaded in it."""
-    if marked:
-        return False
-    if loaded_runs or annotations:
+    without a stamp is accepted only while it is empty, or marked as a try database the way it
+    was before stamps (``:TryDatabase``)."""
+    stamps = found["stamps"]
+    if stamps:
+        s = stamps[0]
+        if len(stamps) == 1 and s["stream"] == stream and s["instance"] == TRY:
+            return False
         raise Refused(
-            f"that database has {loaded_runs} loaded run(s) and {annotations} annotation(s) and is "
-            "not marked as a try database: it may be the real one"
+            f"that database is stamped for stream {s['stream']!r}, instance {s['instance']!r}, "
+            f"not as stream {stream!r}'s try database: it may be a real one"
+        )
+    if found["content"] and not found["old_try"]:
+        raise Refused(
+            "that database holds data and has no stamp and no try mark: it may be the real one"
         )
     return True
 

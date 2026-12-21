@@ -7,7 +7,8 @@ steps get its token in ``$CODEGRAPH_WRITER``.
 
 The lock is a lease: its holder renews it every minute, and it ends by itself ``LEASE`` after the
 last renewal, so a crashed or switched-off machine blocks the others for minutes, not for ever. All
-times are the database's. The lock is an agreement: code that does not ask is not stopped.
+times are the database's. Before the lock, ``writer`` checks that the database is stamped for the
+command's stream (stamp.py). The lock is an agreement: code that does not ask is not stopped.
 
     cg-lock status
     cg-lock hold --token T --ready FILE [--wait MINUTES] [--what TEXT]   until its stdin closes
@@ -31,7 +32,7 @@ from pathlib import Path
 from neo4j import Driver, GraphDatabase
 from neo4j.exceptions import DriverError, Neo4jError
 
-from . import settings
+from . import settings, stamp
 
 LEASE = 600  # seconds without a renewal until another writer may take over
 RENEW = 60
@@ -136,7 +137,9 @@ class Renewer(threading.Thread):
 
 @contextmanager
 def writer(driver: Driver, db: str, what: str) -> Iterator[None]:
-    """Write inside this. Exits the program when the lock is another's, or is lost on the way."""
+    """Write inside this. Exits the program when the database is not stamped for this command's
+    stream (stamp.py), when the lock is another's, or when it is lost on the way."""
+    stamp.check(driver, db)
     given = os.environ.get(TOKEN)
     lock = Lock(driver, db, given or str(uuid.uuid4()))
     try:
@@ -167,6 +170,7 @@ def writer(driver: Driver, db: str, what: str) -> Iterator[None]:
 
 
 def _hold(a: argparse.Namespace, driver: Driver, db: str) -> int:
+    stamp.check(driver, db)
     lock = Lock(driver, db, a.token)
     try:
         lock.take(a.what, a.wait * 60)

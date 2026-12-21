@@ -42,11 +42,18 @@ def test_main_database_is_refused_by_address():
 
 
 def test_main_database_is_refused_by_content():
-    for runs, annotations in ((4, 0), (0, 1)):
-        with pytest.raises(Refused):
-            rules.check_database(False, runs, annotations)
-    assert rules.check_database(False, 0, 0) is True  # empty: mark it
-    assert rules.check_database(True, 4, 1) is False  # a try database that was used before
+    def db(*stamps, content=False, old_try=False):
+        s = [{"stream": x, "instance": i} for x, i in stamps]
+        return {"stamps": s, "content": content, "old_try": old_try}
+
+    with pytest.raises(Refused, match="no stamp"):
+        rules.check_database(db(content=True), "cadcam")
+    for other in (("cadcam", "main"), ("cadcam", None), ("acme", "try")):
+        with pytest.raises(Refused, match="may be a real one"):
+            rules.check_database(db(other, content=True), "cadcam")
+    assert rules.check_database(db(), "cadcam") is True  # empty: stamp it
+    assert rules.check_database(db(content=True, old_try=True), "cadcam") is True  # marked before
+    assert rules.check_database(db(("cadcam", "try"), content=True), "cadcam") is False
 
 
 def test_old_runs_keeps_the_newest_of_each_project():
