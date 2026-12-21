@@ -8,6 +8,10 @@ power management) belongs to whoever runs the machines, not here.
 
 ## What a machine needs
 
+Every run is for one stream (`CODEGRAPH_STREAM`; [streams.md](streams.md)): the stream's file on
+that machine names its checkouts, folders and graph. `--on HOST` runs the stream of the same name
+there. The paths below are the cadcam stream's.
+
 | Need | Detail |
 |---|---|
 | Checkouts | every project in [projects.md](projects.md) at its profile `root`, with full history; this repository |
@@ -35,7 +39,8 @@ middle of a load, leave a mixture. So the database has one **writer lock**
 - `cg-lock status`, also in `pipeline.sh status`, says who has it.
 
 The lock is an agreement: a checkout from before 2026-12-12, or Cypher typed by hand, does not ask.
-`~/.cache/codegraph/nightly.lock` (`flock`) still keeps two runs on one machine apart.
+`nightly.lock` (`flock`) in the stream's work folder still keeps two runs of one stream on one
+machine apart. Before any of it, a writer checks the database's stream stamp ([streams.md](streams.md)).
 
 Before it skips a revision as loaded, a run also asks the database which run it holds: another
 machine may have loaded a different one since.

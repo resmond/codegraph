@@ -19,7 +19,7 @@ All checkouts need full history: `cg-extract-git` reads churn, authors and co-ch
 
 **Checkouts elsewhere.** The profile's `root` is only a default. A machine with another layout
 sets, per project, `CODEGRAPH_<NAME>_ROOT` (e.g. `CODEGRAPH_OPENSCAD_ROOT=/data/openscad`) or,
-in the user config file (`~/.config/codegraph/config.toml`, also used for the Neo4j connection):
+in the stream's file (`~/.config/codegraph/streams/<stream>.toml`, [streams.md](streams.md)):
 
 ```toml
 [projects.freecad]

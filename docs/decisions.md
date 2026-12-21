@@ -99,6 +99,15 @@ The actual machines, addresses and deployment are kept outside this repository.
 Edit it, commit, then apply over SSH. Why: every server change stays versioned and reviewable,
 and the server never drifts from the repository.
 
+## 7. Streams: configuration outside the package, one graph each (decided 2026-12-21)
+Every command names its stream (`--stream` or `$CODEGRAPH_STREAM`) and refuses without one; a
+stream's file (`~/.config/codegraph/streams/<stream>.toml`) names its profiles, state folders,
+graph, checkouts and night settings; a stamp in each database says whose it is, and the writer lock
+refuses any other. The cadcam stream's folders stay where they were and its profiles stay in the
+package for now; annotations, questions and starter queries move in a later brief. Why: a second
+programme's projects must never reach this one's graph or folders, and an address cannot tell
+(`docs/streams.md`; brief 2026-12-16).
+
 ---
 
 ## Facts gathered (2026-11-26) — input for 3–5

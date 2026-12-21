@@ -18,9 +18,11 @@ reasons written at the end of the profile lines. It also records, by hand, each 
 configure options that decide which code is compiled (and so parsed), and what the database held
 when last looked at. Every project that parses C or C++ needs one (checked). The values are not copied into the record: they
 are read from the profiles when the page is rendered, so a profile change makes the page stale
-and the test fails until it is rendered again. Every profile belongs to exactly one stream. The
-profiles still live in codegraph's package (`packages/schema/src/codegraph_schema/projects/`);
-when they move out to their programme, the stream record moves with them.
+and the test fails until it is rendered again. A command reads the record and profiles of the stream
+it works for ([../docs/streams.md](../docs/streams.md)); every profile of the stream is one of its
+record's projects. The cadcam stream's profiles still live in codegraph's package
+(`packages/schema/src/codegraph_schema/projects/`) and its record here; when they move out to their
+programme, the stream record moves with them.
 
 The `.md` beside each YAML file is **generated** (`uv run cg-scan-sources render`); never edit it.
 The YAML is the only source. *Possible later change:* hand-written `.md` narratives (reasoning,
@@ -50,7 +52,7 @@ Streams: [cadcam](streams/cadcam.md).
 - **Config:** an option's `token` appears in the watched code (comments and docstrings left out)
   exactly when its status is chosen, so a flag set or removed in the code without updating the
   record fails. Every key a profile sets under a tool's `stream_keys.sections` is listed there.
-- **Streams:** every project named has a profile, and every profile is in exactly one stream.
+- **Streams:** every project named has a profile, and every profile of the stream is named.
 - **Output:** `consumed` agrees with the watched code (by name; `name_clash` records a name that
   is used on another class); `maps_to` names exist in the fact schema; the generated groups list
   every kind the installed bindings offer, so a bindings upgrade without a refresh fails.

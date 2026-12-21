@@ -6,7 +6,7 @@ FreeCAD's C++ with libclang (via the build's `compile_commands.json`), its Pytho
 and its git history, writing regenerable JSONL fact records; a loader puts them into Neo4j,
 and human annotations (kept as files in git) are overlaid on top. The graph UI is a separate
 project, qt-graphkit (github.com/resmond/qt-graphkit). What is loaded: the night run's summary
-(`~/.cache/codegraph/nightly-latest/summary.txt`) and `cg-load`'s verify output; the first runs
+(`nightly-latest/summary.txt` in the stream's work folder) and `cg-load`'s verify output; the first runs
 are recorded in `docs/build-log-2026-11.md`.
 
 Design decisions and their reasons are in [docs/decisions.md](docs/decisions.md).
@@ -16,15 +16,18 @@ read them for ideas only, never plan from them or cite them in committed files.
 
 ## Where things run
 The indexer runs next to the source and build trees; Neo4j can be anywhere reachable. The
-connection comes from `codegraph_store.settings` (`$NEO4J_URI` or `~/.config/codegraph/config.toml`;
-`uv run cg-config` shows it). Nothing about a particular machine belongs in this repository:
+connection comes from `codegraph_store.settings` (`$NEO4J_URI`, else the stream's file;
+`uv run cg-config` shows it). Every command works for one **stream** (`--stream` or
+`$CODEGRAPH_STREAM`, refused without one): its profiles, state folders and graph come from
+`~/.config/codegraph/streams/<stream>.toml`, and a writer refuses a database not stamped for it
+(`docs/streams.md`; `uv run cg-stream show`). Nothing about a particular machine belongs in this repository:
 keep that in your own `CLAUDE.local.md` (not committed) and your deployment notes.
 
 ## Rules for Claude
 1. Never run two independent agents on one working tree; use
    `claude remote-control --spawn worktree` for parallel sessions.
 2. Parsed facts are regenerable; human annotations are not. Never overwrite or delete
-   annotations when re-indexing. Facts: `~/.cache/codegraph/runs/<run>/` (never committed).
+   annotations when re-indexing. Facts: the stream's runs folder (`cg-stream path runs`; never committed).
    Annotations: `annotations/` in this repo, keyed by USR / Python qualified name (§2).
 3. No host names, addresses or personal paths in committed files: configuration and
    `CLAUDE.local.md` hold them.
@@ -38,7 +41,7 @@ keep that in your own `CLAUDE.local.md` (not committed) and your deployment note
 | `packages/extract-py` | `cg-extract-py`: Python ast -> `python.jsonl` | schema |
 | `packages/extract-git` | `cg-extract-git`: churn, authors, co-change -> `git.jsonl` | schema |
 | `packages/store` | `cg-load`: run -> Neo4j (replaces that project's facts - every fact node has `project` and `uid` = `<project>:<key>`; deletes only nodes of its own project, never annotations, and nothing without a project); graph model in `store/model.py` | schema, neo4j |
-| `scripts/nightly.sh` + `systemd/` | Night run at 23:30 (user timer): per project sync (follow branch / pin tag, clean only), build, extract, load (FreeCAD: + lift + scan), boundary lift, annotations overlaid after the last load; then your post-run hooks (`~/.config/codegraph/nightly.d/*.sh`), queued tasks (`nightly.sh queue "<cmd>"`), FreeCAD baselines; summary in `~/.cache/codegraph/nightly-latest/` | - |
+| `scripts/nightly.sh` + `systemd/` | Night run at 23:30 (user timer `codegraph-nightly@<stream>`, one stream per run): per project sync (follow branch / pin tag, clean only), build, extract, load (FreeCAD: + lift + scan), boundary lift, annotations overlaid after the last load; then your post-run hooks (`~/.config/codegraph/nightly.d/*.sh`), queued tasks (`nightly.sh queue "<cmd>"`), FreeCAD baselines; summary in `~/.cache/codegraph/nightly-latest/` | - |
 | `scripts/pipeline.sh` | One entry point for full and partial runs (`status`, `setup`, `sync`, `refresh full`, `refresh <project> --stage ...`, `check`, `try`, `publish`, `dates`, `--on HOST`, `--dry-run`, `--bg`), wrapping nightly.sh via `NIGHTLY_STEPS`; per-machine settings in `~/.config/codegraph/pipeline.env`; `docs/running-the-pipeline.md` | - |
 | `packages/annotations` | `cg-annotations load / report`: annotation files in `annotations/` (refactor proposals) overlaid on the facts as `:Annotation:RefactorProposal` -[:PROPOSAL_TARGETS]-> `:Symbol`; orphans flagged; `cg-load --annotations` | schema, store, pyyaml |
 | `packages/proposer` | `cg-propose missing-override --module Mod/X`: writes proposal files from graph evidence + source text; never edits FreeCAD, never overwrites reviewed proposals | annotations, store, freecad-types |
@@ -46,7 +49,7 @@ keep that in your own `CLAUDE.local.md` (not committed) and your deployment note
 | `packages/boundaries` | `cg-lift-boundaries`: boundaries between languages / programs (`docs/boundaries.md`) from the loaded runs' `init` / `callarg` / `ret` / `pycall` records and source text at each run's revision (FreeCAD Python/C++, FreeCAD/OpenSCAD CSG, LinuxCNC Python/C); replaces every `:Boundary` / `:Endpoint` and their links; night run step after the loads; rules in `rules.py`, boundaries in `boundaries.toml` | schema, store, neo4j |
 | `packages/structure` | `cg-structure`: from the loaded links between files, how many files use each one (`File.users`), its size and its `:Cluster` with a stability; replaces the project's previous values in one transaction; night run step after FreeCAD's load; rules in `rules.py` | store, neo4j, networkx |
 | `packages/pipeline` | `cg-pipeline`, behind `pipeline.sh`: `--on HOST` (run on another machine, follow it; a `try` sends this checkout's code as it is), the guard that a try never loads into the main database, pruning, dates after a load elsewhere; rules in `rules.py` | store, history, neo4j |
-| `packages/history` | Revision time: `cg-history add RUN` compares a run with the one before and keeps what came and went, with the commits that can have done it, in `~/.local/share/codegraph/history/<project>.sqlite` (**not a cache: cannot be made again once the run folders are gone**); `cg-history stamp` writes `since` on live facts after a load; `cg-when NAME [OTHER]`, `--between REV REV`. Runs are comparable only when made by the same extractor code (`rules` in the run record, `codegraph_schema/rules.py`) | schema, store, extract-cpp, extract-py, neo4j |
+| `packages/history` | Revision time: `cg-history add RUN` compares a run with the one before and keeps what came and went, with the commits that can have done it, in the stream's history folder, `<project>.sqlite` (**not a cache: cannot be made again once the run folders are gone**); `cg-history stamp` writes `since` on live facts after a load; `cg-when NAME [OTHER]`, `--between REV REV`. Runs are comparable only when made by the same extractor code (`rules` in the run record, `codegraph_schema/rules.py`) | schema, store, extract-cpp, extract-py, neo4j |
 | `packages/scan-sources` + `scan-sources/` | `cg-scan-sources render / check / refresh-libclang / load`: records of the outside tools the extractors parse with (libclang first), at two levels: tool level (every option offered, ours, what is left unset; every output element, its documented meaning, what we consume) and stream level (`streams/<stream>.yaml`: a programme's projects, its page rendered from their profiles). `.md` generated; tests check the records against the code and the profiles. Lineage (`lineage.py`, `scan-sources/lineage.md`): where each kind of fact comes from, generated from the records and the fact schema; `load` writes it to the graph (`:ParseTool`, `:ToolElement`, `:ToolOption`, `:FactKind`, `:BuildOption`, linked to each `:Run`), night run step after the loads | pyyaml, store, neo4j |
 Extractors never import `store`. Long C++ runs: `scripts/overnight-parse.sh`.
 Schemas (LinkML, checked against the code by tests): facts `packages/schema/linkml/code_analysis.yaml`,

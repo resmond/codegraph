@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Start the official Neo4j MCP server (github.com/neo4j/mcp, GPL-3.0) for codegraph's Neo4j,
 # READ-ONLY and with telemetry off. Used by .mcp.json (Claude Code, stdio transport).
-# The connection comes from codegraph's settings (`uv run cg-config`: $NEO4J_URI or
-# ~/.config/codegraph/config.toml, credentials from $NEO4J_PASSWORD or the auth command); the
+# The connection comes from codegraph's settings for the stream in $CODEGRAPH_STREAM
+# (`uv run cg-config`: $NEO4J_URI or the stream's [neo4j], docs/streams.md; credentials from
+# $NEO4J_PASSWORD or the auth command); the
 # password is held only in this process's environment, never printed or written. Requires APOC
 # on the server. Docs: docs/explore-and-refactor.md.
 # Manual check:  scripts/neo4j-mcp.sh --check   (handshake + tool list, then exits)

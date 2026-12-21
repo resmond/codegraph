@@ -8,7 +8,7 @@ The project comes from the run's records (runs before schema 0.4 are FreeCAD's);
 overrides it. --lift-types and --scan-types are FreeCAD's; --annotations (the overlay of all
 projects' annotation files) runs after any load. --flow / --no-flow: control flow (schema 0.6).
 
-Connection: --uri, else $NEO4J_URI, else ~/.config/codegraph/config.toml; credentials from
+Connection: --uri, else $NEO4J_URI, else the stream's [neo4j] (docs/streams.md); credentials from
 $NEO4J_PASSWORD or an auth command (codegraph_store.settings; `uv run cg-config` shows what is
 resolved). They are held in memory only and never printed or written.
 """

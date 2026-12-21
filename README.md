@@ -31,11 +31,13 @@ The graph UI is a separate project: [qt-graphkit](https://github.com/resmond/qt-
 ## Quick start
 ```bash
 uv sync --all-packages
-uv run cg-project list                     # projects: packages/schema/.../projects/*.toml
-# say where Neo4j is: NEO4J_URI + NEO4J_PASSWORD, or ~/.config/codegraph/config.toml
-uv run cg-config                           # shows what is resolved (never the password)
-uv run cg-extract-cpp --project freecad --out ~/.cache/codegraph/runs/test --limit 20
-uv run cg-load --run ~/.cache/codegraph/runs/test --dry-run
+# a stream: ~/.config/codegraph/streams/<stream>.toml (docs/streams.md), then
+export CODEGRAPH_STREAM=<stream>
+uv run cg-stream show                      # its profiles, folders, graph and the graph's stamp
+uv run cg-project list                     # its projects
+uv run cg-config                           # its connection (never the password)
+uv run cg-extract-cpp --project freecad --out "$(uv run cg-stream path runs)/test" --limit 20
+uv run cg-load --run "$(uv run cg-stream path runs)/test" --dry-run
 ```
 
 Before a full run, build the project for analytics as described in
@@ -48,6 +50,7 @@ Before a full run, build the project for analytics as described in
 - [docs/extraction-tools.md](docs/extraction-tools.md) - the extractors: what each reads and records, blind spots, formats and standards
 - [docs/boundaries.md](docs/boundaries.md) - where code crosses between languages, programs and projects (catalogue; not in the graph yet)
 - [docs/running-the-pipeline.md](docs/running-the-pipeline.md) - what a machine needs, one writer at a time
+- [docs/streams.md](docs/streams.md) - streams: one programme's profiles, folders and graph, named on every command
 - [docs/explore-and-refactor.md](docs/explore-and-refactor.md), [docs/tool-tasks.md](docs/tool-tasks.md) - using the graph
 - [docs/porting-large-codebases.md](docs/porting-large-codebases.md) - background: porting a large codebase to another language with Claude, and where the graph helps
 - [docs/freecad-type-system.md](docs/freecad-type-system.md) - FreeCAD's types in the graph
