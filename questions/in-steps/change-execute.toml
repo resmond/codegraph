@@ -130,7 +130,11 @@ inputs = { files = ["execute.file", "shared.callee_file"] }
 cypher = '''
 MATCH (f:File {project: $project}) WHERE f.path IN $files
 RETURN f.path AS file, f.commits AS commits, f.authors AS authors, f.top_authors AS top_authors,
-       toString(date(datetime({epochSeconds: toInteger(f.last)}))) AS last
+       CASE WHEN f.last IS NULL THEN null
+            ELSE toString(date(datetime({epochSeconds: toInteger(f.last)}))) END AS last
 ORDER BY file'''
 nodes = [{ key = "file", label = "File", about = ["commits", "authors", "top_authors", "last"] }]
-limits = ["History is per file, not per function, and names only the top three authors."]
+limits = [
+  "History is per file, not per function, and names only the top three authors.",
+  "A file the history pass does not read (FreeCAD: everything under tests/, generated files, .inl and headers with no suffix) has no commits and no date.",
+]

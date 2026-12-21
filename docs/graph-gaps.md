@@ -162,3 +162,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: nothing; `CREATES` gives 78 tests and no other function
 - Missing or misleading fact: the Pad command does create one. `prepareProfileBased` (`src/Mod/PartDesign/Gui/Command.cpp`) builds `newObject('PartDesign::<which>', ...)` from a variable; its callers pass `"Pad"` and `"Pocket"` as literals
 - Would be fixed by: following a literal argument one call down into a type name built from that parameter, marked as less certain than a name written out
+
+## 2026-12-21 When did the files of FreeCAD's Gui module last change? (question in steps `hangs-together`)
+- Asked: the `history` step of `hangs-together` for `module=Gui`
+- Graph answer: the query failed; once made null-safe, no date for some files
+- Missing or misleading fact: 3,195 FreeCAD `:File` nodes have no `commits` and no `last`. Every file under `tests/` (the git pass reads only `[git] paths = ["src"]`), generated and vendored files (`.pixi/`, `build/`, `3rdParty/`, which is right), and files under `src/` whose suffix is not in `[git] suffixes`: `.c` (`SelectionFilter.tab.c`, which bison writes from a checked-in `.y`), `.inl`, and extensionless headers (`src/Gui/QSint/include/QSint`)
+- Would be fixed by: `tests` in the FreeCAD profile's `[git] paths`, and `.inl` plus files with no suffix in `[git] suffixes` (a profile change: the next git pass re-reads history; `rules` comparability to check first)

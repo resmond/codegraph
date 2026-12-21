@@ -5,7 +5,7 @@ id = "hangs-together"
 ask = "Does a module hang together the way its folders say?"
 goal = "understanding"
 project = "freecad"          # $project in every step
-examples = [{ module = "Mod/PartDesign" }, { module = "Mod/Part" }]
+examples = [{ module = "Mod/PartDesign" }, { module = "Mod/Part" }, { module = "Mod/Robot" }]  # Robot: files with no history (.inl)
 
 # What the person gives. One with a default need not be given.
 [inputs]
@@ -79,7 +79,11 @@ inputs = { files = "files.file" }
 cypher = '''
 MATCH (f:File {project: $project}) WHERE f.path IN $files
 RETURN f.path AS file, f.commits AS commits, f.authors AS authors, f.top_authors AS top_authors,
-       toString(date(datetime({epochSeconds: toInteger(f.last)}))) AS last
+       CASE WHEN f.last IS NULL THEN null
+            ELSE toString(date(datetime({epochSeconds: toInteger(f.last)}))) END AS last
 ORDER BY file'''
 nodes = [{ key = "file", label = "File", about = ["commits", "authors", "top_authors", "last"] }]
-limits = ["History is per file and names only the top three authors."]
+limits = [
+  "History is per file and names only the top three authors.",
+  "A file the history pass does not read (FreeCAD: everything under tests/, generated files, .inl and headers with no suffix) has no commits and no date.",
+]
