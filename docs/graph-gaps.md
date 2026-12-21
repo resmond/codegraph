@@ -156,3 +156,9 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: every limit of the run, including `python.exclude`, which has no bearing on C++ calls
 - Missing or misleading fact: a `:BuildOption` hangs off the `:Run` only; nothing says which tool or kind of fact it limits
 - **Fixed in the lineage (2026-12-15), in the graph from the next night run:** `(:BuildOption)-[:LIMITS]->(:ParseTool)`, from each tool's `stream_keys` (configure options: the tools that read `cpp.build`)
+
+## 2026-12-21 What creates a PartDesign::Pad outside the tests?
+- Asked: what a change to `PartDesign::Pad::execute` affects (question for the in-memory engine)
+- Graph answer: nothing; `CREATES` gives 78 tests and no other function
+- Missing or misleading fact: the Pad command does create one. `prepareProfileBased` (`src/Mod/PartDesign/Gui/Command.cpp`) builds `newObject('PartDesign::<which>', ...)` from a variable; its callers pass `"Pad"` and `"Pocket"` as literals
+- Would be fixed by: following a literal argument one call down into a type name built from that parameter, marked as less certain than a name written out
