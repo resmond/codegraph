@@ -21,7 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from codegraph_schema import SCHEMA_VERSION, dumps
-from codegraph_schema.projects import DEFAULT_PROJECT, names
+from codegraph_schema.projects import DEFAULT_PROJECT
 from codegraph_schema.rules import rules_of
 
 from .toolchain import Toolchain, load_compile_db
@@ -84,7 +84,7 @@ def _work(job: tuple[dict, str]) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument(
-        "--project", default=DEFAULT_PROJECT, help=f"profile name: {', '.join(names())}"
+        "--project", default=DEFAULT_PROJECT, help="profile name, of the stream's (cg-project list)"
     )
     ap.add_argument(
         "--root", "--freecad", dest="root", default=None, help="checkout (default: the profile's)"

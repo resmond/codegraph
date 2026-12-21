@@ -1,0 +1,124 @@
+"""Streams: which programme's projects a command works for, and where that stream keeps everything.
+
+A **stream** is one programme's set of projects, loaded into a graph of its own. codegraph can
+serve several on one machine; each is configured outside codegraph's package, in
+``~/.config/codegraph/streams/<stream>.toml`` (folder: ``$CODEGRAPH_STREAMS``). Every command
+names its stream, with ``--stream`` or ``$CODEGRAPH_STREAM``, and refuses without one: nothing
+falls back to a shared default.
+
+A stream's file::
+
+    [stream]
+    profiles = "~/work/acme/codegraph/profiles"   # its project profiles (<project>.toml), or
+                                                  # "package": the ones inside codegraph
+    record = "~/work/acme/codegraph/stream.yaml"  # its stream record (scan-sources); with
+                                                  # profiles = "package", scan-sources' own
+
+    [state]
+    root = "~/.local/state/codegraph/acme"        # default: ~/.local/state/codegraph/<stream>
+    # each folder defaults to <root>/<name>; any of them can point elsewhere:
+    # runs, work (night state, logs, the lock), history (ledgers: cannot be rebuilt), findings
+
+    [neo4j]                                       # the stream's own graph
+    uri = "bolt://localhost:7688"
+    database = "neo4j"
+    user = "neo4j"
+    auth_command = "pass show acme/neo4j"         # never the password itself
+
+    [projects.<name>]
+    root = "~/src/<name>"                         # this machine's checkout of a project
+
+``$CODEGRAPH_STATE_ROOT`` puts every folder of the stream under another root, whatever the file
+says (``pipeline.sh try``: a try keeps nothing in the stream's own folders).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+
+STREAM_ENV = "CODEGRAPH_STREAM"
+FOLDER_ENV = "CODEGRAPH_STREAMS"
+STATE_ENV = "CODEGRAPH_STATE_ROOT"
+FOLDERS = ("runs", "work", "history", "findings")
+PACKAGE = "package"
+NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+SECTIONS = {"stream": {"profiles", "record"}, "state": {"root", *FOLDERS}, "neo4j": None,
+            "projects": None}  # fmt: skip
+
+
+class StreamError(SystemExit):
+    """A missing or broken stream: the command stops with this message."""
+
+
+def folder() -> Path:
+    return Path(os.environ.get(FOLDER_ENV, "~/.config/codegraph/streams")).expanduser()
+
+
+def configured() -> list[str]:
+    return sorted(p.stem for p in folder().glob("*.toml"))
+
+
+@dataclass(frozen=True)
+class Stream:
+    name: str
+    file: Path
+    profiles: Path | None  # None: the profiles inside codegraph's package
+    record: Path | None  # None: scan-sources' own record for this stream
+    state: dict[str, Path]  # runs, work, history, findings
+    neo4j: dict = field(default_factory=dict)
+    roots: dict[str, str] = field(default_factory=dict)  # project -> checkout
+
+    def path(self, name: str) -> Path:
+        """One of the stream's state folders (``runs``, ``work``, ``history``, ``findings``)."""
+        return self.state[name]
+
+
+def name(given: str | None = None) -> str:
+    """The stream named by the argument, else ``$CODEGRAPH_STREAM``; refuses without one."""
+    s = given or os.environ.get(STREAM_ENV)
+    if not s:
+        known = ", ".join(configured()) or f"none yet in {folder()}"
+        raise StreamError(f"name the stream: --stream or ${STREAM_ENV} (configured: {known})")
+    if not NAME.match(s):
+        raise StreamError(f"not a stream name: {s!r}")
+    return s
+
+
+def _path(v: str, base: Path) -> Path:
+    p = Path(v).expanduser()
+    return p if p.is_absolute() else base / p
+
+
+def load(given: str | None = None) -> Stream:
+    """The stream's configuration, checked: an unknown key is an error, not ignored."""
+    s = name(given)
+    f = folder() / f"{s}.toml"
+    if not f.is_file():
+        raise StreamError(f"stream {s}: no configuration at {f}")
+    raw = tomllib.loads(f.read_text())
+    for sec, v in raw.items():
+        if sec not in SECTIONS:
+            raise StreamError(f"{f}: unknown section [{sec}]")
+        if SECTIONS[sec] and (extra := set(v) - SECTIONS[sec]):
+            raise StreamError(f"{f}: unknown keys in [{sec}]: {sorted(extra)}")
+    if "password" in raw.get("neo4j", {}):
+        raise StreamError(f"{f}: a password in the file is refused; use auth_command")
+    head, state = raw.get("stream", {}), raw.get("state", {})
+    if "profiles" not in head:
+        raise StreamError(f'{f}: [stream] profiles is needed (a folder, or "{PACKAGE}")')
+    base = f.parent
+    profiles = None if head["profiles"] == PACKAGE else _path(head["profiles"], base)
+    record = _path(head["record"], base) if head.get("record") else None
+    if profiles is not None and record is None:
+        raise StreamError(f"{f}: [stream] record is needed when the profiles are your own")
+    override = os.environ.get(STATE_ENV)
+    root = Path(override or state.get("root") or f"~/.local/state/codegraph/{s}").expanduser()
+    folders = {
+        k: root / k if override or k not in state else _path(state[k], base) for k in FOLDERS
+    }
+    roots = {p: v["root"] for p, v in raw.get("projects", {}).items() if v.get("root")}
+    return Stream(s, f, profiles, record, folders, dict(raw.get("neo4j", {})), roots)

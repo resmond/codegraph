@@ -16,24 +16,33 @@ import tomllib
 from pathlib import Path
 
 import yaml
+from codegraph_schema import projects, streams
 
 REPO = Path(__file__).resolve().parents[4]
 RECORDS = REPO / "scan-sources"
 SCHEMA = REPO / "packages" / "scan-sources" / "linkml" / "scan_sources.yaml"
 FACTS = REPO / "packages" / "schema" / "linkml" / "code_analysis.yaml"
 TYPES = REPO / "packages" / "freecad-types" / "linkml" / "freecad_types.yaml"
-PROFILES = REPO / "packages" / "schema" / "src" / "codegraph_schema" / "projects"
-
-
-STREAMS = RECORDS / "streams"
+STREAMS = RECORDS / "streams"  # records of streams whose profiles are inside codegraph's package
 STAGES = RECORDS / "stages.yaml"
 
 
+def stream_record() -> Path:
+    """The record of the stream a command works for: its own, or for a stream whose profiles are
+    inside codegraph's package, ``streams/<stream>.yaml`` here."""
+    s = streams.load()
+    path = s.record or STREAMS / f"{s.name}.yaml"
+    if not path.is_file():
+        raise streams.StreamError(f"stream {s.name}: no stream record at {path}")
+    return path
+
+
 def record_files() -> list[Path]:
+    """The tool records, and the stream record of the stream a command works for."""
     return (
         sorted(RECORDS.glob("*.config.yaml"))
         + sorted(RECORDS.glob("*.output.yaml"))
-        + sorted(STREAMS.glob("*.yaml"))
+        + [stream_record()]
     )
 
 
@@ -92,7 +101,8 @@ def _profile_value(data: dict, key: str):
 
 
 def profiles() -> dict[str, dict]:
-    return {p.stem: tomllib.loads(p.read_text()) for p in sorted(PROFILES.glob("*.toml"))}
+    folder = projects.profiles_folder()
+    return {p.stem: tomllib.loads(p.read_text()) for p in sorted(folder.glob("*.toml"))}
 
 
 def profile_value(project: str, key: str):
@@ -104,7 +114,7 @@ def profile_comments(project: str) -> dict[str, str]:
     """Dotted key -> the comment at the end of its line in the profile (the reason given there)."""
     out: dict[str, str] = {}
     section = ""
-    for line in (PROFILES / f"{project}.toml").read_text().splitlines():
+    for line in (projects.profiles_folder() / f"{project}.toml").read_text().splitlines():
         m = re.match(r"^\[([\w.-]+)\]", line)
         if m:
             section = m.group(1) + "."
@@ -208,15 +218,11 @@ def check(doc: dict) -> list[str]:
 
 
 def check_all() -> list[str]:
-    """Every record, plus: every profile belongs to exactly one stream."""
+    """Every record, plus: every profile of the stream is one of its record's projects."""
     docs = [load(p) for p in record_files()]
     out = [x for d in docs for x in check(d)]
-    owner: dict[str, list[str]] = {}
-    for d in docs:
-        if d["kind"] == "stream":
-            for p in d["projects"]:
-                owner.setdefault(p, []).append(d["stream"])
+    record = next(d for d in docs if d["kind"] == "stream")
     for p in profiles():
-        if len(owner.get(p, [])) != 1:
-            out.append(f"profile {p}: in streams {owner.get(p, [])}, must be in exactly one")
+        if p not in record["projects"]:
+            out.append(f"profile {p}: not one of stream {record['stream']}'s projects")
     return out

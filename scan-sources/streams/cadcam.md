@@ -4,9 +4,9 @@
 
 **Stream:** `cadcam`  
 **Checked against:** codegraph@1d200aa, 2026-12-15  
-**Projects:** `freecad`, `openscad`, `linuxcnc`, `nodegraphqt`, `graphkit-core`
+**Projects:** `freecad`, `openscad`, `linuxcnc`, `nodegraphqt`, `graphkit-core`, `qt-graphkit`, `qt-graphkit-app`
 
-The programme around cadcam-kg: FreeCAD, OpenSCAD, LinuxCNC and NodeGraphQt as upstream projects, and graphkit-core as the programme's own code, all loaded into one graph and told apart by their project.
+The programme around cadcam-kg: FreeCAD, OpenSCAD, LinuxCNC and NodeGraphQt as upstream projects, and graphkit-core, qt-graphkit and qt-graphkit-app as the programme's own code, all loaded into one graph and told apart by their project.
 
 Values come from the projects' profiles (`packages/schema/src/codegraph_schema/projects/`); what each key does, and what codegraph does the same for every stream, is on the tool pages. A project with no value for any key of a tool does not use that tool.
 
@@ -85,10 +85,10 @@ What writes each C and C++ project's compile database, and the configure options
 
 Tool page: [compile-database.config.md](../compile-database.config.md)
 
-| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core |
-|---|---|---|---|---|---|
-| `build.command` | `pixi run build-release` | `nice -n 10 ninja -C build/release -j 12` | `mkdir -p build/analytics && cd src && nice -n 10 bear --append --output ../build/analytics/compile_commands.json -- make -j12 && python3 -c 'import json,os,sys; p="../build/analytics/compile_commands.json"; d=json.load(open(p)); k=[e for e in d if os.path.exists(os.path.join(e["directory"], e["file"]))]; json.dump(k, open(p, "w"), indent=1); print(len(k), "of", len(d), "compile commands kept")'` | (empty) | (empty) |
-| `cpp.build` | `build/release` | `build/release` | `build/analytics` |  |  |
+| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core | qt-graphkit | qt-graphkit-app |
+|---|---|---|---|---|---|---|---|
+| `build.command` | `pixi run build-release` | `nice -n 10 ninja -C build/release -j 12` | `mkdir -p build/analytics && cd src && nice -n 10 bear --append --output ../build/analytics/compile_commands.json -- make -j12 && python3 -c 'import json,os,sys; p="../build/analytics/compile_commands.json"; d=json.load(open(p)); k=[e for e in d if os.path.exists(os.path.join(e["directory"], e["file"]))]; json.dump(k, open(p, "w"), indent=1); print(len(k), "of", len(d), "compile commands kept")'` | (empty) | (empty) | (empty) | (empty) |
+| `cpp.build` | `build/release` | `build/release` | `build/analytics` |  |  |  |  |
 
 Notes from the profiles:
 
@@ -96,6 +96,8 @@ Notes from the profiles:
 - openscad `build.command`: incremental; configure: docs/projects.md
 - nodegraphqt `build.command`: pure Python: nothing to build
 - graphkit-core `build.command`: pure Python: nothing to build
+- qt-graphkit `build.command`: pure Python: nothing to build
+- qt-graphkit-app `build.command`: pure Python: nothing to build
 - freecad `cpp.build`: compile_commands.json here
 - linuxcnc `cpp.build`: only compile_commands.json (bear output); objects stay in src/
 
@@ -103,14 +105,14 @@ Notes from the profiles:
 
 Tool page: [git.config.md](../git.config.md)
 
-| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core |
-|---|---|---|---|---|---|
-| `root` | `~/src/FreeCAD` | `~/src/openscad` | `~/src/linuxcnc` | `~/src/NodeGraphQt` | `~/src/graphkit-core` |
-| `git.paths` | `src` | `src` | `src`, `lib/python`, `share/qtvcp`, `docs/src` | `NodeGraphQt` | `src` |
-| `git.suffixes` | `.cpp`, `.cxx`, `.h`, `.hpp`, `.py`, `.pyi`, `.ui`, `.xml` | `.cc`, `.cpp`, `.c`, `.h`, `.hpp`, `.y`, `.l`, `.ui` | `.c`, `.cc`, `.cpp`, `.h`, `.hh`, `.hpp`, `.comp`, `.py`, `.ui`, `.adoc` | `.py` | `.py` |
-| `sync.policy` | `follow` | `follow` | `follow` | `pin` | `follow` |
-| `sync.branch` | `main` | `master` | `master` |  | `main` |
-| `sync.ref` |  |  |  | `v0.6.44` |  |
+| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core | qt-graphkit | qt-graphkit-app |
+|---|---|---|---|---|---|---|---|
+| `root` | `~/src/FreeCAD` | `~/src/openscad` | `~/src/linuxcnc` | `~/src/NodeGraphQt` | `~/src/graphkit-core` | `~/src/qt-graphkit` | `~/src/qt-graphkit-app` |
+| `git.paths` | `src` | `src` | `src`, `lib/python`, `share/qtvcp`, `docs/src` | `NodeGraphQt` | `src` | `src` | `src` |
+| `git.suffixes` | `.cpp`, `.cxx`, `.h`, `.hpp`, `.py`, `.pyi`, `.ui`, `.xml` | `.cc`, `.cpp`, `.c`, `.h`, `.hpp`, `.y`, `.l`, `.ui` | `.c`, `.cc`, `.cpp`, `.h`, `.hh`, `.hpp`, `.comp`, `.py`, `.ui`, `.adoc` | `.py` | `.py` | `.py` | `.py` |
+| `sync.policy` | `follow` | `follow` | `follow` | `pin` | `follow` | `follow` | `follow` |
+| `sync.branch` | `main` | `master` | `master` |  | `main` | `main` | `main` |
+| `sync.ref` |  |  |  | `v0.6.44` |  |  |  |
 
 Notes from the profiles:
 
@@ -149,12 +151,12 @@ Notes from the profiles:
 
 Tool page: [python-ast.config.md](../python-ast.config.md)
 
-| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core |
-|---|---|---|---|---|---|
-| `python.paths` | `src/*.py` | (none) | `lib/python/*.py`, `src/*.py`, `share/qtvcp/*.py` | `NodeGraphQt/*.py` | `src/graphkit_core/*.py` |
-| `python.exclude` | `src/3rdParty/` |  | (none) |  |  |
-| `python.strip_prefix` | `src/` |  | `lib/python/` | (empty) | `src/` |
-| `flow.load` | `True` |  |  | `True` | `True` |
+| Key | freecad | openscad | linuxcnc | nodegraphqt | graphkit-core | qt-graphkit | qt-graphkit-app |
+|---|---|---|---|---|---|---|---|
+| `python.paths` | `src/*.py` | (none) | `lib/python/*.py`, `src/*.py`, `share/qtvcp/*.py` | `NodeGraphQt/*.py` | `src/graphkit_core/*.py` | `src/qt_graphkit/*.py` | `src/qt_graphkit_app/*.py` |
+| `python.exclude` | `src/3rdParty/` |  | (none) |  |  |  |  |
+| `python.strip_prefix` | `src/` |  | `lib/python/` | (empty) | `src/` | `src/` | `src/` |
+| `flow.load` | `True` |  |  | `True` | `True` | `True` | `True` |
 
 Notes from the profiles:
 
@@ -165,6 +167,10 @@ Notes from the profiles:
 - linuxcnc `python.strip_prefix`: lib/python/qtvcp/core.py -> qtvcp.core (its import name)
 - nodegraphqt `python.strip_prefix`: NodeGraphQt/base/node.py -> NodeGraphQt.base.node
 - graphkit-core `python.strip_prefix`: src/graphkit_core/perspective/resolve.py -> graphkit_core.perspective.resolve
+- qt-graphkit `python.strip_prefix`: src/qt_graphkit/<package>/x.py -> qt_graphkit.<package>.x
+- qt-graphkit-app `python.strip_prefix`: src/qt_graphkit_app/<package>/x.py -> qt_graphkit_app.<package>.x
 - freecad `flow.load`: Python control flow: 161k blocks
 - nodegraphqt `flow.load`: control flow (schema 0.6): small (5.7k blocks); decided 2026-12-11
 - graphkit-core `flow.load`: load control-flow blocks (flow.jsonl) with the facts
+- qt-graphkit `flow.load`: load control-flow blocks (flow.jsonl) with the facts
+- qt-graphkit-app `flow.load`: load control-flow blocks (flow.jsonl) with the facts

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import yaml
 
-from . import FACTS, RECORDS, STAGES, STREAMS, TYPES, load, profile_comments, profile_value
+from . import FACTS, RECORDS, STAGES, TYPES, load, profile_comments, profile_value, stream_record
 
 # What load() creates; must be active in packages/schema/linkml/code_analysis.yaml (tested).
 WRITES_LABELS = {"ParseTool", "ToolElement", "ToolOption", "FactKind", "BuildOption", "Stage"}
@@ -232,7 +232,7 @@ def model() -> dict:
                     }
                 )
     builds, uses = [], {}
-    for p in sorted(STREAMS.glob("*.yaml")):
+    for p in [stream_record()]:
         doc = load(p)
         for project in doc["projects"]:
             uses[project] = sorted(

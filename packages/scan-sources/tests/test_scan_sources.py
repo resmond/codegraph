@@ -57,7 +57,7 @@ def test_record_agrees_with_code_and_profiles(path):
     assert check(load(path)) == []
 
 
-def test_every_profile_is_in_exactly_one_stream():
+def test_every_profile_is_one_of_the_streams_projects():
     assert [x for x in check_all() if x.startswith("profile ")] == []
 
 

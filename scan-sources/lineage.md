@@ -27,6 +27,8 @@ Projects and the tools they use (from the profiles' stream keys):
 - `linuxcnc`: compile-database, git, libclang, python-ast
 - `nodegraphqt`: git, python-ast
 - `openscad`: compile-database, git, libclang
+- `qt-graphkit`: git, python-ast
+- `qt-graphkit-app`: git, python-ast
 
 ## Kinds of fact fed by an outside tool
 

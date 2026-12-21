@@ -1,7 +1,7 @@
 # Stream record: one programme's set of projects, loaded into that programme's own graph.
 # Hand-written; the .md beside it is generated (`uv run cg-scan-sources render`) from this file,
 # the projects' profiles (packages/schema/src/codegraph_schema/projects/*.toml) and every tool
-# record's `stream_keys`. Every profile belongs to exactly one stream (checked).
+# record's `stream_keys`. Every profile of the stream is one of its projects (checked).
 # The profiles still live inside codegraph's package; when they move out to their programme,
 # this record moves with them.
 kind: stream
@@ -10,9 +10,9 @@ title: CAD/CAM programme - what its projects set for each tool
 as_of: codegraph@1d200aa, 2026-12-15
 summary: >-
   The programme around cadcam-kg: FreeCAD, OpenSCAD, LinuxCNC and NodeGraphQt as upstream
-  projects, and graphkit-core as the programme's own code, all loaded into one graph and told
-  apart by their project.
-projects: [freecad, openscad, linuxcnc, nodegraphqt, graphkit-core]
+  projects, and graphkit-core, qt-graphkit and qt-graphkit-app as the programme's own code, all
+  loaded into one graph and told apart by their project.
+projects: [freecad, openscad, linuxcnc, nodegraphqt, graphkit-core, qt-graphkit, qt-graphkit-app]
 builds:
 - project: freecad
   producer: CMake (Ninja generator), CMAKE_EXPORT_COMPILE_COMMANDS from FreeCAD's own presets

@@ -18,9 +18,12 @@ from .scan import GraphInputs, ScanResult, Span, build_scan
 
 TYPE_LABELS = tuple(ROOTS)
 ANY_TYPE = " OR ".join(f"t:{label}" for label in TYPE_LABELS)
-# The FreeCAD checkout: $FREECAD_SRC, else the freecad profile's resolved root
-# ($CODEGRAPH_FREECAD_ROOT, [projects.freecad] root in the config file, or ~/src/FreeCAD).
-DEFAULT_SOURCE = os.environ.get("FREECAD_SRC") or str(load_project("freecad").root)
+
+
+def default_source() -> str:
+    """The FreeCAD checkout: $FREECAD_SRC, else the freecad profile's resolved root
+    ($CODEGRAPH_FREECAD_ROOT, [projects.freecad] root in the stream's file, or ~/src/FreeCAD)."""
+    return os.environ.get("FREECAD_SRC") or str(load_project("freecad").root)
 
 
 class RevisionMismatch(RuntimeError):
@@ -340,7 +343,7 @@ def scan_types(
     driver: Driver, db: str, source: Path | None = None, force: bool = False
 ) -> dict[str, int]:
     """Check the revision, scan, write: the ``scan-types`` post-load step of cg-load."""
-    source = Path(source or DEFAULT_SOURCE)
+    source = Path(source or default_source())
     check_revision(driver, db, source, force)
     g, cpp_files = read_inputs(driver, db)
     result = build_scan(g, source_reader(source), cpp_files)

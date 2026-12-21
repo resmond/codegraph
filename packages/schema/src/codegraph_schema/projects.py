@@ -1,6 +1,7 @@
 """Project profiles: what codegraph indexes for each source tree (schema 0.4, multi-project).
 
-A profile (``projects/<name>.toml`` in this package) says where a project is and how to read it:
+A profile (``<name>.toml`` in the stream's profiles folder, streams.py; the ``cadcam`` stream's
+are ``projects/`` in this package) says where a project is and how to read it:
 its C++ build (compile_commands.json, the compiler libclang must match, which paths are the
 project's own code and which TUs to skip), its Python files, the git paths for churn and
 co-change, how paths map to modules, and how the night run syncs it. FreeCAD's profile
@@ -18,6 +19,8 @@ import tomllib
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
+
+from . import streams
 
 DEFAULT_PROJECT = "freecad"
 
@@ -147,18 +150,16 @@ def from_dict(d: dict, root: str | Path | None = None) -> Project:
     )
 
 
-def names() -> list[str]:
-    return sorted(
-        p.name.removesuffix(".toml")
-        for p in resources.files("codegraph_schema").joinpath("projects").iterdir()
-        if p.name.endswith(".toml")
-    )
+PACKAGED = Path(str(resources.files("codegraph_schema").joinpath("projects")))
 
 
-def config_path() -> Path:
-    """The user config file (shared with codegraph_store.settings): $CODEGRAPH_CONFIG or
-    ~/.config/codegraph/config.toml."""
-    return Path(os.environ.get("CODEGRAPH_CONFIG", "~/.config/codegraph/config.toml")).expanduser()
+def profiles_folder(stream: str | None = None) -> Path:
+    """Where the stream's profiles are (``$CODEGRAPH_STREAM`` unless named)."""
+    return streams.load(stream).profiles or PACKAGED
+
+
+def names(stream: str | None = None) -> list[str]:
+    return sorted(p.stem for p in profiles_folder(stream).glob("*.toml"))
 
 
 def root_env(name: str) -> str:
@@ -168,23 +169,19 @@ def root_env(name: str) -> str:
 
 def configured_root(name: str) -> str | None:
     """This machine's checkout of ``name``, if set: $CODEGRAPH_<NAME>_ROOT, else
-    ``[projects.<name>] root`` in the user config file. None = the profile's default."""
+    ``[projects.<name>] root`` in the stream's file. None = the profile's default."""
     if os.environ.get(root_env(name)):
         return os.environ[root_env(name)]
-    p = config_path()
-    if p.exists():
-        with p.open("rb") as f:
-            return (tomllib.load(f).get("projects", {}).get(name) or {}).get("root")
-    return None
+    return streams.load().roots.get(name)
 
 
 def load_project(name: str, root: str | Path | None = None) -> Project:
     """A profile by name (``freecad``, ``openscad``, ``nodegraphqt``). Checkout: ``root`` if given
     (e.g. a worktree), else this machine's setting (``configured_root``), else the profile's
     ``root``."""
-    f = resources.files("codegraph_schema").joinpath("projects", f"{name}.toml")
+    f = profiles_folder() / f"{name}.toml"
     if not f.is_file():
-        raise KeyError(f"no project profile {name!r} (known: {', '.join(names())})")
+        raise KeyError(f"no project profile {name!r} in {f.parent} (known: {', '.join(names())})")
     return from_dict(tomllib.loads(f.read_text()), root or configured_root(name))
 
 

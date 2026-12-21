@@ -20,9 +20,9 @@ from neo4j import GraphDatabase
 
 from .scan import build_scan
 from .scan_io import (
-    DEFAULT_SOURCE,
     RevisionMismatch,
     check_revision,
+    default_source,
     read_inputs,
     source_reader,
     write_scan,
@@ -35,13 +35,13 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    ap.add_argument("--source", default=DEFAULT_SOURCE, help="FreeCAD checkout ($FREECAD_SRC)")
+    ap.add_argument("--source", default=None, help="FreeCAD checkout ($FREECAD_SRC)")
     settings.add_arguments(ap)
     ap.add_argument("--dry-run", action="store_true", help="scan and print counts; write nothing")
     ap.add_argument("--force", action="store_true", help="skip the checkout revision check")
     a = ap.parse_args(argv)
 
-    source = Path(a.source).expanduser()
+    source = Path(a.source or default_source()).expanduser()
     conn = settings.resolve(a.uri, a.database)
     a.database = conn.database
     t = time.time()
