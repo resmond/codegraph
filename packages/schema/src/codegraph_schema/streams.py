@@ -35,6 +35,7 @@ says (``pipeline.sh try``: a try keeps nothing in the stream's own folders).
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import tomllib
@@ -104,6 +105,19 @@ def name(given: str | None = None) -> str:
     if not NAME.match(s):
         raise StreamError(f"not a stream name: {s!r}")
     return s
+
+
+class _Named(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        os.environ[STREAM_ENV] = name(values)  # read by everything the command loads later
+        setattr(namespace, self.dest, values)
+
+
+def add_argument(ap: argparse.ArgumentParser) -> None:
+    """``--stream NAME``, the same as ``$CODEGRAPH_STREAM`` for this command."""
+    ap.add_argument(
+        "--stream", action=_Named, default=None, help=f"the stream (default: ${STREAM_ENV})"
+    )
 
 
 def _path(v: str, base: Path) -> Path:

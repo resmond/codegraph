@@ -1,4 +1,4 @@
-"""Connection settings: flag > environment > config file; credentials from env or a command."""
+"""Connection settings: flag > environment > the stream's file; credentials from env or command."""
 
 import pytest
 from codegraph_store import settings
@@ -10,9 +10,18 @@ ENV = ("NEO4J_URI", "NEO4J_DATABASE", "NEO4J_USER", "NEO4J_PASSWORD", "NEO4J_AUT
 def clean(monkeypatch, tmp_path):
     for k in ENV:
         monkeypatch.delenv(k, raising=False)
-    cfg = tmp_path / "config.toml"
-    monkeypatch.setenv("CODEGRAPH_CONFIG", str(cfg))
-    return cfg
+    monkeypatch.setenv("CODEGRAPH_STREAMS", str(tmp_path))
+    cfg = tmp_path / "cadcam.toml"
+    cfg.write_text(HEAD)
+
+    class File:
+        def write_text(self, text):
+            cfg.write_text(HEAD + text)
+
+    return File()
+
+
+HEAD = '[stream]\nprofiles = "package"\n'
 
 
 def test_no_uri_anywhere_exits_with_hint(clean):

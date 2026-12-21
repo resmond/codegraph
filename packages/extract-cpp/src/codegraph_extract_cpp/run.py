@@ -20,7 +20,7 @@ import traceback
 from datetime import UTC, datetime
 from pathlib import Path
 
-from codegraph_schema import SCHEMA_VERSION, dumps
+from codegraph_schema import SCHEMA_VERSION, dumps, streams
 from codegraph_schema.projects import DEFAULT_PROJECT
 from codegraph_schema.rules import rules_of
 
@@ -83,6 +83,7 @@ def _work(job: tuple[dict, str]) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    streams.add_argument(ap)
     ap.add_argument(
         "--project", default=DEFAULT_PROJECT, help="profile name, of the stream's (cg-project list)"
     )

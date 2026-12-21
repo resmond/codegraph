@@ -57,3 +57,8 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+# the repository root, so that ./conftest.py (tests run in a temporary stream configuration) applies
+# to a package run alone
+addopts = []

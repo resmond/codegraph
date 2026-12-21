@@ -39,7 +39,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from codegraph_schema import SCHEMA_VERSION, JsonlWriter
+from codegraph_schema import SCHEMA_VERSION, JsonlWriter, streams
 from codegraph_schema.projects import DEFAULT_PROJECT, Project, load_project
 from codegraph_schema.rules import rules_of
 
@@ -433,6 +433,7 @@ def _rev(root: Path) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
+    streams.add_argument(ap)
     ap.add_argument(
         "--project", default=DEFAULT_PROJECT, help="profile name, of the stream's (cg-project list)"
     )

@@ -2,8 +2,10 @@
 
 Every codegraph command that talks to Neo4j (cg-load, cg-lift-types, cg-scan-types,
 cg-annotations load, cg-propose, cg-check-queries, scripts/neo4j-mcp.sh) resolves its
-connection here, in this order: command-line flag, environment, user config file. Nothing about
-a particular machine lives in the repository.
+connection here, in this order: command-line flag, environment, the stream's file
+(``[neo4j]`` in ``~/.config/codegraph/streams/<stream>.toml``, codegraph_schema.streams). Each
+stream has its own graph, so there is no shared default. Nothing about a particular machine lives
+in the repository.
 
 Environment:
     NEO4J_URI            e.g. bolt://localhost:7687
@@ -11,9 +13,9 @@ Environment:
     NEO4J_USER           default "neo4j"
     NEO4J_PASSWORD       the password itself, or:
     NEO4J_AUTH_COMMAND   a shell command that prints the credentials
-    CODEGRAPH_CONFIG     config file path (default ~/.config/codegraph/config.toml)
+    CODEGRAPH_STREAM     the stream (or --stream); its file holds the connection
 
-Config file (TOML, never in a repository)::
+The stream's file (TOML, never in a repository)::
 
     [neo4j]
     uri = "bolt://localhost:7687"
@@ -22,8 +24,8 @@ Config file (TOML, never in a repository)::
     auth_command = "cat ~/.secrets/neo4j"   # prints user/password, NEO4J_AUTH=user/password,
                                             # or the password alone
 
-The same file may hold per-project checkout roots (``[projects.<name>] root``, read by
-codegraph_schema.projects). A password written into the config file is refused: point
+The same file holds the stream's profiles, state folders and checkout roots
+(codegraph_schema.streams). A password written into the file is refused: point
 auth_command at wherever it already lives. Credentials are held in memory only and never
 printed, except by ``cg-config --mcp-env``, which exists to hand them to the MCP server's
 environment.
@@ -36,28 +38,23 @@ import os
 import shlex
 import subprocess
 import sys
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from codegraph_schema import streams
+
 
 def config_path() -> Path:
-    return Path(os.environ.get("CODEGRAPH_CONFIG", "~/.config/codegraph/config.toml")).expanduser()
+    """The stream's file."""
+    return streams.load().file
 
 
 def _file_settings() -> dict:
-    p = config_path()
-    if not p.exists():
-        return {}
-    with p.open("rb") as f:
-        data = tomllib.load(f).get("neo4j", {})
-    if "password" in data:
-        sys.exit(f"{p}: a password in the config file is refused; use auth_command")
-    return data
+    return streams.load().neo4j
 
 
 def configured_uri() -> str | None:
-    """The config file's database, whatever the environment says: this machine's main one."""
+    """The stream's own database, whatever the environment says (a try must not load there)."""
     return _file_settings().get("uri")
 
 
@@ -111,7 +108,8 @@ def resolve(uri: str | None = None, database: str | None = None) -> Neo4jSetting
 
 
 def add_arguments(ap: argparse.ArgumentParser, database_flag: str = "--database") -> None:
-    """The shared connection flags; defaults come from resolve()."""
+    """The shared connection flags, and --stream; defaults come from resolve()."""
+    streams.add_argument(ap)
     ap.add_argument(
         "--uri", default=None, help="Neo4j bolt URI (default: $NEO4J_URI or the config file)"
     )
