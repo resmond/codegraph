@@ -20,7 +20,7 @@ from collections import Counter
 from functools import cache
 from pathlib import Path
 
-from codegraph_schema import projects
+from codegraph_schema import projects, streams
 from codegraph_store import settings
 from codegraph_store.lock import writer
 from codegraph_store.model import build_graph, run_project
@@ -29,12 +29,10 @@ from . import compare as c
 from . import stamp as st
 from .ledger import Ledger, ledger_path
 
-RUNS = Path("~/.cache/codegraph/runs")
-
 
 def folder(name: str) -> Path:
     p = Path(name).expanduser()
-    return p.resolve() if p.is_dir() else RUNS.expanduser() / name
+    return p.resolve() if p.is_dir() else streams.state("runs")[0] / name
 
 
 def _records(run: Path) -> dict[str, dict]:

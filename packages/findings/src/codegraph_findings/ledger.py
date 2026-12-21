@@ -10,11 +10,12 @@ Where: ``$CODEGRAPH_FINDINGS``, else ``~/.local/share/codegraph/findings``.
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+from codegraph_schema import streams
 
 from .model import Finding
 
@@ -38,8 +39,8 @@ COLS = "fp, tool, rule, file, line, col, end_line, level, message, also, text, f
 
 
 def ledger_path(project: str) -> Path:
-    base = os.environ.get("CODEGRAPH_FINDINGS", "~/.local/share/codegraph/findings")
-    return Path(base).expanduser() / f"{project}.sqlite"
+    """The stream's findings folder (``$CODEGRAPH_FINDINGS`` wins)."""
+    return streams.state("findings")[0] / f"{project}.sqlite"
 
 
 @dataclass(frozen=True)

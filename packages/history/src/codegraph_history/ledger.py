@@ -6,11 +6,12 @@ filled from exist. Where: ``$CODEGRAPH_HISTORY``, else ``~/.local/share/codegrap
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+
+from codegraph_schema import streams
 
 from .compare import Event, Fact, RunInfo
 
@@ -35,8 +36,8 @@ CREATE INDEX IF NOT EXISTS commit_event ON event_commit (event);
 
 
 def ledger_path(project: str) -> Path:
-    base = os.environ.get("CODEGRAPH_HISTORY", "~/.local/share/codegraph/history")
-    return Path(base).expanduser() / f"{project}.sqlite"
+    """The stream's history folder (``$CODEGRAPH_HISTORY`` wins)."""
+    return streams.state("history")[0] / f"{project}.sqlite"
 
 
 @dataclass(frozen=True)

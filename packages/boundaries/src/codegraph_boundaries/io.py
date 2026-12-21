@@ -8,7 +8,6 @@ read with ``git show <rev>:<path>`` at the run's revision, so the checkout may h
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import tomllib
@@ -16,6 +15,7 @@ from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 
+from codegraph_schema import streams
 from codegraph_schema.projects import load_project
 from codegraph_store.pynames import PyNames, passed_to
 from codegraph_store.pytypes import property_ids
@@ -24,11 +24,6 @@ from neo4j import Driver
 from . import cppbind, csg, freecad, rules
 from .types import TypeModel
 
-# folders that hold run folders, searched in order; $CODEGRAPH_RUNS (a:b) for a `pipeline.sh try`
-RUNS_ROOTS = [
-    Path(p).expanduser()
-    for p in (os.environ.get("CODEGRAPH_RUNS") or "~/.cache/codegraph/runs").split(os.pathsep)
-]
 # callargs every lift reads: PyCXX, OpenSCAD's toString, Boost.Python and pybind11 modules
 CALLARG_KEYS = (
     "ExtensionModule",
@@ -317,7 +312,8 @@ def build(facts: list[RunFacts], texts: dict[str, dict[str, str]]) -> dict[str, 
     return lifts
 
 
-def loaded_runs(driver: Driver, db: str, roots: list[Path] = RUNS_ROOTS) -> list[Path]:
+def loaded_runs(driver: Driver, db: str, roots: list[Path] | None = None) -> list[Path]:
+    roots = roots or streams.state("runs")
     recs = driver.execute_query("MATCH (r:Run) RETURN r.id AS id", database_=db).records
     found = (next((d / r["id"] for d in roots if (d / r["id"]).is_dir()), None) for r in recs)
     return [f for f in found if f]

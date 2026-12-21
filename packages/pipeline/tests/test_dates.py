@@ -15,6 +15,7 @@ def calls(tmp_path, monkeypatch):
     (tmp_path / "history").mkdir()
     (tmp_path / "history/freecad.sqlite").touch()
     (tmp_path / ".cache/codegraph/runs").mkdir(parents=True)
+    monkeypatch.setenv("CODEGRAPH_RUNS", str(tmp_path / ".cache/codegraph/runs"))
     monkeypatch.setattr(cli, "_loaded", lambda: {"freecad": RUN, "other": "x"})
     done, fail = [], set()
 

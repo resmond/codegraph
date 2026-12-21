@@ -19,6 +19,7 @@ from pathlib import Path
 
 import neo4j
 from codegraph_history.ledger import ledger_path
+from codegraph_schema import streams
 from codegraph_store import settings
 
 from . import rules
@@ -72,7 +73,7 @@ def _date(host: str | None, wanted: list[str] | None = None) -> int:
 
     Then ask the questions with known answers: the run elsewhere could not, some need the dates.
     """
-    runs, bad = Path("~/.cache/codegraph/runs").expanduser(), 0
+    runs, bad = streams.state("runs")[0], 0
     for project, run in _loaded().items():
         # asked for nothing in particular: the projects that have a history here
         if not (ledger_path(project).is_file() if wanted is None else project in wanted):

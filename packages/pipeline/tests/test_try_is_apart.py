@@ -23,4 +23,6 @@ def test_history_ledger_moves_with_a_try():
     text = (REPO / "scripts/nightly.sh").read_text()
     assert 'CODEGRAPH_HISTORY="$WORK/history"' in text
     ledger = (REPO / "packages/history/src/codegraph_history/ledger.py").read_text()
-    assert 'os.environ.get("CODEGRAPH_HISTORY"' in ledger
+    assert 'streams.state("history")' in ledger
+    streams = (REPO / "packages/schema/src/codegraph_schema/streams.py").read_text()
+    assert '"history": "CODEGRAPH_HISTORY"' in streams

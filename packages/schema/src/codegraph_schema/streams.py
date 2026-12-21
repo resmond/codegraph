@@ -28,6 +28,7 @@ A stream's file::
     [projects.<name>]
     root = "~/src/<name>"                         # this machine's checkout of a project
 
+``$CODEGRAPH_RUNS``, ``$CODEGRAPH_HISTORY`` and ``$CODEGRAPH_FINDINGS`` still move one folder.
 ``$CODEGRAPH_STATE_ROOT`` puts every folder of the stream under another root, whatever the file
 says (``pipeline.sh try``: a try keeps nothing in the stream's own folders).
 """
@@ -75,6 +76,23 @@ class Stream:
     def path(self, name: str) -> Path:
         """One of the stream's state folders (``runs``, ``work``, ``history``, ``findings``)."""
         return self.state[name]
+
+
+# the variables that moved one folder before streams (pipeline.sh try still sets them)
+OLD_ENV = {
+    "runs": "CODEGRAPH_RUNS",
+    "history": "CODEGRAPH_HISTORY",
+    "findings": "CODEGRAPH_FINDINGS",
+}
+
+
+def state(name: str) -> list[Path]:
+    """The current stream's folder ``name``. For runs, every folder searched, in order: a list
+    like ``$CODEGRAPH_RUNS`` (``a:b``) when that is set, which wins over the stream's file."""
+    old = os.environ.get(OLD_ENV.get(name, ""))
+    if old:
+        return [Path(p).expanduser() for p in old.split(os.pathsep) if p]
+    return [load().path(name)]
 
 
 def name(given: str | None = None) -> str:

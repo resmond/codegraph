@@ -28,6 +28,7 @@ import sys
 import time
 from pathlib import Path
 
+from codegraph_schema import streams
 from codegraph_schema.projects import Project, load_project
 
 from . import runners, sarif
@@ -56,7 +57,7 @@ def same_revision(root: Path, loaded: str | None, head: str) -> bool:
 
 def default_out() -> Path:
     night = os.environ.get("NIGHTLY_OUT")
-    base = Path(night) if night else Path("~/.cache/codegraph/findings").expanduser()
+    base = Path(night) if night else streams.state("work")[0] / "findings"
     return base / "findings"
 
 

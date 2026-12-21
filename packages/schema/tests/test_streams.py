@@ -75,3 +75,13 @@ def test_profiles_come_from_the_streams_own_folder(where, tmp_path, monkeypatch)
     with pytest.raises(KeyError, match="no project profile 'freecad'"):
         projects.load_project("freecad")
     assert streams.load().record == tmp_path / "acme.yaml"  # relative to the stream's file
+
+
+def test_the_old_variables_still_move_one_folder(where, monkeypatch):
+    where("acme", '[stream]\nprofiles = "package"\n[state]\nroot = "/s/acme"\n')
+    monkeypatch.setenv("CODEGRAPH_STREAM", "acme")
+    monkeypatch.delenv("CODEGRAPH_RUNS", raising=False)
+    assert streams.state("runs") == [streams.Path("/s/acme/runs")]
+    monkeypatch.setenv("CODEGRAPH_RUNS", "/try/runs:/s/acme/runs")
+    assert streams.state("runs") == [streams.Path("/try/runs"), streams.Path("/s/acme/runs")]
+    assert streams.state("work") == [streams.Path("/s/acme/work")]
