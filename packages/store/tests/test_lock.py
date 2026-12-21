@@ -30,7 +30,10 @@ def db(monkeypatch):
     with GraphDatabase.driver(
         s.uri, auth=s.credentials(), notifications_min_severity="OFF"
     ) as driver:
-        q = "RETURN EXISTS { MATCH (t:TryDatabase) } OR EXISTS { MATCH (t:StreamStamp {instance: 'try'}) } AS ok"
+        q = (
+            "RETURN EXISTS { MATCH (t:TryDatabase) } "
+            "OR EXISTS { MATCH (t:StreamStamp {instance: 'try'}) } AS ok"
+        )
         if not driver.execute_query(q, database_=s.database).records[0]["ok"]:
             pytest.fail("not marked as a try database")
         if lk.Lock(driver, s.database, "").holder():
