@@ -7,7 +7,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 REV=$(git -C "$HOME/src/FreeCAD" rev-parse --short=10 HEAD)
-RUN="${1:-$HOME/.cache/codegraph/runs/$(date +%F)-freecad-$REV}"
+RUN="${1:-$(cd "$REPO" && uv run --quiet cg-stream path runs)/$(date +%F)-freecad-$REV}"
 WORKERS="${2:-6}"
 systemd-run --user --unit=codegraph-parse --collect \
   --working-directory="$REPO" \

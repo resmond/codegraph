@@ -8,12 +8,12 @@
 #
 # Holds the night run's lock, so the two never overlap. It does not touch nightly's state files:
 # the next night run still does everything it would have done. LOAD_LIMIT (default 45m) bounds
-# each load. Logs and summary: ~/.cache/codegraph/load-rehearsal-<time>/
+# each load. Logs and summary: <work>/load-rehearsal-<time>/ (the stream's work folder)
 # Exit: 0 all passed; 1 loaded, but a check failed; 2 nothing was touched; 3 load failed, the
 # fallback is loaded; 4 load and fallback both failed (the project is incomplete).
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-CACHE="$HOME/.cache/codegraph"
+CACHE="$(cd "$REPO" && uv run --quiet cg-stream path work)" || exit 2   # the stream's ($CODEGRAPH_STREAM)
 LIMIT="${LOAD_LIMIT:-45m}"
 [[ $# == 2 ]] || { sed -n 2,14p "$0" >&2; exit 2; }
 folder() { if [[ -d $1 ]]; then realpath "$1"; else echo "$CACHE/runs/$1"; fi; }

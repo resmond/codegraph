@@ -4,12 +4,13 @@
 #   1. build build/release (pixi build-release) and run all C++ tests (ctest, JUnit XML)
 #   2. in parallel: clang-include-cleaner report over src/ (no edits) and the Python tests
 #      (FreeCADCmd -t 0, 2 h limit, offscreen, throwaway FREECAD_USER_HOME)
-# Results: ~/.cache/codegraph/baseline-<date>-<FreeCAD rev>/ (summary.txt first); a second run on
+# Results: <work>/baseline-<date>-<FreeCAD rev>/ (the stream's work folder; summary.txt first); a second run on
 # the same day and revision resumes the include report there. Nothing in FreeCAD's source is edited. Usage: scripts/unattended-baseline.sh      Stop: systemctl --user stop codegraph-baseline
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 FC="$HOME/src/FreeCAD"
-OUT="$HOME/.cache/codegraph/baseline-$(date +%F)-$(git -C "$FC" rev-parse --short=10 HEAD)"
+WORK="$(cd "$REPO" && uv run --quiet cg-stream path work)"   # the stream's ($CODEGRAPH_STREAM)
+OUT="$WORK/baseline-$(date +%F)-$(git -C "$FC" rev-parse --short=10 HEAD)"
 if [[ "${1:-}" != --run ]]; then
   mkdir -p "$OUT"
   systemd-run --user --unit=codegraph-baseline --collect -p Nice=10 -p MemoryHigh=16G \
