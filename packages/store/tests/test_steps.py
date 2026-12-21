@@ -58,6 +58,8 @@ def test_the_committed_files_are_well_formed():
         (changed({"inputs": {"fs": ["one.f", "inputs.few"], "few": "inputs.few"}}), "mixes"),
         (changed({"inputs": {"fs": "one.f"}}), "not its inputs"),
         (changed({"id": "one"}), "used twice"),
+        (changed({"part": "answer"}), "part must be one of"),
+        (changed({"links": [{"from": "g", "to": "f", "type": {"col": "k"}}]}), "a link's type"),
     ],
 )
 def test_a_mistake_in_a_file_is_refused(raw, message):
