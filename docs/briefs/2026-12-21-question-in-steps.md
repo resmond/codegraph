@@ -2,7 +2,8 @@
 id: brief-2026-12-21-question-in-steps
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: codegraph@cfdfa85
 read_first:
   - questions/README.md
   - questions/change-planning.toml
@@ -95,3 +96,15 @@ lives in `questions/` or beside it, and whether steps can reuse the starter quer
 - The Pad results are recorded with their revision, and agree with the table above or the difference is explained.
 - The form is described where someone writing a second question would look.
 - The engine's brief can start from it without anything else from here.
+
+## Closed 2026-12-21
+
+- **The question:** `questions/in-steps/change-execute.toml`. **The form:** `questions/README.md`, "Questions in several
+  steps". **Pad recorded:** `questions/in-steps/recorded/change-execute.PartDesign-Pad.json`, at `d24e6c55fc`.
+- **The check** is part of `cg-check-queries`; the form is also checked by the tests, without a database.
+- **The Pad results agree with the table above.** `buildExtrusion` calls 55 functions with 52 names: overloads.
+- **Eight steps, named, not numbered 0 to 7.** Step `types` is new: which types run the same `execute()`. `Part::Cut`
+  inherits `Part::Boolean::execute` and shares it with four others.
+- **Helpers are not followed:** step `shared` leaves out functions with more than `few` callers (5 by default), because
+  Cut's `execute()` calls some with hundreds.
+- **For the engine:** `tests` has one row per test and type, 88 for Pad and Pocket, which are 82 tests.
