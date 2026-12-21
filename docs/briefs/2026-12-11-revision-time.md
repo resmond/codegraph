@@ -2,7 +2,8 @@
 id: brief-2026-12-11-revision-time
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: codegraph@d4d7a25
 read_first:
   - ~/src/qt-graphkit-app/research/2026-12-11-temporal-graphs.md
   - docs/running-the-pipeline.md
@@ -49,6 +50,8 @@ schema.
   agreed by the owner.
 - **Steps 2, 3 and 5 done (2026-12-12):** `packages/history`, `since` in the schema, starter queries
   41 and 42, `cg-when`. Step 4, the night run, waits for the owner's go-ahead.
+- **Step 4 done:** the night run has a history step per loaded project, after the structure step (`d4d7a25`); try
+  runs keep their ledger apart (`5feb11b`). On 2026-12-21 it dated 13,427 FreeCAD facts. Closed 2026-12-21.
 
 ## Not in this brief
 The time slider, "as of" as a context in the view (research note T3) and bitemporal record time
