@@ -2,7 +2,8 @@
 id: brief-2026-12-21-question-hangs-together
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: codegraph@c1551fa
 read_first:
   - questions/README.md
   - questions/in-steps/change-execute.toml
@@ -78,3 +79,19 @@ The links step returns file pairs and counts, not one row per symbol. `rules.py`
 - `hangs-together.toml` runs for `Mod/PartDesign` and `Mod/Part`, and `cg-check-queries` passes.
 - `change-execute.toml` names its parts, and its recording still reads.
 - PartDesign's results are recorded with their revision.
+
+## Closed 2026-12-21
+
+- **The question:** `questions/in-steps/hangs-together.toml`, four steps: `files`, `links`, `together`, `history`.
+  **Recorded:** `questions/in-steps/recorded/hangs-together.Mod-PartDesign.json`, at `d24e6c55fc` (about 690 KB, one row
+  per line, nearly all of it file paths; recorded in full at the owner's word).
+- **`module`** is the module as `File.module` holds it (`Mod/PartDesign`), not a path prefix.
+- **Parts** (owner, 2026-12-21): `subject`, `reach`, `shared`, `members`, `links`, `history`, `tests`; optional on a step,
+  checked by `steps.parse`, named on every step of both questions, described in `questions/README.md`.
+- **A link's type can come from a column** (`type = { column = "kind" }`): `links` returns six kinds.
+- **No weights:** `links` returns, per pair of files and kind, `links` (how many) and `ns` (the uses of each), so any
+  weighting can be worked out, `cg-structure`'s included.
+- **Differences from the table above:** `links` has 1,619 rows, not 1,622, because symbols whose file says nothing (a class
+  only declared, an alias repeated in several files) are left out, as `cg-structure` does. `together` has 2,209 pairs,
+  not 2,251: the other 42 include a test file. `history` has 359 rows.
+- **Python base classes** are names in a list, not links, so they are not in `links` (written into its limits).
