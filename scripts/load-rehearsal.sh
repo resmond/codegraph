@@ -40,7 +40,7 @@ for r in "$NEW" "$OLD"; do
   [[ -s $r/runs.jsonl && ! -e $r/INCOMPLETE ]] || { log "not a complete run: $r"; exit 2; }
 done
 P=$(project "$NEW"); [[ -n $P && $P == "$(project "$OLD")" ]] || { log "different projects"; exit 2; }
-extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)   # as nightly.sh
+extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types)   # as nightly.sh, which overlays annotations after all loads
 log "load rehearsal of $P: $(basename "$NEW"), fallback $(basename "$OLD") ($(git rev-parse --short HEAD))"
 step build-new uv run cg-load --run "$NEW" --dry-run || exit 2
 step build-fallback uv run cg-load --run "$OLD" --dry-run || exit 2
@@ -56,6 +56,7 @@ if ! step load load "$NEW"; then
   log "load failed: putting the fallback back"
   if step load-fallback load "$OLD"; then
     step boundaries-fallback uv run cg-lift-boundaries
+    step annotations-fallback uv run cg-annotations load
     [[ $P == freecad ]] && step structure-fallback uv run cg-structure --project "$P"
     log "done: LOAD FAILED; the fallback is loaded"; exit 3
   fi
@@ -64,6 +65,7 @@ fi
 
 # 3. checks: what was built is what the database holds, and the layers on top work
 bad=0
+step annotations uv run cg-annotations load || bad=1   # a load deletes their links to its facts
 compare_counts() {  # as built against as verified, per label and relationship type
   uv run python - "$OUT/load.log" <<'PY'
 import re

@@ -21,8 +21,10 @@
 #                   (skipped when this revision was loaded under this schema version by an
 #                   earlier night; FORCE_REINDEX=1 overrides)
 #   4. load-<p>     cg-load (replaces that project's facts only); FreeCAD's adds
-#                   --lift-types --scan-types --annotations
+#                   --lift-types --scan-types
 #   4b. boundaries  cg-lift-boundaries after the loads (when any project was loaded)
+#   4b'. annotations cg-annotations load after the loads (when any project was loaded): a load
+#                   deletes the links from annotations to its project's facts
 #   4c. structure   cg-structure after FreeCAD's load (users and clusters of its files)
 #   4c'. lineage    cg-scan-sources load after the loads: where each kind of fact comes from
 #                   (tools, their elements and options, builds), linked to each :Run
@@ -211,7 +213,7 @@ for P in $PROJECTS; do
   load_run() {  # load_run RUNDIR: load an extracted run (if load is selected), record it
     if ! want load; then skip "load-$P" "not selected"; return 0; fi
     if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"; return 0; fi
-    LOADRUN=$1; extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types --annotations)
+    LOADRUN=$1; extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types)
     load() { cd "$REPO" && uv run cg-load --run "$LOADRUN" "${extra[@]}"; }
     lock "load-$P" || return 0
     LOADED[$P]=$LOADRUN
@@ -265,6 +267,18 @@ elif ((lifted)); then
   step boundaries lift_boundaries
 else
   skip boundaries "nothing loaded"
+fi
+
+# 4b'. annotations: the overlay (proposals, trace-points) and its links to the facts, after the
+# last load: loading any project deletes the links to its facts (trace-points sit on
+# graphkit-core's blocks, which loaded after FreeCAD's load had linked them)
+if ! want load; then
+  skip annotations "not selected (runs with load)"
+elif ((lifted)); then
+  overlay() { cd "$REPO" && uv run cg-annotations load; }
+  step annotations overlay
+else
+  skip annotations "nothing loaded"
 fi
 
 # 4c. structure: users, size and cluster of each FreeCAD source file (a load deletes them).
