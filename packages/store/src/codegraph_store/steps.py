@@ -27,7 +27,10 @@ from . import settings
 FOLDER = Path(__file__).resolve().parents[4] / "questions" / "in-steps"
 NEEDED = {"id", "ask", "goal", "project", "examples", "inputs", "step"}
 STEP_NEEDED = {"id", "ask", "inputs", "cypher", "nodes", "limits"}
-STEP_KEYS = STEP_NEEDED | {"links"}
+STEP_KEYS = STEP_NEEDED | {"links", "part"}
+# Which part of the answer a step feeds, the same words in every question, so that whoever
+# assembles an answer needs no code for one question
+PARTS = ("subject", "reach", "shared", "members", "links", "history", "tests")
 
 Rows = list[dict]
 
@@ -40,6 +43,7 @@ class StepError(ValueError):
 class Step:
     id: str
     ask: str
+    part: str
     inputs: dict[str, tuple[str, ...]]  # $name -> its sources, "inputs.<name>" or "<step>.<column>"
     cypher: str
     nodes: tuple[dict, ...]
@@ -50,6 +54,7 @@ class Step:
     def columns(self) -> set[str]:
         """Every column that the nodes and links name."""
         out = {n["key"] for n in self.nodes} | {ln[end] for ln in self.links for end in _ENDS}
+        out |= {ln["type"]["column"] for ln in self.links if isinstance(ln["type"], dict)}
         for part in (*self.nodes, *self.links):
             for about in part.get("about", ()):
                 out |= {about} if isinstance(about, str) else set(about.values())
@@ -96,6 +101,11 @@ def parse(raw: dict) -> Steps:
             keys(n, {"key", "label"}, {"key", "label", "about"}, f"step {sid}, node")
         for ln in s.get("links", ()):
             keys(ln, {"from", "to", "type"}, {"from", "to", "type", "about"}, f"step {sid}, link")
+        need(s.get("part", "") in ("", *PARTS), f"step {sid}: part must be one of {PARTS}")
+        for ln in s.get("links", ()):
+            kind = ln["type"]
+            plain = isinstance(kind, str) or set(kind) == {"column"}
+            need(plain, f"step {sid}: a link's type is a name, or {{ column = ... }}")
         sources = {k: (v,) if isinstance(v, str) else tuple(v) for k, v in s["inputs"].items()}
         for source in (x for xs in sources.values() for x in xs):
             where, _, column = source.partition(".")
@@ -109,6 +119,7 @@ def parse(raw: dict) -> Steps:
         step = Step(
             sid,
             s["ask"],
+            s.get("part", ""),
             sources,
             s["cypher"],
             tuple(s["nodes"]),

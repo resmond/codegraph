@@ -1,0 +1,85 @@
+# Does a module hang together the way its folders say? Form and rules: ../README.md, "Questions in several steps"
+# The facts a grouping needs, and nothing a way of looking decides: no weights, no clustering.
+
+id = "hangs-together"
+ask = "Does a module hang together the way its folders say?"
+goal = "understanding"
+project = "freecad"          # $project in every step
+examples = [{ module = "Mod/PartDesign" }, { module = "Mod/Part" }]
+
+# What the person gives. One with a default need not be given.
+[inputs]
+module = { ask = "Which module, as the files hold it (Mod/PartDesign, App, Gui)?" }
+together = { ask = "Fewest commits two files must share to count as changed together", default = 3 }
+
+[[step]]
+id = "files"
+part = "members"
+ask = "Which source files does the module have, in which folders, and in which group does the graph put them today?"
+inputs = { module = "inputs.module" }
+cypher = '''
+MATCH (f:File {project: $project, module: $module})
+WHERE f.path STARTS WITH 'src/' AND NOT coalesce(f.test, false) AND NOT coalesce(f.generated, false)
+WITH f, split(f.path, '/') AS parts
+RETURN f.path AS file, reduce(s = parts[0], p IN parts[1..-1] | s + '/' + p) AS folder, f.lang AS lang,
+       f.unit AS unit, f.cluster AS cluster
+ORDER BY file'''
+nodes = [{ key = "file", label = "File", about = ["folder", "lang", "unit", "cluster"] }]
+limits = [
+  "Test and generated files are left out.",
+  "Only files under src/ have a unit (the file with its header) and a cluster; files with no code in them (CMake, .ui) have neither.",
+  "`cluster` is today's grouping by cg-structure, a way of looking, numbered anew at every load: compare groupings by their members, never by id.",
+]
+
+[[step]]
+id = "links"
+part = "links"
+ask = "Which of its files use which, by kind of link, and how often?"
+inputs = { files = "files.file" }
+cypher = '''
+MATCH (a:Symbol|PyFunc|PyClass|PyModule) WHERE a.project = $project AND a.file IN $files
+MATCH (a)-[r:CALLS|INHERITS|REFERENCES|READS|WRITES|USES_TYPE]->(b)
+WITH a, r, b, CASE WHEN b:PyField THEN head([(c:PyClass)-[:CONTAINS]->(b) | c.file]) ELSE b.file END AS to
+WHERE to IN $files AND to <> a.file
+  AND none(x IN [a, b] WHERE (x:Class AND NOT coalesce(x.def, false))
+       OR (x:Type AND size(apoc.coll.toSet([l IN coalesce(x.locs, []) | split(l, '.')[0]])) > 1))
+RETURN a.file AS from, to, type(r) AS kind, count(*) AS links, collect(coalesce(r.n, 1)) AS ns
+ORDER BY from, to, kind'''
+nodes = []
+links = [{ from = "from", to = "to", type = { column = "kind" }, about = ["links", "ns"] }]
+limits = [
+  "One row per pair of files and kind of link: `links` is how many such links, `ns` how many uses each one has. How much each kind counts is a way of looking, left to whoever groups them.",
+  "A symbol's file is where it is defined (a C++ function's .cpp, a class's header). A class only declared (class X;) and an alias repeated in several files are left out: their file says nothing.",
+  "Python links are fewer than the code has: only calls that resolve inside the project are links. Python base classes are names in a list, not links, so they are not here.",
+  "Links to files outside the module are left out.",
+]
+
+[[step]]
+id = "together"
+part = "history"
+ask = "Which of its files were changed in the same commits, and in how many?"
+inputs = { files = "files.file", together = "inputs.together" }
+cypher = '''
+MATCH (a:File {project: $project})-[r:CO_CHANGED]->(b:File)
+WHERE a.path IN $files AND b.path IN $files AND r.n >= $together
+RETURN a.path AS file, b.path AS other, r.n AS commits ORDER BY file, other'''
+nodes = []
+links = [{ from = "file", to = "other", type = "CO_CHANGED", about = ["commits"] }]
+limits = [
+  "Changed together stands in for belonging together; large commits (a reformat, a licence header) join files that do not belong together.",
+  "A file renamed long ago has its history split between its names.",
+  "One row per pair; the link has no direction.",
+]
+
+[[step]]
+id = "history"
+part = "history"
+ask = "How often has each file changed, and by how many people?"
+inputs = { files = "files.file" }
+cypher = '''
+MATCH (f:File {project: $project}) WHERE f.path IN $files
+RETURN f.path AS file, f.commits AS commits, f.authors AS authors, f.top_authors AS top_authors,
+       toString(date(datetime({epochSeconds: toInteger(f.last)}))) AS last
+ORDER BY file'''
+nodes = [{ key = "file", label = "File", about = ["commits", "authors", "top_authors", "last"] }]
+limits = ["History is per file and names only the top three authors."]

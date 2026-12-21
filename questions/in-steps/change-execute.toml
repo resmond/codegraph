@@ -13,6 +13,7 @@ few = { ask = "A function with more callers than this is a general helper: do no
 
 [[step]]
 id = "execute"
+part = "subject"
 ask = "Which function runs when an object of this type is recomputed?"
 inputs = { type = "inputs.type" }
 cypher = '''
@@ -32,6 +33,7 @@ limits = [
 
 [[step]]
 id = "calls"
+part = "reach"
 ask = "Which of the project's functions does it call, and how many callers has each?"
 inputs = { functions = "execute.function" }
 cypher = '''
@@ -45,6 +47,7 @@ limits = ["A virtual call leads to the method named, not to the overrides that m
 
 [[step]]
 id = "shared"
+part = "shared"
 ask = "Who else calls those, leaving out general helpers?"
 inputs = { functions = "calls.callee", few = "inputs.few" }
 cypher = '''
@@ -62,6 +65,7 @@ limits = ["Helpers with more than `few` callers are not followed: a change insid
 
 [[step]]
 id = "types"
+part = "shared"
 ask = "Which object types run one of these functions as their execute()?"
 inputs = { functions = ["execute.function", "shared.caller"] }
 cypher = '''
@@ -77,6 +81,7 @@ limits = [
 
 [[step]]
 id = "inside"
+part = "reach"
 ask = "What do the followed functions call in turn, and how many callers has each?"
 inputs = { functions = "shared.callee" }
 cypher = '''
@@ -90,6 +95,7 @@ limits = ["A virtual call leads to the method named, not to the overrides that m
 
 [[step]]
 id = "writes"
+part = "reach"
 ask = "Which fields and variables do they write?"
 inputs = { functions = ["execute.function", "shared.callee"] }
 cypher = '''
@@ -101,6 +107,7 @@ limits = ["A non-const method that only reads counts as a write."]
 
 [[step]]
 id = "tests"
+part = "tests"
 ask = "Which tests create an object of one of these types?"
 inputs = { types = "types.type" }
 cypher = '''
@@ -117,6 +124,7 @@ limits = [
 
 [[step]]
 id = "history"
+part = "history"
 ask = "Who knows the files these functions are in?"
 inputs = { files = ["execute.file", "shared.callee_file"] }
 cypher = '''
