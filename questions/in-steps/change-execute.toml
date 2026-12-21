@@ -1,0 +1,136 @@
+# DRAFT of the form: a question that takes several queries, as data.
+# Whoever runs it needs to know nothing about FreeCAD: run the steps in order, pass each its inputs.
+
+id = "change-execute"
+ask = "If I change this FreeCAD object's execute(), what else is affected, which tests would notice, and who knows this code?"
+goal = "change-planning"
+project = "freecad"          # $project in every step
+examples = [{ type = "PartDesign::Pad" }, { type = "Part::Cut" }]
+
+# What the person gives. One with a default need not be given.
+[inputs]
+type = { ask = "Which object type, by its FreeCAD name?" }
+few = { ask = "A function with more callers than this is a general helper: do not follow it", default = 5 }
+
+# inputs  $name in the Cypher = where it comes from: "inputs.<name>", or "<earlier step>.<column>", which
+#         is the list of that column's distinct values (several sources: all of them together).
+# nodes   which columns make a node: its key, its label, and the columns that describe it
+#         ({ file = "callee_file" }: the property `file` is in the column `callee_file`).
+# links   which columns are the two ends of a relationship, and the columns that describe it.
+# limits  what this step cannot see. Show them beside its results.
+
+[[step]]
+id = "execute"
+ask = "Which function runs when an object of this type is recomputed?"
+inputs = { type = "inputs.type" }
+cypher = '''
+MATCH (t:DocumentObjectType {type_name: $type})-[:IMPLEMENTED_BY]->(c)
+MATCH p = (c)-[:INHERITS*0..12]->(owner:Class)-[:CONTAINS]->(f:Function {project: $project, name: 'execute'})
+RETURN t.type_name AS type, f.uid AS function, f.qname AS name, f.file AS file, f.line AS line,
+       length(p) > 1 AS inherited
+ORDER BY length(p) LIMIT 1'''
+nodes = [
+  { key = "type", label = "DocumentObjectType" },
+  { key = "function", label = "Function", about = ["name", "file", "line"] },
+]
+links = [{ from = "type", to = "function", type = "RUNS", about = ["inherited"] }]
+limits = [
+  "A type written in Python has its execute() on a Python class: this step returns nothing for it.",
+]
+
+[[step]]
+id = "calls"
+ask = "Which of the project's functions does it call, and how many callers has each?"
+inputs = { functions = "execute.function" }
+cypher = '''
+MATCH (f:Function)-[r:CALLS]->(g:Function) WHERE f.uid IN $functions
+RETURN f.uid AS caller, g.uid AS callee, g.qname AS name, g.file AS file, g.line AS line, r.n AS n,
+       COUNT { (g)<-[:CALLS]-() } AS callers
+ORDER BY callers, name'''
+nodes = [{ key = "callee", label = "Function", about = ["name", "file", "line", "callers"] }]
+links = [{ from = "caller", to = "callee", type = "CALLS", about = ["n"] }]
+limits = ["A virtual call leads to the method named, not to the overrides that may run instead."]
+
+[[step]]
+id = "shared"
+ask = "Who else calls those, leaving out general helpers?"
+inputs = { functions = "calls.callee", few = "inputs.few" }
+cypher = '''
+MATCH (g:Function) WHERE g.uid IN $functions AND COUNT { (g)<-[:CALLS]-() } <= $few
+MATCH (c:Function)-[r:CALLS]->(g)
+RETURN g.uid AS callee, g.file AS callee_file, c.uid AS caller, c.qname AS name, c.file AS file,
+       c.line AS line, r.n AS n
+ORDER BY callee, name'''
+nodes = [
+  { key = "caller", label = "Function", about = ["name", "file", "line"] },
+  { key = "callee", label = "Function", about = [{ file = "callee_file" }] },
+]
+links = [{ from = "caller", to = "callee", type = "CALLS", about = ["n"] }]
+limits = ["Helpers with more than `few` callers are not followed: a change inside one reaches further than this shows."]
+
+[[step]]
+id = "types"
+ask = "Which object types run one of these functions as their execute()?"
+inputs = { functions = ["execute.function", "shared.caller"] }
+cypher = '''
+MATCH (owner:Class)-[:CONTAINS]->(f:Function {name: 'execute'}) WHERE f.uid IN $functions
+MATCH p = (owner)<-[:INHERITS*0..12]-(c)<-[:IMPLEMENTED_BY]-(t:DocumentObjectType)
+WHERE none(k IN nodes(p)[1..-1] WHERE EXISTS { (k)-[:CONTAINS]->(:Function {name: 'execute'}) })
+RETURN DISTINCT f.uid AS function, t.type_name AS type ORDER BY function, type'''
+nodes = [{ key = "type", label = "DocumentObjectType" }]
+links = [{ from = "type", to = "function", type = "RUNS" }]
+limits = [
+  "In a user's model, objects built on one of these change too: that is in the document, not in the code.",
+]
+
+[[step]]
+id = "inside"
+ask = "What do the followed functions call in turn, and how many callers has each?"
+inputs = { functions = "shared.callee" }
+cypher = '''
+MATCH (f:Function)-[r:CALLS]->(g:Function) WHERE f.uid IN $functions
+RETURN f.uid AS caller, g.uid AS callee, g.qname AS name, g.file AS file, g.line AS line, r.n AS n,
+       COUNT { (g)<-[:CALLS]-() } AS callers
+ORDER BY callers, name'''
+nodes = [{ key = "callee", label = "Function", about = ["name", "file", "line", "callers"] }]
+links = [{ from = "caller", to = "callee", type = "CALLS", about = ["n"] }]
+limits = ["A virtual call leads to the method named, not to the overrides that may run instead."]
+
+[[step]]
+id = "writes"
+ask = "Which fields and variables do they write?"
+inputs = { functions = ["execute.function", "shared.callee"] }
+cypher = '''
+MATCH (f:Function)-[r:WRITES]->(x) WHERE f.uid IN $functions
+RETURN f.uid AS function, x.uid AS field, x.qname AS name, r.ops AS ops ORDER BY function, name'''
+nodes = [{ key = "field", label = "Symbol", about = ["name"] }]
+links = [{ from = "function", to = "field", type = "WRITES", about = ["ops"] }]
+limits = ["A non-const method that only reads counts as a write."]
+
+[[step]]
+id = "tests"
+ask = "Which tests create an object of one of these types?"
+inputs = { types = "types.type" }
+cypher = '''
+MATCH (c)-[:CREATES]->(t:DocumentObjectType) WHERE t.type_name IN $types AND c.test
+RETURN DISTINCT c.uid AS test, coalesce(c.qname, c.id) AS name, c.file AS file, c.line AS line, t.type_name AS type
+ORDER BY type, file, line'''
+nodes = [{ key = "test", label = "Symbol or PyFunc", about = ["name", "file", "line"] }]
+links = [{ from = "test", to = "type", type = "CREATES" }]
+limits = [
+  "FreeCAD runs execute() through the virtual method, so no test reaches it over CALLS: creating the type stands in for it.",
+  "A type's name held in a variable is not seen (the Pad command creates a Pad that way).",
+  "Test code includes fixtures and helpers, not only test cases.",
+]
+
+[[step]]
+id = "history"
+ask = "Who knows the files these functions are in?"
+inputs = { files = ["execute.file", "shared.callee_file"] }
+cypher = '''
+MATCH (f:File {project: $project}) WHERE f.path IN $files
+RETURN f.path AS file, f.commits AS commits, f.authors AS authors, f.top_authors AS top_authors,
+       toString(date(datetime({epochSeconds: toInteger(f.last)}))) AS last
+ORDER BY file'''
+nodes = [{ key = "file", label = "File", about = ["commits", "authors", "top_authors", "last"] }]
+limits = ["History is per file, not per function, and names only the top three authors."]

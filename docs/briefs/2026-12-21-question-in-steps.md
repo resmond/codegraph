@@ -2,7 +2,7 @@
 id: brief-2026-12-21-question-in-steps
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - questions/README.md
   - questions/change-planning.toml
