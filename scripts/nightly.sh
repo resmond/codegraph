@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # codegraph nightly: long-running parse / analysis / upload work, run unattended at night.
 #
-#   scripts/nightly.sh install          install + enable the user timer (23:30 daily)
+# Every command works for one stream: CODEGRAPH_STREAM=<stream> scripts/nightly.sh ... (its
+# configuration: ~/.config/codegraph/streams/<stream>.toml, codegraph_schema/streams.py).
+#
+#   scripts/nightly.sh install          install + enable the stream's timer (23:30 daily)
 #   scripts/nightly.sh start            start a night run now (background user service)
 #   scripts/nightly.sh queue "<cmd>"    add a task for tonight (runs in this repo, bash -c)
 #   scripts/nightly.sh queue            list tonight's queue
@@ -10,9 +13,8 @@
 #   scripts/nightly.sh run --dry-run    walk the steps and decisions; run and change nothing
 #
 # A run, in order (a failed step skips only what depends on it). Steps 1-4 run per project
-# ($NIGHTLY_PROJECTS, default "freecad openscad nodegraphqt linuxcnc graphkit-core qt-graphkit
-# qt-graphkit-app"; profiles in
-# packages/schema/src/codegraph_schema/projects/*.toml, read with `uv run cg-project`):
+# ($NIGHTLY_PROJECTS, default the stream's [night] projects, else all its profiles; read with
+# `uv run cg-project`):
 #   1. sync-<p>     follow: fast-forward the profile's branch - only if clean and on it;
 #                   pin: check out the profile's tag/commit - only if clean
 #   2. build-<p>    the profile's build command (FreeCAD: pixi build-release; OpenSCAD:
@@ -34,69 +36,80 @@
 #   4f. findings-<p>, findings-graph, findings-areas  cg-findings: ruff and clang-tidy over
 #                $NIGHTLY_FINDINGS (default "freecad nodegraphqt graphkit-core qt-graphkit
 #                qt-graphkit-app linuxcnc openscad"), every night; results in a ledger per project
-#                (~/.local/share/codegraph/findings), then :Finding nodes in the graph, then where
+#                (the stream's findings folder), then :Finding nodes in the graph, then where
 #                they sit (findings/areas.txt in the night's folder)
-#   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default
-#                ~/.config/codegraph/nightly.d), in name order, with $NIGHTLY_OUT = the night's
+#   5. hook-<n>  post-run hooks: each executable *.sh in $NIGHTLY_HOOKS (default the stream's
+#                [night] hooks), in name order, with $NIGHTLY_OUT = the night's
 #                folder; exit 3 = skipped. Machine-specific follow-ups live there, not here.
 #   6. queue     tasks added with `queue` during the day; the queue is emptied, results logged
 #   7. baseline  scripts/unattended-baseline.sh --run (C++ + Python tests, include report)
-# Results: ~/.cache/codegraph/nightly-<date>/summary.txt (also nightly-latest/). FreeCAD's
+# Results: <work>/nightly-<date>/summary.txt (also nightly-latest/; <work> is the stream's work
+# folder, `cg-stream path work`). FreeCAD's
 # source is never edited; a pull only happens when nothing local could be lost.
 # Partial runs (scripts/pipeline.sh): NIGHTLY_STEPS = the steps to run (default "sync build
 # extract load findings hooks queue baseline"; the others are logged as skipped; load without
 # extract loads the newest runs/*-<p>-<rev> of the checked-out revision); NIGHTLY_OUT = the results
-# folder (default ~/.cache/codegraph/nightly-<date>; nightly-latest points to it - only then:
+# folder (default <work>/nightly-<date>; nightly-latest points to it - only then:
 # a run with its own NIGHTLY_OUT, e.g. a pipeline.sh run, leaves nightly-latest alone);
-# NIGHTLY_WORK = where run folders and the loaded / extracted records are kept (default
-# ~/.cache/codegraph). With its own NIGHTLY_WORK (pipeline.sh try) an extraction never continues
+# NIGHTLY_WORK = where run folders and the loaded / extracted records are kept (default <work>,
+# with run folders in the stream's runs folder). With its own NIGHTLY_WORK (pipeline.sh try) an extraction never continues
 # an earlier one, and `load` without an extraction there falls back to the usual run folders.
 # One writer at a time: the run takes the database's lock before its first load and keeps it
 # through the hooks (scripts/writer-lock.sh), waiting NIGHTLY_LOCK_WAIT minutes (default 60) for
 # another machine. NIGHTLY_HISTORY=no: this machine does not keep the history ledgers.
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc graphkit-core qt-graphkit qt-graphkit-app}"
+UNITS="$HOME/.config/systemd/user"
+export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the login PATH
+# One stream per run (codegraph_schema.streams): its projects, state folders, hooks, queue and graph
+# come from ~/.config/codegraph/streams/$CODEGRAPH_STREAM.toml. No stream, no run.
+[[ -n ${CODEGRAPH_STREAM:-} ]] \
+  || { echo "nightly.sh: name the stream: CODEGRAPH_STREAM=<stream> $0 ${1:-}" >&2; exit 2; }
+export CODEGRAPH_STREAM
+stream() { (cd "$REPO" && uv run --quiet cg-stream "$@"); }
+CACHE="$(stream path work)" || exit 2   # night state, results, the lock, nightly-latest
+RUNS="$(stream path runs)" || exit 2
+PROJECTS="${NIGHTLY_PROJECTS:-$(stream projects)}" || exit 2
+HOOKS="${NIGHTLY_HOOKS:-$(stream path hooks)}" || exit 2
+QUEUE="${NIGHTLY_QUEUE:-$(stream path queue)}" || exit 2
 STEPS=" ${NIGHTLY_STEPS:-sync build extract load findings hooks queue baseline} "
 want() { [[ $STEPS == *" $1 "* ]]; }
-HOOKS="${NIGHTLY_HOOKS:-$HOME/.config/codegraph/nightly.d}"
-CACHE="$HOME/.cache/codegraph"
-QUEUE="${NIGHTLY_QUEUE:-$HOME/.config/codegraph/nightly.queue}"
 WORK="${NIGHTLY_WORK:-$CACHE}"
+RUNDIR="$RUNS"                     # where this run extracts to
 if [[ $WORK != "$CACHE" ]]; then   # nothing outside $WORK may take a try for a real run
-  export CODEGRAPH_RUNS="$WORK/runs:$CACHE/runs" CODEGRAPH_HISTORY="$WORK/history"
+  RUNDIR="$WORK/runs"
+  export CODEGRAPH_RUNS="$WORK/runs:$RUNS" CODEGRAPH_HISTORY="$WORK/history"
 fi
 STATE="$WORK/nightly.state"        # FreeCAD: "<rev> <schema> [flow:...]" loaded by a night run
 state_file() { [[ $1 == freecad ]] && echo "$STATE" || echo "$WORK/nightly-$1.state"; }
-UNITS="$HOME/.config/systemd/user"
-export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"   # user services lack the login PATH
+UNIT="codegraph-nightly@$CODEGRAPH_STREAM"   # one timer per stream (systemd/*@.*)
 
 case "${1:-}" in
 install)
   mkdir -p "$UNITS"
-  sed "s|@REPO@|$REPO|g" "$REPO/systemd/codegraph-nightly.service" > "$UNITS/codegraph-nightly.service"
-  install -m 644 "$REPO/systemd/codegraph-nightly.timer" "$UNITS/"
+  sed "s|@REPO@|$REPO|g" "$REPO/systemd/codegraph-nightly@.service" > "$UNITS/codegraph-nightly@.service"
+  install -m 644 "$REPO/systemd/codegraph-nightly@.timer" "$UNITS/"
   systemctl --user daemon-reload
-  systemctl --user enable --now codegraph-nightly.timer
-  systemctl --user list-timers codegraph-nightly.timer --no-pager
+  systemctl --user enable --now "$UNIT.timer"
+  systemctl --user list-timers "$UNIT.timer" --no-pager
   [[ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" == yes ]] \
     || echo "note: linger is off - the timer fires only while you are logged in." \
             "To run while logged out:  sudo loginctl enable-linger $USER"
   exit 0 ;;
 start)
-  systemctl --user start --no-block codegraph-nightly.service
-  echo "started codegraph-nightly; follow: journalctl --user -fu codegraph-nightly"; exit 0 ;;
+  systemctl --user start --no-block "$UNIT.service"
+  echo "started $UNIT; follow: journalctl --user -fu $UNIT"; exit 0 ;;
 queue)
   mkdir -p "$(dirname "$QUEUE")"; touch "$QUEUE"
   if [[ -n "${2:-}" ]]; then printf '%s\n' "$2" >> "$QUEUE"; echo "queued for tonight: $2"; fi
   echo "queue ($QUEUE):"; grep -v '^\s*\(#\|$\)' "$QUEUE" | nl -ba || true; exit 0 ;;
 status)
-  systemctl --user list-timers codegraph-nightly.timer --no-pager
-  systemctl --user is-active -q codegraph-nightly && echo "a night run is in progress"
+  systemctl --user list-timers "$UNIT.timer" --no-pager
+  systemctl --user is-active -q "$UNIT" && echo "a night run is in progress"
   [[ -f "$CACHE/nightly-latest/summary.txt" ]] && { echo; cat "$CACHE/nightly-latest/summary.txt"; }
   exit 0 ;;
 run) DRY=0; [[ "${2:-}" == --dry-run ]] && DRY=1 ;;
-*) sed -n '2,38p' "$0"; exit 2 ;;
+*) awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0"; exit 2 ;;
 esac
 
 # ---------------------------------------------------------------------------------- the run
@@ -136,7 +149,7 @@ lock() {  # lock STEP: true when this run may write; else the step is recorded a
 }
 skip() { RC[$1]=skip; log "$1: skipped - $2"; }
 
-log "night run start (codegraph $(git -C "$REPO" rev-parse --short HEAD), projects: $PROJECTS, steps:$STEPS)"
+log "night run start (stream $CODEGRAPH_STREAM, codegraph $(git -C "$REPO" rev-parse --short HEAD), projects: $PROJECTS, steps:$STEPS)"
 while systemctl --user is-active -q codegraph-clangd-index; do sleep 60; done
 
 prof() { (cd "$REPO" && uv run --quiet cg-project "$@"); }
@@ -195,7 +208,7 @@ for P in $PROJECTS; do
   # 3 + 4. extract and load. Two records per project: ST = "<rev> <schema>" loaded into the
   # database by a run here; EX = the same, extracted here (loaded or not), so a machine that
   # only extracts (PIPELINE_LOAD=no) does not parse the same revision again on every run.
-  RUN="$WORK/runs/$(date +%F)-$P-$REV"
+  RUN="$RUNDIR/$(date +%F)-$P-$REV"
   ST=$(state_file "$P"); EX="$ST.extracted"
   # the flow settings are part of the state: a wider [flow] means a new extraction and load
   FLOW=$(echo "$(prof "$P" flow) $(prof "$P" flow.cpp_paths)" | xargs)
@@ -204,15 +217,15 @@ for P in $PROJECTS; do
   # interrupted extraction: never loaded, since a load replaces the project in the database)
   newest_run() {
     local d w
-    for w in "$WORK" $([[ $WORK == "$CACHE" ]] || echo "$CACHE"); do
-      for d in $(ls -1d "$w/runs/"*"-$P-$REV" 2>/dev/null | LC_ALL=C sort -r); do
+    for w in "$RUNDIR" $([[ $RUNDIR == "$RUNS" ]] || echo "$RUNS"); do
+      for d in $(ls -1d "$w/"*"-$P-$REV" 2>/dev/null | LC_ALL=C sort -r); do
         [[ -e $d/INCOMPLETE ]] || { echo "$d"; return 0; }
       done
     done
   }
   load_run() {  # load_run RUNDIR: load an extracted run (if load is selected), record it
     if ! want load; then skip "load-$P" "not selected"; return 0; fi
-    if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $CACHE/runs"; return 0; fi
+    if [[ -z "$1" ]]; then skip "load-$P" "no extracted run of $P $REV in $RUNS"; return 0; fi
     LOADRUN=$1; extra=(); [[ $P == freecad ]] && extra=(--lift-types --scan-types)
     load() { cd "$REPO" && uv run cg-load --run "$LOADRUN" "${extra[@]}"; }
     lock "load-$P" || return 0

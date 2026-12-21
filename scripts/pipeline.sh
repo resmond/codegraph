@@ -38,26 +38,33 @@
 # --bg  runs it as a transient user unit (pipeline-<time>) that survives closing the terminal
 #       or SSH session and blocks sleep while it runs (where allowed); follow: journalctl --user -fu pipeline-<time>
 #
+# Every command works for one stream: CODEGRAPH_STREAM=<stream> (codegraph_schema/streams.py);
+# --on HOST runs it for the stream of the same name there.
 # Settings (optional): ~/.config/codegraph/pipeline.env, a shell file of variables:
-#   NIGHTLY_PROJECTS  projects (default: freecad openscad nodegraphqt linuxcnc)
+#   NIGHTLY_PROJECTS  projects (default: the stream's night projects)
 #   NIGHTLY_WORKERS   cg-extract-cpp workers (default 6)
 #   NIGHTLY_HISTORY   no = another machine keeps the history ledgers (cg-history; default yes)
 #   PIPELINE_LOAD     no = never run load on this machine (default yes); see "One writer at a time"
 #   TRY_NEO4J_URI, TRY_NEO4J_AUTH_COMMAND   the database `try` loads into (nothing in it is kept)
-# Results: ~/.cache/codegraph/pipeline-<time>/ (summary.txt, one log per step); a --bg run's
+# Results: <work>/pipeline-<time>/ (the stream's work folder; summary.txt, one log per step); a --bg run's
 # own output is in its unit's journal.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-CACHE="$HOME/.cache/codegraph"
+[[ -n ${CODEGRAPH_STREAM:-} ]] \
+  || { echo "pipeline.sh: name the stream: CODEGRAPH_STREAM=<stream> $0 $*" >&2; exit 2; }
+export CODEGRAPH_STREAM
 CONF="${CODEGRAPH_PIPELINE_ENV:-$HOME/.config/codegraph/pipeline.env}"
 # shellcheck source=/dev/null
 [[ -f $CONF ]] && source "$CONF"
-PROJECTS="${NIGHTLY_PROJECTS:-freecad openscad nodegraphqt linuxcnc}"
+export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
+stream() { (cd "$REPO" && uv run --quiet cg-stream "$@"); }
+CACHE="$(stream path work)"   # set -e: a broken stream stops here
+RUNS="$(stream path runs)"
+PROJECTS="${NIGHTLY_PROJECTS:-$(stream projects)}"
 WORKERS="${NIGHTLY_WORKERS:-6}"
 LOAD="${PIPELINE_LOAD:-yes}"
-export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
 
-usage() { sed -n '2,48p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { awk 'NR > 1 && !/^#/ {exit} NR > 1' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 ON=""; REST=()   # --on HOST: hand everything else to the other machine
 while (( $# )); do case "$1" in
   --on) ON=${2:-}; [[ -n $ON ]] || { echo "--on needs a host" >&2; exit 2; }; shift ;;
@@ -107,7 +114,7 @@ status() {
     (( ++n < 5 )) || break
   done
   (( n )) || echo "  none"
-  echo "-- extracted runs: $(ls -1d "$CACHE"/runs/* 2>/dev/null | wc -l) ($(du -sh "$CACHE/runs" 2>/dev/null | cut -f1 || echo 0))"
+  echo "-- extracted runs: $(ls -1d "$RUNS"/* 2>/dev/null | wc -l) ($(du -sh "$RUNS" 2>/dev/null | cut -f1 || echo 0))"
   echo "-- load: $( [[ $LOAD == yes ]] && echo on || echo "off (PIPELINE_LOAD=$LOAD in $CONF)")"
   echo "-- Neo4j: $(cd "$REPO" && timeout 20 uv run --quiet cg-config 2>&1 | head -1)"
   echo "-- $(cd "$REPO" && timeout 20 uv run --quiet cg-lock status 2>/dev/null || echo "writer: not known (no connection)")"
@@ -181,8 +188,8 @@ in_background() {  # re-run this command as a transient user unit
   local re=("$REPO/scripts/pipeline.sh" "$CMD" "${ARGS[@]}")
   [[ -n $STAGE ]] && re+=(--stage "$STAGE"); (( DRY )) && re+=(--dry-run)
   local envs=(-E "PIPELINE_RUN=$unit") v   # the settings this shell was given, which a user unit would not inherit
-  for v in CODEGRAPH_PIPELINE_ENV NIGHTLY_HISTORY NIGHTLY_LOCK_WAIT NIGHTLY_HOOKS NIGHTLY_PROJECTS NIGHTLY_WORKERS PIPELINE_LOAD \
-           TRY_NEO4J_URI TRY_NEO4J_AUTH_COMMAND CODEGRAPH_CONFIG NEO4J_URI NEO4J_DATABASE NEO4J_USER NEO4J_AUTH_COMMAND FORCE_REINDEX; do
+  for v in CODEGRAPH_STREAM CODEGRAPH_STREAMS CODEGRAPH_PIPELINE_ENV NIGHTLY_HISTORY NIGHTLY_LOCK_WAIT NIGHTLY_HOOKS NIGHTLY_PROJECTS NIGHTLY_WORKERS PIPELINE_LOAD \
+           TRY_NEO4J_URI TRY_NEO4J_AUTH_COMMAND NEO4J_URI NEO4J_DATABASE NEO4J_USER NEO4J_AUTH_COMMAND FORCE_REINDEX; do
     [[ -n ${!v:-} ]] && envs+=(-E "$v=${!v}")
   done
   systemd-run --user --unit="$unit" --collect --same-dir -p Nice=5 "${envs[@]}" \

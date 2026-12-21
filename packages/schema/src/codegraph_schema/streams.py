@@ -28,6 +28,11 @@ A stream's file::
     [projects.<name>]
     root = "~/src/<name>"                         # this machine's checkout of a project
 
+    [night]                                       # scripts/nightly.sh
+    projects = ["widget", "gadget"]               # in this order (default: every profile)
+    hooks = "acme/nightly.d"                      # post-run hooks (default <stream>/nightly.d)
+    queue = "acme/nightly.queue"                  # queued tasks (default <stream>/nightly.queue)
+
 ``$CODEGRAPH_RUNS``, ``$CODEGRAPH_HISTORY`` and ``$CODEGRAPH_FINDINGS`` still move one folder.
 ``$CODEGRAPH_STATE_ROOT`` puts every folder of the stream under another root, whatever the file
 says (``pipeline.sh try``: a try keeps nothing in the stream's own folders).
@@ -49,7 +54,7 @@ FOLDERS = ("runs", "work", "history", "findings")
 PACKAGE = "package"
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 SECTIONS = {"stream": {"profiles", "record"}, "state": {"root", *FOLDERS}, "neo4j": None,
-            "projects": None}  # fmt: skip
+            "projects": None, "night": {"projects", "hooks", "queue"}}  # fmt: skip
 
 
 class StreamError(SystemExit):
@@ -73,6 +78,7 @@ class Stream:
     state: dict[str, Path]  # runs, work, history, findings
     neo4j: dict = field(default_factory=dict)
     roots: dict[str, str] = field(default_factory=dict)  # project -> checkout
+    night: dict = field(default_factory=dict)  # projects (list), hooks, queue (paths)
 
     def path(self, name: str) -> Path:
         """One of the stream's state folders (``runs``, ``work``, ``history``, ``findings``)."""
@@ -153,4 +159,10 @@ def load(given: str | None = None) -> Stream:
         k: root / k if override or k not in state else _path(state[k], base) for k in FOLDERS
     }
     roots = {p: v["root"] for p, v in raw.get("projects", {}).items() if v.get("root")}
-    return Stream(s, f, profiles, record, folders, dict(raw.get("neo4j", {})), roots)
+    n = raw.get("night", {})
+    night = {
+        "projects": list(n.get("projects", [])),
+        "hooks": _path(n.get("hooks", f"{s}/nightly.d"), base),
+        "queue": _path(n.get("queue", f"{s}/nightly.queue"), base),
+    }
+    return Stream(s, f, profiles, record, folders, dict(raw.get("neo4j", {})), roots, night)

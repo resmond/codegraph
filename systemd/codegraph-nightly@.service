@@ -1,13 +1,15 @@
 # Installed by scripts/nightly.sh install (copied to ~/.config/systemd/user/, with @REPO@
-# replaced by this checkout's path).
+# replaced by this checkout's path). A template: the instance is the stream
+# (codegraph-nightly@<stream>.service runs the night run of stream <stream>).
 [Unit]
-Description=codegraph nightly: per-project sync, build, parse, load; post-run hooks, queued tasks, baselines
+Description=codegraph nightly, stream %i: per-project sync, build, parse, load; post-run hooks, queued tasks, baselines
 After=network-online.target
 
 [Service]
 Type=oneshot
 WorkingDirectory=@REPO@
 Environment=PATH=%h/.pixi/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=CODEGRAPH_STREAM=%i
 ExecStart=@REPO@/scripts/no-sleep.sh @REPO@/scripts/nightly.sh run
 Nice=10
 MemoryHigh=16G

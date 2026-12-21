@@ -26,3 +26,16 @@ def test_history_ledger_moves_with_a_try():
     assert 'streams.state("history")' in ledger
     streams = (REPO / "packages/schema/src/codegraph_schema/streams.py").read_text()
     assert '"history": "CODEGRAPH_HISTORY"' in streams
+
+
+def test_the_scripts_refuse_without_a_stream():
+    import os
+    import subprocess
+
+    env = {k: v for k, v in os.environ.items() if k != "CODEGRAPH_STREAM"}
+    for script in ("scripts/nightly.sh", "scripts/pipeline.sh"):
+        out = subprocess.run([REPO / script, "status"], env=env, capture_output=True, text=True)
+        assert out.returncode == 2 and "name the stream" in out.stderr, script
+    unit = (REPO / "systemd/codegraph-nightly@.service").read_text()
+    assert "Environment=CODEGRAPH_STREAM=%i" in unit
+    assert "codegraph-nightly@%i.service" in (REPO / "systemd/codegraph-nightly@.timer").read_text()

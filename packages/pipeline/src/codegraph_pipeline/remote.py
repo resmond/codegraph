@@ -10,6 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from codegraph_schema import streams
+
 from .rules import Refused, RemoteRun, loaded_in, not_published, outcome
 
 #: The snapshot's checkout on the other machine (a worktree of its codegraph repository).
@@ -101,7 +103,9 @@ class Remote:
             print(f"== code: {self.host}'s checkout, brought up to date", flush=True)
             if text := left_out(repo):
                 print(f"   {text}", flush=True)
-        cmd = f"cd {shlex.quote(code)} && scripts/pipeline.sh {shlex.join(run.args)}"
+        # the same stream there: its configuration on that machine names its folders and graph
+        env = f"{streams.STREAM_ENV}={shlex.quote(streams.name())}"
+        cmd = f"cd {shlex.quote(code)} && {env} scripts/pipeline.sh {shlex.join(run.args)}"
         if not run.background:
             self.ssh(cmd, show=True)
             return 0
@@ -111,9 +115,10 @@ class Remote:
             raise Refused("it did not say which run it started")
         if not run.follow:
             return 0
-        return self.follow(m[1])
+        work = self.ssh(f"cd {shlex.quote(code)} && {env} uv run --quiet cg-stream path work")
+        return self.follow(m[1], work.strip())
 
-    def follow(self, unit: str) -> int:
+    def follow(self, unit: str, work: str) -> int:
         """Show the steps as they finish. Ctrl-C stops following; the run goes on."""
         print(f"== following {unit} on {self.host} (Ctrl-C leaves it running)", flush=True)
         seen, lost = 0, 0
@@ -122,7 +127,7 @@ class Remote:
                 # state first: a run that ends between the two still shows its last lines
                 out = self.ssh(
                     f"systemctl --user is-active {unit}; "
-                    f"cat .cache/codegraph/{unit}/summary.txt 2>/dev/null; true"
+                    f"cat {shlex.quote(work)}/{unit}/summary.txt 2>/dev/null; true"
                 )
                 lost = 0
             except Refused as e:  # a dropped connection does not stop the run

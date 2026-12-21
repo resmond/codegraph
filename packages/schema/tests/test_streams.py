@@ -85,3 +85,13 @@ def test_the_old_variables_still_move_one_folder(where, monkeypatch):
     monkeypatch.setenv("CODEGRAPH_RUNS", "/try/runs:/s/acme/runs")
     assert streams.state("runs") == [streams.Path("/try/runs"), streams.Path("/s/acme/runs")]
     assert streams.state("work") == [streams.Path("/s/acme/work")]
+
+
+def test_the_night_runs_settings(where, tmp_path):
+    where("acme", '[stream]\nprofiles = "package"\n')
+    n = streams.load("acme").night
+    assert n == {"projects": [], "hooks": tmp_path / "acme/nightly.d",
+                 "queue": tmp_path / "acme/nightly.queue"}  # fmt: skip
+    where("acme", '[stream]\nprofiles = "package"\n[night]\nprojects = ["b", "a"]\nhooks = "/h"\n')
+    n = streams.load("acme").night
+    assert n["projects"] == ["b", "a"] and str(n["hooks"]) == "/h"
