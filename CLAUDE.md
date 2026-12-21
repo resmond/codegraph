@@ -65,6 +65,8 @@ What recomputing a FreeCAD object changes besides its result: `experiments/execu
 Is the graph right? `questions/*.toml`: real questions whose answers were found without the graph;
 `uv run cg-check-answers` scores them (night run step `answers`). When a gap is fixed or a new kind
 of fact is added, add or tighten a question in the same commit (`questions/README.md`).
+Questions that take several queries, as data for a program to run: `questions/in-steps/` (form in the same README;
+checked by `cg-check-queries`).
 Querying: starter Cypher in `queries/` (`uv run cg-check-queries`; each starts with
 `WITH 'freecad' AS project` - queries must filter their anchor node by `project`); MCP server `codegraph-neo4j`
 (`.mcp.json` -> `scripts/neo4j-mcp.sh`, read-only) lets Claude query the graph. Plan for

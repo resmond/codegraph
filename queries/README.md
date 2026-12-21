@@ -15,4 +15,5 @@ its first comment line. Graph-shaped results (01, 05, 06) show as graphs; the re
 
 ## Keep them working
 `uv run cg-check-queries` runs every query read-only and fails if one errors or returns no rows
-(e.g. an example symbol renamed after a FreeCAD update).
+(e.g. an example symbol renamed after a FreeCAD update). It also runs the examples of the questions made of
+several steps (`questions/in-steps/`).

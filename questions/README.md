@@ -59,3 +59,31 @@ reach as `recall` and `precision` (the floor). Its Cypher may use names that do 
 2. Find the answer in the source before running the Cypher. If the two differ, decide which one is
    wrong by reading the code. Never copy the graph's answer into `expect`.
 3. Keep the text search narrow enough to be right (one module, an unusual name).
+
+## Questions in several steps
+`in-steps/*.toml`, one question per file: for a question that takes several queries, where a later one
+starts from what an earlier one found. Whoever runs it needs to know nothing about the project: run the
+steps in order, pass each its inputs. There is no right answer beside it; joining the results and wording an
+answer is for whoever runs it. The example to copy is `in-steps/change-execute.toml`.
+
+The file has `id`, `ask`, `goal`, `project` (`$project` in every step), `[inputs]` (what the person gives:
+`ask`, and a `default` if it need not be given) and `examples` (inputs that the check runs). Each `[[step]]` has:
+
+| Key | Says |
+|---|---|
+| `id`, `ask` | its name, and its question in plain words |
+| `inputs` | for each `$name` in the Cypher, where it comes from: `"inputs.<name>"` (one value), or `"<earlier step>.<column>"`, the list of that column's distinct values; a list of columns gives all of them together |
+| `cypher` | read-only, and ordered down to a unique column, so that two runs compare. Written out here: the starter queries hold example values and are laid out for people |
+| `nodes` | which columns make a node: `key`, `label`, and in `about` the columns that describe it (`{ file = "callee_file" }`: its property `file` is in the column `callee_file`) |
+| `links` | which columns are the two ends of a relationship (`from`, `to`, `type`), and `about` it. An end may be a node of an earlier step |
+| `limits` | what the step cannot see, to be shown beside its results; `[]` if nothing is known |
+
+Every column returned must be described, and every one described must be returned. Use `uid` as the key
+where there is one.
+
+- **Check:** `uv run cg-check-queries` runs the examples. The first step must find each example, and every
+  step must find something in at least one. The tests check the form without a database.
+- **Run one:** `uv run python -m codegraph_store.steps change-execute type=Part::Cut` prints the rows as JSON.
+- **Recorded results:** `in-steps/recorded/` holds the rows of one run with their revision, to test a
+  program that reads this form while the graph moves on. They are not the right answer for today's
+  code. Record again (`--record FILE`) only when the steps change.

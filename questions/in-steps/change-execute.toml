@@ -1,5 +1,4 @@
-# DRAFT of the form: a question that takes several queries, as data.
-# Whoever runs it needs to know nothing about FreeCAD: run the steps in order, pass each its inputs.
+# Before changing a FreeCAD object's execute(). Form and rules: ../README.md, "Questions in several steps"
 
 id = "change-execute"
 ask = "If I change this FreeCAD object's execute(), what else is affected, which tests would notice, and who knows this code?"
@@ -11,13 +10,6 @@ examples = [{ type = "PartDesign::Pad" }, { type = "Part::Cut" }]
 [inputs]
 type = { ask = "Which object type, by its FreeCAD name?" }
 few = { ask = "A function with more callers than this is a general helper: do not follow it", default = 5 }
-
-# inputs  $name in the Cypher = where it comes from: "inputs.<name>", or "<earlier step>.<column>", which
-#         is the list of that column's distinct values (several sources: all of them together).
-# nodes   which columns make a node: its key, its label, and the columns that describe it
-#         ({ file = "callee_file" }: the property `file` is in the column `callee_file`).
-# links   which columns are the two ends of a relationship, and the columns that describe it.
-# limits  what this step cannot see. Show them beside its results.
 
 [[step]]
 id = "execute"
@@ -46,7 +38,7 @@ cypher = '''
 MATCH (f:Function)-[r:CALLS]->(g:Function) WHERE f.uid IN $functions
 RETURN f.uid AS caller, g.uid AS callee, g.qname AS name, g.file AS file, g.line AS line, r.n AS n,
        COUNT { (g)<-[:CALLS]-() } AS callers
-ORDER BY callers, name'''
+ORDER BY callers, name, callee'''
 nodes = [{ key = "callee", label = "Function", about = ["name", "file", "line", "callers"] }]
 links = [{ from = "caller", to = "callee", type = "CALLS", about = ["n"] }]
 limits = ["A virtual call leads to the method named, not to the overrides that may run instead."]
@@ -60,7 +52,7 @@ MATCH (g:Function) WHERE g.uid IN $functions AND COUNT { (g)<-[:CALLS]-() } <= $
 MATCH (c:Function)-[r:CALLS]->(g)
 RETURN g.uid AS callee, g.file AS callee_file, c.uid AS caller, c.qname AS name, c.file AS file,
        c.line AS line, r.n AS n
-ORDER BY callee, name'''
+ORDER BY callee, name, caller'''
 nodes = [
   { key = "caller", label = "Function", about = ["name", "file", "line"] },
   { key = "callee", label = "Function", about = [{ file = "callee_file" }] },
@@ -91,7 +83,7 @@ cypher = '''
 MATCH (f:Function)-[r:CALLS]->(g:Function) WHERE f.uid IN $functions
 RETURN f.uid AS caller, g.uid AS callee, g.qname AS name, g.file AS file, g.line AS line, r.n AS n,
        COUNT { (g)<-[:CALLS]-() } AS callers
-ORDER BY callers, name'''
+ORDER BY callers, name, callee'''
 nodes = [{ key = "callee", label = "Function", about = ["name", "file", "line", "callers"] }]
 links = [{ from = "caller", to = "callee", type = "CALLS", about = ["n"] }]
 limits = ["A virtual call leads to the method named, not to the overrides that may run instead."]
@@ -102,7 +94,7 @@ ask = "Which fields and variables do they write?"
 inputs = { functions = ["execute.function", "shared.callee"] }
 cypher = '''
 MATCH (f:Function)-[r:WRITES]->(x) WHERE f.uid IN $functions
-RETURN f.uid AS function, x.uid AS field, x.qname AS name, r.ops AS ops ORDER BY function, name'''
+RETURN f.uid AS function, x.uid AS field, x.qname AS name, r.ops AS ops ORDER BY function, name, field'''
 nodes = [{ key = "field", label = "Symbol", about = ["name"] }]
 links = [{ from = "function", to = "field", type = "WRITES", about = ["ops"] }]
 limits = ["A non-const method that only reads counts as a write."]
@@ -114,7 +106,7 @@ inputs = { types = "types.type" }
 cypher = '''
 MATCH (c)-[:CREATES]->(t:DocumentObjectType) WHERE t.type_name IN $types AND c.test
 RETURN DISTINCT c.uid AS test, coalesce(c.qname, c.id) AS name, c.file AS file, c.line AS line, t.type_name AS type
-ORDER BY type, file, line'''
+ORDER BY type, file, line, test'''
 nodes = [{ key = "test", label = "Symbol or PyFunc", about = ["name", "file", "line"] }]
 links = [{ from = "test", to = "type", type = "CREATES" }]
 limits = [
