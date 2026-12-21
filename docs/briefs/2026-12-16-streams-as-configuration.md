@@ -2,7 +2,7 @@
 id: brief-2026-12-16-streams-as-configuration
 kind: brief
 track: T2
-status: open
+status: in-progress
 read_first:
   - docs/decisions.md
   - docs/running-the-pipeline.md
@@ -86,6 +86,19 @@ facts into another stream's graph. The existing stream (`cadcam`) keeps working 
    profiles, or leave them for a later brief.
 5. **What the stamp holds** beyond the stream: an instance or phase name, a creation time, the
    codegraph revision that stamped it.
+
+## Decided by the owner (2026-12-21)
+
+1. **Naming:** required. Every command takes `--stream` or `$CODEGRAPH_STREAM` and refuses without one.
+2. **cadcam's state:** its configuration points at today's folders; nothing moves. Moving later is a separate step,
+   with a checked copy.
+3. **Configuration:** `~/.config/codegraph/streams/<stream>.toml` names the stream's folders, connection and profiles
+   folder. cadcam's profiles stay inside the package for now, read the new way.
+4. **Annotations, questions, starter queries:** a later brief; for now they are recorded as cadcam's content.
+5. **The stamp** holds the stream, an optional instance or phase name, when it was stamped and the codegraph revision
+   that stamped it. Writers check the stream.
+
+Work goes on a branch in a worktree, merged into main only after a try run's counts match the last night run.
 
 ## Safety
 
