@@ -72,7 +72,7 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--root", type=Path, help="checkout; default: the linuxcnc profile's")
     args = ap.parse_args()
-    root = args.root or Path(projects.load("linuxcnc").root).expanduser()
+    root = args.root or Path(projects.load_project("linuxcnc").root).expanduser()
     rev = git(root, "rev-parse", "--short=10", "HEAD").strip()
     entries = rules.entries(git(root, "show", f"HEAD:{PAGE}"))
     files = [f for f in git(root, "ls-files", *CODE).splitlines() if Path(f).suffix in SUFFIX]
