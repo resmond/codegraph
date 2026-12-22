@@ -2,7 +2,8 @@
 id: brief-2026-12-16-streams-as-configuration
 kind: brief
 track: T2
-status: in-progress
+status: done
+closed_by: codegraph@15c42a3
 read_first:
   - docs/decisions.md
   - docs/running-the-pipeline.md
