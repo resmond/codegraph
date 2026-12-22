@@ -174,3 +174,21 @@ These entries, not the to-do list, decide what the schema does next (section E).
 - Graph answer: the query failed; once made null-safe, no date for some files
 - Missing or misleading fact: 3,195 FreeCAD `:File` nodes have no `commits` and no `last`. Every file under `tests/` (the git pass reads only `[git] paths = ["src"]`), generated and vendored files (`.pixi/`, `build/`, `3rdParty/`, which is right), and files under `src/` whose suffix is not in `[git] suffixes`: `.c` (`SelectionFilter.tab.c`, which bison writes from a checked-in `.y`), `.inl`, and extensionless headers (`src/Gui/QSint/include/QSint`)
 - Would be fixed by: `tests` in the FreeCAD profile's `[git] paths`, and `.inl` plus files with no suffix in `[git] suffixes` (a profile change: the next git pass re-reads history; `rules` comparability to check first)
+
+## 2026-12-22 Who calls emcTaskAbort? (cadcam-kg brief 2026-12-10-codegraph-linuxcnc-profile, step 7)
+- Asked: the callers of LinuxCNC's `emcTaskAbort`, with their lines (linuxcnc 19dafec504)
+- Graph answer: seven callers, 13 call sites, all of which the source has. One caller is `main`, filed at `src/emc/motion_planning/kinslimits.cc:102` while its call sites are in `src/emc/task/emctaskmain.cc`
+- Missing or misleading fact: LinuxCNC's programs each define a global `main`, which clang gives one USR (`c:@F@main#`), so they are one `:Function` node, filed where it was parsed first; its `CALLS` are the union of every program's `main`. The same case as the `GeomSelectionSizes` classes (2026-12-11 above), here for functions
+- Would be fixed by: a USR qualified by the link target (program or library) for symbols with external linkage that several targets define (`main` first); needs the build targets of `docs/boundaries.md` step 3. Until then: read `sites`, not `file`, for `main`
+
+## 2026-12-22 Which Python screens call linuxcnc's command.abort, and what runs for it? (same brief, step 7)
+- Asked: the Python that calls `command.abort`, and the C/C++ behind it down to the task's `emcTaskAbort`
+- Graph answer: 19 calls (all `trust: pattern`; one endpoint has the name, five project Python methods too) from qtvcp, gladevcp, axis, gmoccapy, gscreen, touchy and pyui, all real; the C side `emcabort` (`emcmodule.cc:2026`), which writes an NML message (`NML::write`). The chain stops there
+- Missing or misleading fact: (1) the NML message `EMC_TASK_ABORT` is not linked from the writer to the task's handler (`emcTaskIssueCommand`, case `EMC_TASK_ABORT_TYPE`), so nothing reaches `emcTaskAbort` across the process; (2) four calls in `share/gscreen/skins/silverdragon/silverdragon_handler.py` are missing: the profile's `[python] paths` take `share/qtvcp` but not `share/gscreen`
+- Would be fixed by: (1) the NML-message boundary (`docs/boundaries.md`, later boundaries): the message type as an `:Endpoint`, written where a message of that type is constructed and sent, handled at its `case ..._TYPE:` label; (2) `share/gscreen/*.py` in the LinuxCNC profile's `[python] paths` (a profile change)
+
+## 2026-12-22 Which files under src/emc/task changed most in the last two years, and by whom? (same brief, step 7)
+- Asked: the most-changed files under LinuxCNC's `src/emc/task` in the two years before 19dafec504 (2026-12-14), with their authors
+- Graph answer: only counts over the whole history: `emctaskmain.cc` 406 commits, `emccanon.cc` 370, `taskintf.cc` 251, `emctask.cc` 158, `taskclass.cc` 89; `top_authors` Haberler, Joni, Radek and others from 2004 on
+- Missing or misleading fact: `:File` keeps `commits`, `authors` and `top_authors` for all history, with no window. For two years, git gives `emctaskmain.cc` 58, `emccanon.cc` 45, `taskclass.cc` 34, `taskintf.cc` 33, `emctask.cc` 20, and the main authors are Luca Toniolo, Rene Hopf and Bertho Stultiens, none of them in the graph's `top_authors`. `since_day` is recorded for FreeCAD and OpenSCAD only, from 2026-12-01
+- Would be fixed by: per-file commit counts by year (or a list of commit dates and authors) from the git pass, so a window can be counted in Cypher; or `:Commit` nodes. Until then: `git log --since` on the checkout
