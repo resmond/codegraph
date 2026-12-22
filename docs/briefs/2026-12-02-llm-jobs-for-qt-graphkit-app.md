@@ -2,12 +2,14 @@
 id: brief-2026-12-02-llm-jobs-for-qt-graphkit-app
 kind: brief
 track: T2
-status: open
+status: journaled
 read_first:
   - docs/plans/2026-12-01-graphrag-analysis.md
   - docs/schema-guide.md
 ---
 # Brief: what qt-graphkit-app needs from `packages/llm-jobs`
+
+**Journaled in the sift (2026-12-22, agreed by the owner):** kept as the ideas-journal entry "An LLM job runner for the app" (cadcam-kg `program/journal/ideas.md`, pipeline-and-graph; sift #16). Not active work: a brief comes from the entry when the owner decides to act on it.
 
 **Acting repository:** codegraph. **Asked by:** qt-graphkit-app, the desktop graph browser that
 shows codegraph's Neo4j graph (its `codegraph` preset). Its plan: qt-graphkit `docs/plan.md`,

@@ -2,7 +2,7 @@
 id: brief-2026-12-11-distilled-classifier
 kind: brief
 track: T2
-status: in-progress
+status: journaled
 read_first:
   - "the owner's note on the knowledge-graph community, 2026-12-11 (private; ask the owner)"
   - experiments/llm-pilot-dag/
@@ -10,6 +10,8 @@ read_first:
   - docs/boundaries.md
 ---
 # Brief: distil expensive labels into a small classifier
+
+**Journaled in the sift (2026-12-22, agreed by the owner):** kept as the ideas-journal entry "Distil expensive labels into a small classifier" (cadcam-kg `program/journal/ideas.md`, pipeline-and-graph; sift #18). Not active work: a brief comes from the entry when the owner decides to act on it.
 
 **Acting repository:** codegraph. **Origin:** the knowledge-graph community scan (2026-12-11,
 qt-graphkit-app research note above, X4): small targeted models in graph-building pipelines

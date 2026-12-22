@@ -2,7 +2,7 @@
 id: brief-2026-12-07-python-calls-and-self-describing-graph
 kind: brief
 track: T2
-status: open
+status: journaled
 read_first:
   - docs/graph-gaps.md
   - docs/schema-guide.md
@@ -11,6 +11,8 @@ read_first:
   - packages/schema/linkml/code_analysis.yaml
 ---
 # Brief: Python call edges, and a graph that describes itself
+
+**Journaled in the sift (2026-12-22, agreed by the owner):** kept as the ideas-journal entry "A codegraph MCP that says "not recorded"" (cadcam-kg `program/journal/ideas.md`, pipeline-and-graph; sift #17). Not active work: a brief comes from the entry when the owner decides to act on it.
 
 **Acting repository:** codegraph. **Origin:** a FreeCAD session (OpenSCAD importer, issue
 #31390) asked the graph who calls `importCSG.checkObjShape` and got nothing; the answer came from
