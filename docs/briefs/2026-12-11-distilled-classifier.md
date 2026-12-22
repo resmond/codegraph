@@ -36,8 +36,8 @@ could label all candidates in minutes, and send only its low-confidence cases to
    that beats the static rules on the gold set.
 3. Confidence and routing: calibrate; below a threshold, route to an LLM; measure the share
    routed and the total cost against labelling all with the LLM.
-4. Run over the widened set; results as L2 tags with provenance (model, version, confidence,
-   tier `probabilistic`), validated against the schema before loading (R38).
+4. Run over the widened set; results as L2 tags, each with its run record (provenance: model, version,
+   confidence, tier `probabilistic`), validated against the schema before loading (R38).
 5. Write up: accuracy on the gold set per answerer (static, classifier, classifier + routing,
    LLMs), cost and time; whether the pattern is worth a reusable runner step (roadmap item 10's
    runner) for other questions.

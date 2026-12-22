@@ -20,13 +20,13 @@ The app has two chat windows over the graph view. The Claude chat explores the g
 tools (describe the view, show, expand, select, named queries). The Local LLM window talks to the
 same kind of OpenAI-compatible endpoint the plan names. The app's plan meant to give the Local
 LLM window its own "operation" format (prompt, context query, model settings, output schema,
-provenance). That is this plan's **job definition**, so the app will not define its own: it
+run record). That is this plan's **job definition**, so the app will not define its own: it
 authors codegraph job definitions in the Claude chat and runs them through codegraph's runner.
 
 ## What the app needs (in addition to the plan's steps 1-2)
 1. **Run one job on chosen targets.** A CLI (and Python) entry point that runs a job on one or a
    few targets given by node key, instead of the job's target-selection query: the user selects
-   nodes in the graph view and runs a job on them. Same validation, provenance and run-directory
+   nodes in the graph view and runs a job on them. Same validation, run record and run-directory
    records as a full run.
 2. **Pack preview.** A dry run that builds the context pack for a job and target and reports it
    (sections, token count, what the priority trim dropped) without calling the model, so the
@@ -65,7 +65,8 @@ These items extend 1-4:
    context templates kept as separate files, instead of embedding them, so that job definitions
    can share them. The parts are found on a search path: a directory in the repository plus one
    the caller gives. Item 3's JSON Schema covers each kind of part.
-6. **Part hashes in provenance.** Each run records:
+6. **Part hashes in the run record** (its lineage; the records' `provenance` field). Each run
+   records:
    - the job definition's version;
    - the hash of every part it used;
    - the target set and the graph revision.
@@ -104,7 +105,7 @@ These items extend 1-4:
         an earlier step's result, or the name only;
       - a token budget, as a backstop.
 
-    Each step may use earlier steps' results. Its provenance names them by hash, so redoing one
+    Each step may use earlier steps' results. Its run record names them by hash (lineage), so redoing one
     result shows which later ones are stale. Distance is shortest-path distance, with each node
     included once (multiple inheritance). Graphs with cycles need visited sets and depth limits.
 13. **Plan preview (a dry run of the whole job).** For a job definition and its targets, without
@@ -126,7 +127,7 @@ These items extend 1-4:
       `based_on`.
     - A reference may pin a version (`<name>@v3-7c1e`) or take the latest, which is the highest
       number. A tie after a merge is reported, not guessed.
-    - Provenance (item 6) records the exact file of every job definition and part a run used.
+    - The run record (item 6) keeps the exact file of every job definition and part a run used.
 
 Programme context for these items (decisions d4-d6, and the job builder that uses items 12-13)
 is kept outside this repository.

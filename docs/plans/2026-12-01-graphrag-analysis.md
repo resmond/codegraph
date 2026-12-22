@@ -11,7 +11,7 @@ where results are kept (Q4) is not decided here.
 A local open-weight LLM, served behind an OpenAI-compatible API, runs **unattended, directed
 analyses** of a loaded project. Each job is a tight intent prompt plus a small context pack built
 from the graph and the source at the loaded run's revision; the source tree is never pasted
-whole. Outputs are records with full provenance, reviewed by Claude and a human for value and
+whole. Outputs are records, each with its full run record, reviewed by Claude and a human for value and
 implementation; accepted findings become refactor proposals and can go upstream through
 `docs/dossier-template.md`.
 
@@ -34,7 +34,7 @@ job definition (intent + versioned prompt + context templates)
   -> prompt               intent text + pack + the output schema
   -> model                OpenAI-compatible endpoint from settings
   -> validate             structured output; every cited file:line and symbol checked
-  -> run directory        JSON Lines records with provenance (resumable, like the extractors)
+  -> run directory        JSON Lines records with their run record (resumable, like the extractors)
   -> review               Claude + human; accepted findings -> proposals
 ```
 
@@ -61,10 +61,11 @@ job definition (intent + versioned prompt + context templates)
    change (tool + description, as `change` in existing proposals). The runner drops any finding
    whose evidence cites a line not in the pack or whose symbol key is not in the graph, and
    logs it.
-6. **Provenance on every record** (Q3): project and run, model id and quantisation, job id and
-   prompt version, hashes of the prompt and context pack, the input node keys. A finding can be
-   reproduced, two models compared on identical inputs, and stale records found when the
-   revision changes.
+6. **A run record on every record** (Q3; the records' `provenance` field). Its lineage, what the
+   finding was built from: project and run, job id and prompt version, hashes of the prompt and
+   context pack, the input node keys. Its provenance, who, what and when: model id and
+   quantisation, time, review. A finding can be reproduced from its lineage, two models compared
+   on identical inputs, and stale records found by walking the lineage when the revision changes.
 7. **Endpoint from settings**, like Neo4j's: environment variable or a section in the user config
    file; no built-in address.
 8. **Per-job metrics** in the run directory: model, prompt tokens, prompt processing and
@@ -105,8 +106,8 @@ job definition (intent + versioned prompt + context templates)
   "responsible for" lines, commit-intent tags), each with a small hand-written gold set.
 - **Q2. Model comparison.** Quality against the gold sets, throughput and memory per model and
   quantisation, on identical packs.
-- **Q3. Record format and staleness.** The output record and provenance fields (in LinkML), and a
-  rule for which records go stale when the project's revision changes.
+- **Q3. Record format and staleness.** The output record and its run record's fields (in LinkML),
+  and a rule for which records go stale when the project's revision changes: a lineage question.
 - **Q4. Where results are kept.** A per-project analysis dataset repository (with the human
   annotations and filled dossiers) loaded as an overlay, or something simpler.
 - **Q5. Scheduling.** Jobs in the night queue on the machine that serves the model, one heavy job
