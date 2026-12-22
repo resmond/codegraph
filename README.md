@@ -52,6 +52,7 @@ Before a full run, build the project for analytics as described in
 - [docs/running-the-pipeline.md](docs/running-the-pipeline.md) - what a machine needs, one writer at a time
 - [docs/streams.md](docs/streams.md) - streams: one programme's profiles, folders and graph, named on every command
 - [docs/explore-and-refactor.md](docs/explore-and-refactor.md), [docs/tool-tasks.md](docs/tool-tasks.md) - using the graph
+- [docs/code-paths.md](docs/code-paths.md) - code-paths: the chop over calls and over basic blocks, what each answers (levels 1-4)
 - [docs/porting-large-codebases.md](docs/porting-large-codebases.md) - background: porting a large codebase to another language with Claude, and where the graph helps
 - [docs/freecad-type-system.md](docs/freecad-type-system.md) - FreeCAD's types in the graph
 - [docs/dossier-template.md](docs/dossier-template.md) - making the case for an upstream PR
