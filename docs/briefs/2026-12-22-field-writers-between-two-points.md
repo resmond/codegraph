@@ -2,7 +2,8 @@
 id: brief-2026-12-22-field-writers-between-two-points
 kind: brief
 track: T2
-status: open
+status: done
+closed_by: codegraph@fe0d09a
 read_first:
   - docs/code-paths.md
   - docs/schema-guide.md
