@@ -6,7 +6,7 @@ status: open
 read_first:
   - docs/code-paths.md
   - docs/schema-guide.md
-  - queries/starter/README.md
+  - queries/README.md
   - questions/README.md
 ---
 # Brief: the writers of a field between two points (code-paths level 3, the part worth elevating)
