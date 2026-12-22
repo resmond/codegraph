@@ -15,7 +15,7 @@ The question the brief started from: *"The data was fine when `obj.load()` read 
 |---|---|---|---|
 | 1 | chop over `CALLS` | done; starter query 26 | which functions lie on some call path from A to B |
 | 2 | chop over basic blocks (`NEXT`, `INTO`), dominators, trace-points | done, loaded for all of FreeCAD; queries 27-29, 31 | which trace-points and calls lie between two calls; what happens on every path; what is always before or after |
-| 3 | data-flow: who writes and reads a field | begun: `WRITES` / `READS` (query 30) | which functions in a chop change a given field |
+| 3 | data-flow: who writes and reads a field | the writers between two points: `cg-writers-between`, query 44 (2026-12-22); `WRITES` / `READS` (query 30) | which functions on a code-path from A to B change a given field |
 | 4 | trace-points that log at runtime | not begun | what actually ran, in what order, with what values |
 
 Recommendation (the owner decides): level 3, the part that narrows a chop to writes, is worth elevating
@@ -112,6 +112,29 @@ needed yet.
 **Worth elevating, in part:** a starter query and a command for "the writers of this field on a
 code-path from A to B" (levels 2 and 3 together), and the common-caller step that lets A and B be in
 different functions. Reaching definitions and alias analysis: not until a question needs them.
+
+**Now there (2026-12-22, brief-2026-12-22-field-writers-between-two-points):**
+
+- `uv run cg-writers-between A B --field F [--project P] [--depth 4]` (`codegraph_store/between.py`,
+  read-only). A and B are the functions called. It finds where they meet: the functions that lead,
+  through their calls, to A and to B (up to `--depth` calls above each) and have a code-path from a
+  call leading to A to a call leading to B; a meeting inside one call to a lower meeting is left to
+  the lower one. In each it takes the chop over blocks, follows the chop's calls down (whole
+  functions), and lists the writers of the field with file and line, `ops` and the calls that lead
+  there. In the meeting function only writes inside the chop count (by block). Every answer prints
+  the limits above. A command, not a question in steps: the meeting is a walk upwards whose length
+  is not known beforehand, and the path to each writer is kept as it goes, which a fixed list of
+  queries does not do.
+- FreeCAD, `getDependencyList` to `DocumentObject::execute`, field `App::DocumentObject::StatusBits`:
+  the closest meeting is `App::Document::recompute` (call to A at line 2926, to B through
+  `_recomputeFeature` at 2960 and 2970), chop 70 blocks, its calls run 330 functions; writers
+  `setStatus` (from line 2929), `resetError` (through `_recomputeFeature`), `purgeTouched` (3001) and
+  `touch` (through `enforceRecompute`). Eleven further meetings within 4 calls (`recomputeFeature`,
+  `SubShapeBinder::execute`, GUI commands that recompute ...) are listed by name; `--meetings N` shows
+  them. Under a second.
+- graphkit-core, `Guide._close_question` to `Guide._tell`, field `Guide.state`: in `Guide._answered`,
+  the assignment at line 721 lies in the chop, and `_set` (line 564) is reached through line 717.
+- Starter query 44: the same for A and B called in one function, in Cypher alone.
 
 ## Level 4: trace-points that log, not begun
 

@@ -63,6 +63,8 @@ elsewhere (needs, one writer at a time, `try` and `publish`): `docs/running-the-
 Before writing Cypher read `docs/schema-guide.md` (names, directions, pitfalls; skill `query-codegraph`).
 Tests for a function or a diff, both languages: `uv run cg-tests-for <name> | --diff A..B`
 (`store/tests_for.py`; ranked by how specific the path is, prints the commands to run).
+Who writes a field on a code-path from one call to another: `uv run cg-writers-between A B --field F`
+(`store/between.py`; levels in `docs/code-paths.md`).
 What recomputing a FreeCAD object changes besides its result: `experiments/execute-audit/`
 (static audit of every `execute()`, checked against FreeCAD's own tests).
 Is the graph right? `questions/*.toml`: real questions whose answers were found without the graph;

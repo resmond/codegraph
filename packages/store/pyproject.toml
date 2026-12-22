@@ -15,6 +15,7 @@ cg-check-results = "codegraph_store.results:main"
 cg-lock = "codegraph_store.lock:main"
 cg-stream = "codegraph_store.stamp:main"
 cg-tests-for = "codegraph_store.tests_for:main"
+cg-writers-between = "codegraph_store.between:main"
 
 [tool.uv.sources]
 codegraph-schema = { workspace = true }
