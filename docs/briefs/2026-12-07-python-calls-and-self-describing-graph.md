@@ -14,6 +14,8 @@ read_first:
 
 **Journaled in the sift (2026-12-22, agreed by the owner):** kept as the ideas-journal entry "A codegraph MCP that says "not recorded"" (cadcam-kg `program/journal/ideas.md`, pipeline-and-graph; sift #17). Not active work: a brief comes from the entry when the owner decides to act on it.
 
+**Taken up 2026-12-23:** Part C, items 2 to 4, in brief-2026-12-23-question-tools-over-mcp.
+
 **Acting repository:** codegraph. **Origin:** a FreeCAD session (OpenSCAD importer, issue
 #31390) asked the graph who calls `importCSG.checkObjShape` and got nothing; the answer came from
 `grep`. Five gaps are logged in `docs/graph-gaps.md` under 2026-12-07.
